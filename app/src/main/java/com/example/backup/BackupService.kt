@@ -224,7 +224,7 @@ class BackupService(private val context: Context, private val database: AppDatab
                     offset += count
                 }
                 require(offset == 4) { "Plik kopii jest pusty lub uszkodzony." }
-                val stream: InputStream = if (header.contentEquals(MAGIC)) {
+                if (header.contentEquals(MAGIC)) {
                     require(password.isNotEmpty()) { "Podaj hasło zaszyfrowanej kopii." }
                     progress("Odszyfrowywanie i sprawdzanie hasła…")
                     val salt = ByteArray(16)
@@ -233,15 +233,12 @@ class BackupService(private val context: Context, private val database: AppDatab
                         readFully(salt)
                         readFully(nonce)
                     }
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, derivedKey(password, salt), GCMParameterSpec(128, nonce))
-                    javax.crypto.CipherInputStream(source, cipher)
-                } else {
-                    java.io.SequenceInputStream(ByteArrayInputStream(header), source)
-                }
-                stream.use { input ->
                     stagedZip.outputStream().buffered().use { output ->
-                        copyLimited(input, output, MAX_TOTAL + 1024L)
+                        decryptLegacyStream(source, output, derivedKey(password, salt).encoded, nonce)
+                    }
+                } else {
+                    stagedZip.outputStream().buffered().use { output ->
+                        copyLimited(java.io.SequenceInputStream(ByteArrayInputStream(header), source), output, MAX_TOTAL + 1024L)
                     }
                 }
             } ?: error("Nie można otworzyć kopii.")
@@ -367,6 +364,31 @@ class BackupService(private val context: Context, private val database: AppDatab
                 cipher.init(Cipher.DECRYPT_MODE, derivedKey(password, bytes.copyOfRange(4, 20)), GCMParameterSpec(128, bytes.copyOfRange(20, 32)))
                 cipher.doFinal(bytes.copyOfRange(32, bytes.size))
             } catch (_: javax.crypto.AEADBadTagException) { error("Nieprawidłowe hasło lub uszkodzona kopia.") }
+        }
+        // Plaintext is staged only in private cache; never parsed before tag verification.
+        internal fun decryptLegacyStream(input: InputStream, output: OutputStream, key: ByteArray, nonce: ByteArray) {
+            val cipher = org.bouncycastle.crypto.modes.GCMBlockCipher(org.bouncycastle.crypto.engines.AESEngine())
+            cipher.init(false, org.bouncycastle.crypto.params.AEADParameters(org.bouncycastle.crypto.params.KeyParameter(key), 128, nonce))
+            val buffer = ByteArray(64 * 1024)
+            val plain = ByteArray(buffer.size + 32)
+            var total = 0L
+            try {
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= MAX_TOTAL + 1024L + 16L) { "Plik kopii przekracza dozwolony rozmiar." }
+                    val written = cipher.processBytes(buffer, 0, n, plain, 0)
+                    output.write(plain, 0, written)
+                }
+                val written = cipher.doFinal(plain, 0)
+                output.write(plain, 0, written)
+            } catch (e: org.bouncycastle.crypto.InvalidCipherTextException) {
+                throw IllegalArgumentException("Nieprawidłowe hasło lub uszkodzona kopia.", e)
+            } finally {
+                plain.fill(0)
+                key.fill(0)
+            }
         }
         private const val MAX_MANIFEST = 16 * 1024 * 1024
         private const val MAX_ASSET = 64L * 1024 * 1024
