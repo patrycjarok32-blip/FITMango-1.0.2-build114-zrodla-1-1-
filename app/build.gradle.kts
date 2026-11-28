@@ -74,7 +74,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
-  implementation("org.bouncycastle:bcprov-jdk18on:1.81")
+  implementation("org.bouncycastle:bcprov-jdk15to18:1.72")
   implementation("androidx.work:work-runtime-ktx:2.10.5")
   testImplementation("com.squareup.okhttp3:mockwebserver:4.10.0")
   testImplementation("androidx.work:work-testing:2.10.5")
