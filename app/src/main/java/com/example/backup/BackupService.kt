@@ -234,7 +234,13 @@ class BackupService(private val context: Context, private val database: AppDatab
                         readFully(nonce)
                     }
                     stagedZip.outputStream().buffered().use { output ->
-                        decryptLegacyStream(source, output, derivedKey(password, salt).encoded, nonce)
+                        progress("Generowanie klucza z hasła…")
+                        val key = derivedKey(password, salt).encoded
+                        progress("Odszyfrowywanie: 0 MB…")
+                        decryptLegacyStream(source, output, key, nonce) { bytes ->
+                            progress("Odszyfrowywanie: ${bytes / (1024 * 1024)} MB…")
+                        }
+                        progress("Hasło i integralność potwierdzone…")
                     }
                 } else {
                     stagedZip.outputStream().buffered().use { output ->
@@ -366,7 +372,7 @@ class BackupService(private val context: Context, private val database: AppDatab
             } catch (_: javax.crypto.AEADBadTagException) { error("Nieprawidłowe hasło lub uszkodzona kopia.") }
         }
         // Plaintext is staged only in private cache; never parsed before tag verification.
-        internal fun decryptLegacyStream(input: InputStream, output: OutputStream, key: ByteArray, nonce: ByteArray) {
+        internal fun decryptLegacyStream(input: InputStream, output: OutputStream, key: ByteArray, nonce: ByteArray, progress: (Long) -> Unit = {}) {
             val cipher = org.bouncycastle.crypto.modes.GCMBlockCipher(org.bouncycastle.crypto.engines.AESEngine())
             cipher.init(false, org.bouncycastle.crypto.params.AEADParameters(org.bouncycastle.crypto.params.KeyParameter(key), 128, nonce))
             val buffer = ByteArray(64 * 1024)
@@ -377,6 +383,7 @@ class BackupService(private val context: Context, private val database: AppDatab
                     val n = input.read(buffer)
                     if (n < 0) break
                     total += n
+                    if (total % (1024 * 1024) < n) progress(total)
                     require(total <= MAX_TOTAL + 1024L + 16L) { "Plik kopii przekracza dozwolony rozmiar." }
                     val written = cipher.processBytes(buffer, 0, n, plain, 0)
                     output.write(plain, 0, written)
