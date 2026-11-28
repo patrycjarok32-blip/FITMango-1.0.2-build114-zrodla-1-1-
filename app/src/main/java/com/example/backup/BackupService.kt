@@ -213,6 +213,7 @@ class BackupService(private val context: Context, private val database: AppDatab
             // Stage the archive on disk instead of allocating a 200+ MB ByteArray.
             // For encrypted backups, fully consume the cipher stream so AES-GCM
             // authentication is checked before any restored data is accepted.
+            val preparationContext = kotlin.coroutines.coroutineContext
             progress("Otwieranie pliku kopii…")
             val stagedZip = File(directory, "staged-backup.zip")
             context.contentResolver.openInputStream(uri)?.buffered()?.use { source ->
@@ -236,9 +237,14 @@ class BackupService(private val context: Context, private val database: AppDatab
                     stagedZip.outputStream().buffered().use { output ->
                         progress("Generowanie klucza z hasła…")
                         val key = derivedKey(password, salt).encoded
+                        val expected = runCatching { context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) - 32 else null } }.getOrNull()
+                        val started = android.os.SystemClock.elapsedRealtime()
                         progress("Odszyfrowywanie: 0 MB…")
                         decryptLegacyStream(source, output, key, nonce) { bytes ->
-                            progress("Odszyfrowywanie: ${bytes / (1024 * 1024)} MB…")
+                            preparationContext[kotlinx.coroutines.Job]?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Anulowano import") }
+                            val percent = expected?.takeIf { it > 0 }?.let { (bytes * 100 / it).coerceIn(0, 99) }
+                            val seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000
+                            progress("Odszyfrowywanie: ${percent?.let { "$it% • " }.orEmpty()}${bytes / (1024 * 1024)} MB • ${seconds}s")
                         }
                         progress("Hasło i integralność potwierdzone…")
                     }
@@ -252,6 +258,7 @@ class BackupService(private val context: Context, private val database: AppDatab
             val input = stagedZip.inputStream().buffered()
             ZipInputStream(input).use { zip ->
                 while (true) {
+                    if (preparationContext[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("Anulowano import")
                     val entry = zip.nextEntry ?: break
                     require(!entry.isDirectory && (entry.name == "backup.json" || ASSET_NAME.matches(entry.name))) { "Nieprawidłowa zawartość kopii." }
                     require(names.add(entry.name) && names.size <= 20_000) { "Powtórzone pliki lub zbyt duża kopia." }
@@ -383,7 +390,7 @@ class BackupService(private val context: Context, private val database: AppDatab
                     val n = input.read(buffer)
                     if (n < 0) break
                     total += n
-                    if (total % (1024 * 1024) < n) progress(total)
+                    progress(total)
                     require(total <= MAX_TOTAL + 1024L + 16L) { "Plik kopii przekracza dozwolony rozmiar." }
                     val written = cipher.processBytes(buffer, 0, n, plain, 0)
                     output.write(plain, 0, written)
