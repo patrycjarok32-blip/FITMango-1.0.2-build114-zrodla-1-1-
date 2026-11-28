@@ -1,5 +1,7 @@
 package com.example.backup
 
+import okio.source
+import okio.buffer
 import android.content.Context
 import android.net.Uri
 import com.example.viewmodel.HabitsDiary
@@ -262,7 +264,7 @@ class BackupService(private val context: Context, private val database: AppDatab
             val manifest = File(directory, "backup.json")
             require(manifest.isFile) { "Brak danych FITMango w pliku." }
             progress("Sprawdzanie danych kopii…")
-            val archive = adapter.fromJson(manifest.readText()) ?: error("Nieprawidłowe dane kopii.")
+            val archive = manifest.source().buffer().use { adapter.fromJson(it) } ?: error("Nieprawidłowe dane kopii.")
             validate(archive)
             val declaredNames = archive.assets.values.map { it.name }
             require(declaredNames.distinct().size == declaredNames.size && names == declaredNames.toSet() + "backup.json") { "Niezgodna lista plików w kopii." }
