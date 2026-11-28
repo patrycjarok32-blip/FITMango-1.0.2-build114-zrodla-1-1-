@@ -86,11 +86,17 @@ class BackupCoordinator(
     val lastLocalExport = _lastLocalExport.asStateFlow()
     fun exportAutomatic(uri: Uri) = operation { service.exportAutomatic(uri); _message.value = "Zapisano plik kopii automatycznej." }
     fun prepareAutomatic() = prepare(Uri.fromFile(service.automaticFile))
-    fun prepare(uri: Uri, password: String = "") = operation {
+    private var preparationJob: Job? = null
+    fun cancelPreparation() { preparationJob?.cancel() }
+    fun prepare(uri: Uri, password: String = ""): Job {
+        val job = operation {
         val old = _preview.value; _preview.value = null
         withContext(Dispatchers.IO) { old?.dispose() }
         _stage.value = "Odczyt i odszyfrowywanie pliku…"
         _preview.value = service.prepare(uri, password) { _stage.value = it }
+        }
+        preparationJob = job
+        return job
     }
     fun cancelPreview() { if (!_busy.value) { val old = _preview.value; _preview.value = null; scope.launch(Dispatchers.IO) { old?.dispose() } } }
     fun restore() = operation {
