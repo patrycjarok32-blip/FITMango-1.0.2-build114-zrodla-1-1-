@@ -114,7 +114,13 @@ fun BackupSettingsCard(viewModel: DietaViewModel) {
             if (hasRecovery) TextButton(onClick = { saveRecovery.launch("FITMango-przed-przywroceniem.zip") }, enabled = !busy) {
                 Text("Zapisz kopię sprzed przywrócenia")
             }
-            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stage.ifBlank { "Przetwarzanie kopii…" }) }
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stage.ifBlank { "Przetwarzanie kopii…" })
+                if (stage.startsWith("Odczyt") || stage.startsWith("Otwieranie") || stage.startsWith("Generowanie") || stage.startsWith("Odszyfrowywanie") || stage.startsWith("Rozpakowywanie") || stage.startsWith("Sprawdzanie") || stage.startsWith("Hasło")) {
+                    OutlinedButton(onClick = { backup.cancelPreparation() }, modifier = Modifier.testTag("backup_cancel_preparation")) { Text("Anuluj odczyt kopii") }
+                }
+            }
             message?.let { Text(it, modifier = Modifier.testTag("backup_result")) }
             TextButton(onClick = { showBackupDetails = !showBackupDetails }) {
                 Text(if (showBackupDetails) "▲ Ukryj szczegóły" else "▼ Szczegóły bezpieczeństwa")
