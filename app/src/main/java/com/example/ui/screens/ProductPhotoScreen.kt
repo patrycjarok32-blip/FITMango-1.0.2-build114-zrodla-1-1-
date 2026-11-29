@@ -95,22 +95,22 @@ fun ProductPhotoScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProduct:
             if (aiAllowed) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("AI: rozpoznaj gotowe danie", modifier = Modifier.weight(1f))
-                    Switch(checked = analyzePlate, onCheckedChange = { analyzePlate = it; if (it) useAi = true }, enabled = !busy)
+                    Switch(checked = analyzePlate, onCheckedChange = { analyzePlate = it; if (it) useAi = true; query = ""; searchQuery = ""; remote = emptyList(); packagingQueries = emptyList(); mealAnalysis = null; message = null; correctedMeal = ""; portionGrams = "" }, enabled = !busy)
                 }
             }
-            Text("Sfotografuj nazwę na przodzie opakowania. Tekst odczytujemy lokalnie, bez Gemini i bez wysyłania zdjęcia. Możesz poprawić nazwę przed wyszukaniem w bazie.")
-            if (aiAllowed) {
+            Text(if (analyzePlate) "Sfotografuj całe danie. Gemini zaproponuje nazwę i składniki do sprawdzenia." else "Sfotografuj nazwę na przodzie opakowania. Bez Gemini tekst odczytujemy lokalnie.")
+            if (aiAllowed && !analyzePlate) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Rozpoznawanie obrazu przez Gemini", modifier = Modifier.weight(1f))
                     Switch(checked = useAi, onCheckedChange = { useAi = it }, enabled = !busy)
                 }
                 if (useAi) Text("Zdjęcie zostanie wysłane do Gemini. Wymagany jest klucz w Profilu; koszt zależy od konta Google.")
-            } else Text("Tryb lokalny: odczyt nazw z opakowania działa bez AI. Dla produktu bez napisów wpisz nazwę ręcznie.")
+            } else if (analyzePlate && aiAllowed) Text("Zdjęcie zostanie wysłane do Gemini. Wymagany jest klucz w Profilu.") else Text("Tryb lokalny: odczyt nazw z opakowania działa bez AI. Dla produktu bez napisów wpisz nazwę ręcznie.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = { try { photo.delete(); camera.launch(photoUri) } catch (_: Exception) { message = "Nie można uruchomić aparatu. Wybierz galerię." } }) { Text("Aparat") }
                 OutlinedButton(enabled = !busy, onClick = { gallery.launch("image/*") }) { Text("Galeria") }
             }
-            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (readRequest != null) "Rozpoznawanie produktu…" else "Wyszukiwanie w bazie…") }
+            if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (readRequest != null) (if (analyzePlate) "Rozpoznawanie dania…" else "Rozpoznawanie produktu…") else "Wyszukiwanie w bazie…") }
             if (packagingQueries.isNotEmpty()) {
                 Text("Odczytane napisy — wybierz nazwę lub markę:")
                 packagingQueries.forEach { name ->
@@ -135,6 +135,7 @@ fun ProductPhotoScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProduct:
                                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth())
                         Text("Po poprawieniu porcji wyszukaj produkty w bazie i wybierz ich wartości odżywcze. Zdjęcie samo nie określa kalorii.")
+                        OutlinedButton(onClick = { query = correctedMeal.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(120) }, enabled = !busy && correctedMeal.isNotBlank()) { Text("Użyj rozpoznanej nazwy do wyszukania") }
                         Text("AI może pomylić składniki i porcje. Nic nie zostało automatycznie dodane do dziennika.")
                     }
                 }
