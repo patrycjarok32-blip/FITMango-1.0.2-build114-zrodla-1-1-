@@ -33,9 +33,10 @@ fun ProductPhotoScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProduct:
     var packagingQueries by remember { mutableStateOf<List<String>>(emptyList()) }
     var useAi by rememberSaveable { mutableStateOf(false) }
     var analyzePlate by rememberSaveable { mutableStateOf(false) }
-    var mealAnalysis by remember { mutableStateOf<String?>(null) }
+    var mealAnalysis by remember { mutableStateOf<PhotoMealDraft?>(null) }
     var correctedMeal by rememberSaveable { mutableStateOf("") }
     var portionGrams by rememberSaveable { mutableStateOf("") }
+    var mealPreview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val aiAllowed = !com.example.ai.SecureKeyStorage.localOnly()
     var remote by remember { mutableStateOf<List<SubstituteCandidate>>(emptyList()) }
     val recipes by viewModel.recipes.collectAsState()
@@ -51,8 +52,9 @@ fun ProductPhotoScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProduct:
         message = null; mealAnalysis = null; remote = emptyList(); searchQuery = ""; packagingQueries = emptyList(); query = ""
         try {
             if (analyzePlate && aiAllowed) {
+                mealPreview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { val original = RecipeImageExtractor.boundedBitmap(context, android.net.Uri.parse(request)); val scale = minOf(1f, 480f / maxOf(original.width, original.height)); android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true).also { if (it !== original) original.recycle() } }.getOrNull() }
                 mealAnalysis = withTimeout(90_000) { ProductPhotoSupport.recognizeMeal(context, android.net.Uri.parse(request)) }
-                correctedMeal = mealAnalysis.orEmpty()
+                correctedMeal = mealAnalysis?.name.orEmpty()
                 portionGrams = ""
                 message = "To sugestia AI, nie automatycznie zapisany posiłek."
             } else if (useAi && aiAllowed) {
@@ -119,24 +121,38 @@ fun ProductPhotoScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProduct:
             }
             OutlinedTextField(query, { query = it.take(120) }, label = { Text("Nazwa lub marka produktu") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("product_photo_query"), enabled = readRequest == null)
             Button(enabled = !busy && query.isNotBlank(), onClick = { searchQuery = query.trim(); revision++; message = null }, modifier = Modifier.testTag("product_photo_search")) { Text("Wyszukaj w bazie") }
-            mealAnalysis?.let { analysis ->
+            mealAnalysis?.let { draft ->
+                val candidate = draft.candidate()
                 OutlinedCard(Modifier.fillMaxWidth().testTag("meal_photo_ai_result")) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Wynik rozpoznawania AI", style = MaterialTheme.typography.titleMedium)
-                        Text(analysis)
-                        OutlinedTextField(
-                            value = correctedMeal, onValueChange = { correctedMeal = it.take(3000) },
-                            label = { Text("Popraw nazwę i składniki") },
-                            modifier = Modifier.fillMaxWidth(), minLines = 3)
-                        OutlinedTextField(
-                            value = portionGrams, onValueChange = { portionGrams = it.take(8) },
-                            label = { Text("Zweryfikowana masa porcji (g)") },
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth())
-                        Text("Po poprawieniu porcji wyszukaj produkty w bazie i wybierz ich wartości odżywcze. Zdjęcie samo nie określa kalorii.")
-                        OutlinedButton(onClick = { query = correctedMeal.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(120) }, enabled = !busy && correctedMeal.isNotBlank()) { Text("Użyj rozpoznanej nazwy do wyszukania") }
-                        Text("AI może pomylić składniki i porcje. Nic nie zostało automatycznie dodane do dziennika.")
+                        mealPreview?.let { bitmap ->
+                            coil.compose.AsyncImage(model = bitmap, contentDescription = "Zdjęcie analizowanego dania", modifier = Modifier.fillMaxWidth().height(180.dp))
+                        }
+                        Text("Rozpoznane danie • szacunek AI", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(draft.name, { mealAnalysis = draft.copy(name = it.take(120)) }, label = { Text("Nazwa dania") })
+                        candidate?.let {
+                            val n = it.nutritionForQuantity(it.defaultQuantity)
+                            Text("Porcja: ${it.defaultQuantity.toInt()} g")
+                            Text("~${n.calories} kcal", style = MaterialTheme.typography.headlineMedium)
+                            Text("Białko ${n.protein} g • Węglowodany ${n.carbs} g • Tłuszcz ${n.fat} g")
+                        }
+                        Text("Składniki i wartości na 100 g")
+                        draft.ingredients.forEachIndexed { index, item ->
+                            fun update(next: PhotoMealIngredient) { mealAnalysis = draft.copy(ingredients = draft.ingredients.mapIndexed { i, old -> if (i == index) next else old }) }
+                            OutlinedTextField(item.name, { update(item.copy(name = it)) }, label = { Text("Składnik") })
+                            @Composable fun number(label: String, value: Float?, change: (Float?) -> Unit) {
+                                var raw by remember(index, label) { mutableStateOf(value?.toString().orEmpty()) }
+                                OutlinedTextField(raw, { raw = it; change(it.replace(',', '.').toFloatOrNull()) }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
+                            number("Gramatura (g)", item.grams) { update(item.copy(grams = it)) }
+                            number("kcal / 100 g", item.kcal) { update(item.copy(kcal = it)) }
+                            number("Białko / 100 g", item.protein) { update(item.copy(protein = it)) }
+                            number("Węglowodany / 100 g", item.carbs) { update(item.copy(carbs = it)) }
+                            number("Tłuszcz / 100 g", item.fat) { update(item.copy(fat = it)) }
+                            HorizontalDivider()
+                        }
+                        Text("Wartości są szacunkowe. Sprawdź składniki i ilości przed zatwierdzeniem.")
+                        Button(enabled = candidate != null && !busy, onClick = { candidate?.let(onProduct) }, modifier = Modifier.fillMaxWidth()) { Text("Zatwierdź i przejdź do dodawania") }
                     }
                 }
             }
