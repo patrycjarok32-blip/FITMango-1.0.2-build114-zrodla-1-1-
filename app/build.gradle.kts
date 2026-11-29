@@ -61,7 +61,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
   maxParallelForks = 1
   maxHeapSize = "1536m"
   // Use Maven Central canonical endpoint for Robolectric runtime downloads.
-  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+  systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
   testLogging {
     events("started", "passed", "skipped", "failed")
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
