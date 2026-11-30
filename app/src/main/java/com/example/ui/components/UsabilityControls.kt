@@ -20,15 +20,23 @@ fun ProductShortcuts(recent: List<SubstituteCandidate>, favorites: List<Substitu
     var tab by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var expanded by remember(tab, query) { mutableStateOf(false) }
+    var visibleLimit by remember(tab, query) { mutableStateOf(20) }
     if (recent.isNotEmpty() || favorites.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !tab, onClick = { tab = false }, enabled = enabled, label = { Text("Ostatnie") }, leadingIcon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) })
             FilterChip(selected = tab, onClick = { tab = true }, enabled = enabled, label = { Text("Ulubione") }, leadingIcon = { Icon(Icons.Outlined.StarOutline, null, Modifier.size(18.dp)) })
         }
         OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Szukaj produktu...") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, modifier = Modifier.fillMaxWidth())
-        val products = ProductHistorySupport.unique(if (tab) favorites else recent).filter {
-            ProduceSupport.normalize(it.name + " " + it.brand).contains(ProduceSupport.normalize(query.trim())) }
-        for (product in products.take(if (expanded) products.size else 3)) {
+        val products by androidx.compose.runtime.produceState<List<SubstituteCandidate>>(emptyList(), tab, query, recent, favorites) {
+            if (query.isNotBlank()) kotlinx.coroutines.delay(180)
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val normalized = ProduceSupport.normalize(query.trim())
+                ProductHistorySupport.unique(if (tab) favorites else recent).filter {
+                    ProduceSupport.normalize(it.name + " " + it.brand).contains(normalized)
+                }
+            }
+        }
+        for (product in products.take(if (expanded) visibleLimit else 3)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedButton(enabled = enabled, onClick = { onSelect(product) }, modifier = Modifier.weight(1f)) {
                     Column(Modifier.fillMaxWidth()) {
@@ -46,6 +54,7 @@ fun ProductShortcuts(recent: List<SubstituteCandidate>, favorites: List<Substitu
             }
         }
         if (products.size > 3) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Pokaż mniej" else "Pokaż więcej (${products.size})") }
+        if (expanded && products.size > visibleLimit) TextButton(onClick = { visibleLimit += 20 }) { Text("Pokaż kolejne 20") }
         if (products.isEmpty()) Text("Brak pasujących produktów.", style = MaterialTheme.typography.bodySmall)
         Text("Wybierz produkt, sprawdź ilość i zatwierdź na dole.", style = MaterialTheme.typography.bodySmall)
     }
