@@ -20,8 +20,8 @@ fun DietitianReportContent(report: String) {
         return
     }
     val marker = "\n" + ConsultationVisuals.MARKER
-    val visual = remember(report) { runCatching { JSONObject(report.substringAfter(marker, "{}")) }.getOrDefault(JSONObject()) }
-    val blocks = remember(report) {
+    val visual by key(report) { produceState<JSONObject?>(null, report) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { JSONObject(report.substringAfter(marker, "{}")) }.getOrDefault(JSONObject()) } } }
+    val blocks by key(report) { produceState<List<Pair<String?, List<String>>>?>(null, report) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val result = mutableListOf<Pair<String?, List<String>>>()
         var heading: String? = null
         var lines = mutableListOf<String>()
@@ -34,10 +34,13 @@ fun DietitianReportContent(report: String) {
             else if (line.isNotBlank()) lines.add(line)
         }
         flush(); result
-    }
+    } } }
+    val readyVisual = visual
+    val readyBlocks = blocks
+    if (readyVisual == null || readyBlocks == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (visual.length() > 0) { ConsultationDashboard(visual); ConsultationExtraCharts(visual) }
-        blocks.forEach { (title, paragraphs) ->
+        if (readyVisual.length() > 0) { ConsultationDashboard(readyVisual); ConsultationExtraCharts(readyVisual) }
+        readyBlocks.forEach { (title, paragraphs) ->
             var expanded by remember(report, title) { mutableStateOf(title?.startsWith("Dane szczegółowe") != true && title?.startsWith("Wiarygodność") != true) }
             val collapsible = title?.startsWith("Dane szczegółowe") == true || title?.startsWith("Wiarygodność") == true
             OutlinedCard(shape = RoundedCornerShape(18.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -75,7 +78,7 @@ private fun ConsultationDashboard(data: JSONObject) {
             Text("Cele z aktualnego profilu, nie TDEE ani cele historyczne.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    val points = remember(data) {
+    val points by key(data) { produceState<List<Pair<java.time.LocalDate, Double>>>(emptyList(), data) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val array = data.optJSONArray("weights")
         (0 until (array?.length() ?: 0)).mapNotNull { i ->
             val row = array?.optJSONObject(i) ?: return@mapNotNull null
@@ -83,7 +86,7 @@ private fun ConsultationDashboard(data: JSONObject) {
             val date = runCatching { java.time.LocalDate.parse(row.optString("data")) }.getOrNull()
             if (date != null && kg.isFinite() && kg > 0) date to kg else null
         }.sortedBy { it.first }.distinctBy { it.first }
-    }
+    } } }
     OutlinedCard {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Masa ciała", style = MaterialTheme.typography.titleMedium)
