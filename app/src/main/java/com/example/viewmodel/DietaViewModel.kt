@@ -155,12 +155,14 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     }
     private suspend fun undoableMealEdit(id: Long, label: String, onCommitted: (() -> Unit)? = null, edit: suspend () -> Unit): Boolean {
         return try {
-            mealUndoStore.edit(id, label, edit)
-            onCommitted?.invoke()
+            withContext(kotlinx.coroutines.Dispatchers.IO) { mealUndoStore.edit(id, label, edit) }
             _mealUndoMessage.value = null
-            try { rebuildShoppingListInternal() }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { _mealUndoMessage.value = "Posiłek zapisano. Nie udało się odświeżyć listy zakupów." }
+            onCommitted?.invoke()
+            viewModelScope.launch {
+                try { rebuildShoppingListInternal() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { _mealUndoMessage.value = "Posiłek zapisano. Nie udało się odświeżyć listy zakupów." }
+            }
             true
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { _mealUndoMessage.value = e.message ?: "Nie udało się zapisać zmiany."; false }
