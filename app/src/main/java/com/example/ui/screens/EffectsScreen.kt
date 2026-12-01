@@ -157,8 +157,8 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     var showGoalPicker by rememberSaveable { mutableStateOf(false) }
     val settings by produceState(EffectsSettings(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EffectsSupport.read(context) }.getOrDefault(EffectsSettings()) } }
     val sports by produceState(SportsData(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { SportsSupport.read(context) }.getOrDefault(SportsData()) } }
-    val energySettings = remember(revision) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() }
-    val scaleMeasurements = remember(revision) { runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList()) }
+    val energySettings by produceState<com.example.viewmodel.EnergyProfileSettings?>(null, revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() } }
+    val scaleMeasurements by produceState<List<com.example.viewmodel.ScaleMeasurement>>(emptyList(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList()) } }
     val report by produceState<EffectsReport?>(null, weights, measurements, days, confirmations, profile, sports, settings, date, range, energySettings, scaleMeasurements) {
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings) }
