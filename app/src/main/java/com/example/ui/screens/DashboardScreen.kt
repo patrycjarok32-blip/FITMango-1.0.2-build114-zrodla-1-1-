@@ -409,15 +409,14 @@ fun DashboardScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Mój dzień • Cześć! 👋", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = MaterialTheme.colorScheme.onBackground)
                     Text("Bilans, następny posiłek i postępy w jednym miejscu", color = GoldAccent, fontSize = 13.sp)
-                    val datedWeights = remember(bodyMeasurements) {
-                        bodyMeasurements.filter { it.weightKg > 0f }.sortedBy { it.date }
-                    }
-                    val recentWeights = remember(datedWeights, today) {
-                        datedWeights.filter { entry ->
+                    val recentWeights by produceState<List<com.example.data.BodyMeasurementEntity>>(emptyList(), bodyMeasurements, today) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        bodyMeasurements.filter { it.weightKg > 0f }.sortedBy { it.date }.filter { entry ->
                             runCatching {
                                 val day = java.time.LocalDate.parse(entry.date)
                                 !day.isAfter(today) && !day.isBefore(today.minusDays(30))
                             }.getOrDefault(false)
+                        }
                         }
                     }
                     if (recentWeights.size >= 2) {
