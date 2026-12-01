@@ -8,6 +8,8 @@ import com.example.viewmodel.ConsultationVisuals
 import org.json.JSONObject
 import java.util.Locale
 
+private data class ExtraChartData(val sleep: List<JSONObject>, val recovery: List<JSONObject>, val energy: JSONObject, val values: List<Pair<String, Double>>, val intake: Double?, val cycle: List<JSONObject>, val all: List<Double>)
+
 @Composable
 internal fun ConsultationExtraCharts(data: JSONObject) {
     fun fmt(v: Double) = String.format(Locale.getDefault(), "%.1f", v)
@@ -15,8 +17,22 @@ internal fun ConsultationExtraCharts(data: JSONObject) {
         val a = source.optJSONArray(key) ?: return emptyList()
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }
-    val sleep = remember(data) { rows("sleep").filter { ConsultationVisuals.number(it,"sen_minuty")?.let { n -> n > 0 && n <= 1440 } == true } }
-    val recovery = remember(data) { rows("recovery") }
+    val prepared by key(data) { produceState<ExtraChartData?>(null, data) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val sleep = rows("sleep").filter { ConsultationVisuals.number(it,"sen_minuty")?.let { n -> n > 0 && n <= 1440 } == true }
+            val recovery = rows("recovery")
+            val energy = data.optJSONObject("energy") ?: JSONObject()
+            val values = listOf("TDEE 14 dni" to "tdee14","TDEE 28 dni" to "tdee28","TDEE 90 dni" to "tdee90","Zapotrzebowanie modelowe" to "model").mapNotNull { (label,key) -> ConsultationVisuals.number(energy,key)?.takeIf { it > 0 }?.let { label to it } }
+            val intake = ConsultationVisuals.number(data,"srednie_kcal")
+            val cycle = rows("cycle", energy)
+            val all = cycle.flatMap { listOfNotNull(ConsultationVisuals.number(it,"current"), ConsultationVisuals.number(it,"previous")) }
+            ExtraChartData(sleep, recovery, energy, values, intake, cycle, all)
+        }
+    } }
+    val charts = prepared
+    if (charts == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
+    val sleep = charts.sleep
+    val recovery = charts.recovery
     OutlinedCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Sen i regeneracja", style = MaterialTheme.typography.titleMedium)
         if (sleep.isEmpty()) Text("Brak odczytów snu.")
@@ -37,9 +53,9 @@ internal fun ConsultationExtraCharts(data: JSONObject) {
         }
         if (recovery.isEmpty()) Text("Brak ocen samopoczucia.")
     } }
-    val energy = data.optJSONObject("energy") ?: JSONObject()
-    val values = listOf("TDEE 14 dni" to "tdee14","TDEE 28 dni" to "tdee28","TDEE 90 dni" to "tdee90","Zapotrzebowanie modelowe" to "model").mapNotNull { (label,key) -> ConsultationVisuals.number(energy,key)?.takeIf { it > 0 }?.let { label to it } }
-    val intake = ConsultationVisuals.number(data,"srednie_kcal")
+    val energy = charts.energy
+    val values = charts.values
+    val intake = charts.intake
     OutlinedCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("TDEE i bilans energetyczny", style = MaterialTheme.typography.titleMedium)
         val max = (values.map { it.second } + listOfNotNull(intake)).maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
@@ -52,11 +68,11 @@ internal fun ConsultationExtraCharts(data: JSONObject) {
         else Text("Brak danych do oszacowania deficytu z kalibracji 14 dni.")
         Text("Nie doliczamy kalorii treningu do TDEE.", style = MaterialTheme.typography.bodySmall)
     } }
-    val cycle = remember(data) { rows("cycle",energy) }
+    val cycle = charts.cycle
     OutlinedCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Porównanie cykli", style = MaterialTheme.typography.titleMedium)
         if (cycle.isEmpty()) Text("Potrzebne daty rozpoczęcia dwóch cykli i pomiary wagi.")
-        val all = cycle.flatMap { listOfNotNull(ConsultationVisuals.number(it,"current"),ConsultationVisuals.number(it,"previous")) }
+        val all = charts.all
         val low = (all.minOrNull() ?: 0.0) - 0.1
         val high = (all.maxOrNull() ?: 1.0) + 0.1
         cycle.forEach { row ->
