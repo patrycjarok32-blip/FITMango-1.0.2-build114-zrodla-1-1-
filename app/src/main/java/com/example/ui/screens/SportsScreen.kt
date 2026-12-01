@@ -105,7 +105,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         sports.refresh { viewModel.usability.changed() }
     }
     val now = remember(data, today) { Instant.now() }
-    val week = remember(data, today) { ActivityRecoverySupport.week(data, today, now) }
+    val week by produceState(ActivitySummary(0L, 0, 0, 0), data, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.week(data, today, now) } }
     val progress = ActivityRecoverySupport.progress(data, week)
     val start = SportsSupport.week(today)
     val graphics by produceState<List<SportGraphicDay>>(emptyList(), data, today) {
@@ -115,12 +115,12 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.report(data, foodDays, confirmations, today, now) }
     }
     // Compare completed weekdays only. Today's partial data is displayed separately.
-    val completed = remember(data, start, today) { ActivityRecoverySupport.summary(data, start, today.minusDays(1), now) }
-    val previous = remember(data, start, today) { ActivityRecoverySupport.summary(data, start.minusWeeks(1), today.minusDays(8), now) }
-    val visible = remember(data, today) { ActivityRecoverySupport.unique(data.history).filter {
+    val completed by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start, today.minusDays(1), now) } }
+    val previous by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start.minusWeeks(1), today.minusDays(8), now) } }
+    val visible by produceState<List<SportSession>>(emptyList(), data, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.unique(data.history).filter {
         Instant.parse(it.start).atZone(ZoneId.systemDefault()).toLocalDate() in today.minusDays(29)..today
-    }.sortedByDescending { it.start } }
-    val duplicates = remember(data) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } }
+    }.sortedByDescending { it.start } } }
+    val duplicates by produceState<List<SportSession>>(emptyList(), data) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
     LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
         item {
