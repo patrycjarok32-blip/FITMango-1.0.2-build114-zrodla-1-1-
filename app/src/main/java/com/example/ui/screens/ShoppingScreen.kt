@@ -121,8 +121,8 @@ fun ShoppingScreen(viewModel: DietaViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val uniqueItems = remember(items) {
-                com.example.viewmodel.MangoDailyTools.uniqueShoppingItems(items)
+            val uniqueItems by produceState(items, items) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.example.viewmodel.MangoDailyTools.uniqueShoppingItems(items) }
             }
             if (uniqueItems.size < items.size) {
                 Text("🛒 Wykryto ${items.size - uniqueItems.size} powtórzonych pozycji o identycznej nazwie i ilości. " +
@@ -130,8 +130,8 @@ fun ShoppingScreen(viewModel: DietaViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
             }
-            val totals = remember(items) {
-                com.example.viewmodel.MangoShoppingTotals.totals(items)
+            val totals by produceState<List<com.example.viewmodel.ShoppingTotal>>(emptyList(), items) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.example.viewmodel.MangoShoppingTotals.totals(items) }
             }
             var showShoppingTotals by rememberSaveable { mutableStateOf(false) }
             if (totals.isNotEmpty()) {
