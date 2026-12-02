@@ -54,7 +54,7 @@ sealed class PdfAnalysisState {
     data class Failed(val error: String, val foundCount: Int = 0) : PdfAnalysisState()
 }
 
-data class ChatMessage(val role: String, val content: String)
+data class ChatMessage(val role: String, val content: String, val savedMeal: MealPlanEntity? = null)
 data class DashboardNutritionSnapshot(val date: String, val nutrition: ScaledMealNutrition)
 
 data class ParsedRecipe(
@@ -193,6 +193,55 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pdfAnalysisStates = MutableStateFlow<Map<Long, PdfAnalysisState>>(emptyMap())
     val pdfAnalysisStates: StateFlow<Map<Long, PdfAnalysisState>> = _pdfAnalysisStates.asStateFlow()
+
+    fun suggestSavedMealsToday() {
+        if (_isLoadingAi.value) return
+        _isLoadingAi.value = true
+        _chatMessages.value = _chatMessages.value + ChatMessage("user", "Pomysły na dziś z moich przepisów")
+        viewModelScope.launch {
+            try {
+                val today = java.time.LocalDate.now()
+                val available = repository.allRecipes.first()
+                val existing = repository.allMealPlans.first()
+                val target = repository.userProfile.first()?.targetCalories
+                val suggestions = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    LocalFourMealPlanner.generate(today, 1, available, existing,
+                        requireNotNull(target?.takeIf { it > 0 }) { "Ustaw cel kalorii w profilu." })
+                }
+                _chatMessages.value = _chatMessages.value + if (suggestions.isEmpty())
+                    listOf(ChatMessage("assistant", "Masz już zaplanowane cztery główne posiłki na dziś."))
+                else suggestions.map { meal ->
+                    ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal (1 porcja). Z Twojej bazy przepisów.", meal)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                _chatMessages.value = _chatMessages.value + ChatMessage("assistant", e.message ?: "Nie udało się dobrać przepisów.")
+            } finally { _isLoadingAi.value = false }
+        }
+    }
+
+    fun addChatSavedMeal(meal: MealPlanEntity, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                recipeEditMutex.withLock {
+                    require(meal.dayOfWeek == java.time.LocalDate.now().toString()) { "Propozycja jest nieaktualna. Wygeneruj pomysły ponownie." }
+                    val recipe = repository.allRecipes.first().find { it.id == meal.recipeId } ?: error("Przepis został usunięty.")
+                    require(repository.allMealPlans.first().none {
+                        MealPlannerSupport.matchesDay(it.dayOfWeek, meal.dayOfWeek) &&
+                            MealPlannerSupport.normalizeMealType(it.mealType) == MealPlannerSupport.normalizeMealType(meal.mealType)
+                    }) { "Ten posiłek jest już zaplanowany." }
+                    repository.insertMealPlan(meal.copy(recipeTitle = recipe.title, calories = recipe.calories))
+                }
+                onResult(null)
+                viewModelScope.launch {
+                    try { rebuildShoppingListInternal() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { _mealUndoMessage.value = "Posiłek zapisano. Nie udało się odświeżyć listy zakupów." }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(e.message ?: "Nie udało się zapisać posiłku.") }
+        }
+    }
 
     fun sendChatMessage(prompt: String) {
         if (prompt.isBlank() || _isLoadingAi.value) return
