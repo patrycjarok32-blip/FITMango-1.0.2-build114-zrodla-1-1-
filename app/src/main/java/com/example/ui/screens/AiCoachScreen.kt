@@ -89,8 +89,8 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("Pomóż mi zaplanować zbilansowane posiłki na dziś. Najpierw zapytaj o moje cele, ograniczenia i preferencje, jeśli nie są znane.")
+                    AssistChip(enabled = !isLoading, onClick = {
+                        viewModel.suggestSavedMealsToday()
                     }, label = { Text("🥗 Pomysły na dziś") })
                 }
                 item {
@@ -143,7 +143,7 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"
-                    val canImport = remember(msg.content, isUser) { !isUser && !msg.content.startsWith("Błąd:") &&
+                    val canImport = remember(msg.content, isUser, msg.savedMeal) { msg.savedMeal == null && !isUser && !msg.content.startsWith("Błąd:") &&
                         (com.example.viewmodel.ChatRecipeSupport.draft(msg.content) != null ||
                             (Regex("składniki|skladniki|ingredients", RegexOption.IGNORE_CASE).containsMatchIn(msg.content) && Regex("przygotowanie|instructions|wykonanie", RegexOption.IGNORE_CASE).containsMatchIn(msg.content))) }
                     Box(
@@ -181,6 +181,19 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
                                 fontSize = 14.sp,
                                 fontWeight = if (isUser) FontWeight.Bold else FontWeight.Normal
                             )
+                            msg.savedMeal?.let { meal ->
+                                var saving by remember(meal) { mutableStateOf(false) }
+                                var saved by remember(meal) { mutableStateOf(false) }
+                                var error by remember(meal) { mutableStateOf<String?>(null) }
+                                TextButton(enabled = !saving && !saved, onClick = {
+                                    saving = true; error = null
+                                    viewModel.addChatSavedMeal(meal) { result ->
+                                        saving = false; error = result; saved = result == null
+                                        if (saved) savedFeedback++
+                                    }
+                                }) { Text(if (saved) "Dodano do jadłospisu" else if (saving) "Zapisywanie…" else "Dodaj do jadłospisu →") }
+                                error?.let { Text(it, modifier = Modifier.padding(12.dp)) }
+                            }
                             if (canImport) {
                                 TextButton(enabled = !isLoading && mangoOnline, onClick = { recipeText = msg.content }) { Text("Dodaj przepis do jadłospisu →") }
                             }
