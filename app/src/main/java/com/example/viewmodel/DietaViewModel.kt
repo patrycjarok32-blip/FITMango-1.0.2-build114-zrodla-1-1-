@@ -1675,7 +1675,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     refreshEditedMealNutrition(current)
                 }
                 if (saved) {
-                    try { usability.rememberProduct(candidate, quantity, unit) }
+                    try { withContext(kotlinx.coroutines.Dispatchers.IO) { usability.rememberProduct(candidate, quantity, unit) } }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { _mealUndoMessage.value = "Składnik zapisano. Nie udało się zapamiętać produktu." }
                 } else onResult(false, _mealUndoMessage.value)
@@ -2093,7 +2093,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 require(candidate.name.isNotBlank() && quantity.isFinite() && quantity > 0 && quantity <= 10000 && unit in listOf("g", "ml"))
-                recipeEditMutex.withLock {
+                withContext(kotlinx.coroutines.Dispatchers.IO) { recipeEditMutex.withLock {
                     val known = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(candidate.name)
                     val resolved = candidate.copy(caloriesPer100g = candidate.caloriesPer100g ?: known?.caloriesPer100g,
                         proteinPer100g = candidate.proteinPer100g ?: known?.proteinPer100g,
@@ -2111,11 +2111,19 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         carbsPer100g = resolved.carbsPer100g ?: -1f, fatPer100g = resolved.fatPer100g ?: -1f)
                     repository.updateRecipeWithIngredients(updated, structured + added)
                     refreshPlannedRecipeNutrition(updated)
-                    rebuildShoppingListInternal()
-                }
+                } }
                 onResult(true, null)
+                refreshShoppingAfterRecipeEdit()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { onResult(false, "Nie udało się dodać składnika. Sprawdź nazwę i ilość.") }
+        }
+    }
+
+    private fun refreshShoppingAfterRecipeEdit() {
+        viewModelScope.launch {
+            try { rebuildShoppingListInternal() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _mealUndoMessage.value = "Przepis zapisano. Nie udało się odświeżyć listy zakupów." }
         }
     }
 
@@ -2197,8 +2205,8 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateRecipeDetails(recipe: RecipeEntity, newTitle: String, newDescription: String, newIngredients: String, newInstructions: String, newCalories: Int, newProtein: Int, newCarbs: Int, newFat: Int, onError: ((String) -> Unit)? = null, newCategory: String = recipe.category) {
         viewModelScope.launch {
-            recipeEditMutex.withLock {
             try {
+            withContext(kotlinx.coroutines.Dispatchers.IO) { recipeEditMutex.withLock {
             val structured = repository.allRecipeIngredients.first().filter { it.recipeId == recipe.id }
             val calculated = IngredientSubstitutionSupport.recalculateEditedIngredients(recipe, newIngredients, structured)
             val updated = recipe.copy(
@@ -2218,12 +2226,12 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.updateRecipeWithIngredients(updated, preserved)
             refreshPlannedRecipeNutrition(updated)
-            rebuildShoppingListInternal()
+            } }
+            refreshShoppingAfterRecipeEdit()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
                 onError?.invoke("Nie udało się zapisać zmian. Sprawdź nazwę, składniki i instrukcje.")
-            }
             }
         }
     }
