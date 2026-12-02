@@ -194,22 +194,49 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     private val _pdfAnalysisStates = MutableStateFlow<Map<Long, PdfAnalysisState>>(emptyMap())
     val pdfAnalysisStates: StateFlow<Map<Long, PdfAnalysisState>> = _pdfAnalysisStates.asStateFlow()
 
-    fun suggestSavedMealsToday() {
+    fun suggestSavedMealsToday(question: String = "Pomysły na dziś z moich przepisów") {
         if (_isLoadingAi.value) return
         _isLoadingAi.value = true
-        _chatMessages.value = _chatMessages.value + ChatMessage("user", "Pomysły na dziś z moich przepisów")
+        _chatMessages.value = _chatMessages.value + ChatMessage("user", question)
         viewModelScope.launch {
             try {
                 val today = java.time.LocalDate.now()
                 val available = repository.allRecipes.first()
                 val existing = repository.allMealPlans.first()
-                val target = repository.userProfile.first()?.targetCalories
+                val profile = repository.userProfile.first()
+                val target = requireNotNull(profile?.targetCalories?.takeIf { it > 0 }) { "Ustaw cel kalorii w profilu." }
+                val hour = java.time.LocalTime.now().hour
                 val suggestions = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    LocalFourMealPlanner.generate(today, 1, available, existing,
-                        requireNotNull(target?.takeIf { it > 0 }) { "Ustaw cel kalorii w profilu." })
+                    val planned = existing.filter { MealPlannerSupport.matchesDay(it.dayOfWeek, today.toString()) }.toMutableList()
+                    val byId = available.associateBy { it.id }
+                    val slots = LocalFourMealPlanner.SLOTS.filterIndexed { index, _ -> hour < listOf(11, 14, 17, 24)[index] }
+                        .filter { slot -> planned.none { MealPlannerSupport.normalizeMealType(it.mealType) == MealPlannerSupport.normalizeMealType(slot) } }
+                    slots.mapNotNull { slot ->
+                        val remainingSlots = slots.size - slots.indexOf(slot)
+                        val kcal = (target - planned.sumOf { it.calories }).coerceAtLeast(0).toDouble() / remainingSlots
+                        if (kcal <= 0) return@mapNotNull null
+                        fun remaining(goal: Int?, nutrient: (RecipeEntity) -> Int): Double? = goal?.takeIf { it > 0 }?.let { g ->
+                            if (planned.any { byId[it.recipeId] == null }) null
+                            else (g - planned.sumOf { m -> (byId[m.recipeId]?.let(nutrient) ?: 0) * m.servings.toDouble() }).coerceAtLeast(0.0) / remainingSlots
+                        }
+                        val protein = remaining(profile?.targetProtein) { it.protein }
+                        val carbs = remaining(profile?.targetCarbs) { it.carbs }
+                        val fat = remaining(profile?.targetFat) { it.fat }
+                        val pool = available.filter { it.id > 0 && it.calories > 0 && it.calories <= kcal * 1.25 && planned.none { m -> m.recipeId == it.id } }
+                        val category = if (slot == "II śniadanie") "Przekąska" else slot
+                        val preferred = pool.filter { RecipeCategories.matches(it.category, category) }
+                        val recipe = (preferred.ifEmpty { pool }).minByOrNull { recipe ->
+                            kotlin.math.abs(recipe.calories - kcal) / kcal +
+                                listOf(protein to recipe.protein, carbs to recipe.carbs, fat to recipe.fat).sumOf { (goal, actual) ->
+                                    if (goal == null) 0.0 else kotlin.math.abs(actual - goal) / goal.coerceAtLeast(10.0)
+                                }
+                        } ?: return@mapNotNull null
+                        MealPlanEntity(dayOfWeek = today.toString(), mealType = slot, recipeId = recipe.id,
+                            recipeTitle = recipe.title, servings = 1f, calories = recipe.calories).also { planned.add(it) }
+                    }
                 }
                 _chatMessages.value = _chatMessages.value + if (suggestions.isEmpty())
-                    listOf(ChatMessage("assistant", "Masz już zaplanowane cztery główne posiłki na dziś."))
+                    listOf(ChatMessage("assistant", "Brak pasujących propozycji na pozostałą część dnia. Sprawdź jadłospis i dostępne przepisy."))
                 else suggestions.map { meal ->
                     ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal (1 porcja). Z Twojej bazy przepisów.", meal)
                 }
@@ -245,6 +272,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendChatMessage(prompt: String) {
         if (prompt.isBlank() || _isLoadingAi.value) return
+        if (Regex("(?i)(z moich przepisów|z mojej bazy|z zapisanych przepisów)").containsMatchIn(prompt)) { suggestSavedMealsToday(prompt); return }
         val currentList = _chatMessages.value.toMutableList()
         currentList.add(ChatMessage("user", prompt.removePrefix("FITMANGO_FULL_ANALYSIS:").trim()))
         _chatMessages.value = currentList
