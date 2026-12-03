@@ -272,7 +272,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendChatMessage(prompt: String) {
         if (prompt.isBlank() || _isLoadingAi.value) return
-        if (Regex("(?i)(z moich przepisów|z mojej bazy|z zapisanych przepisów)").containsMatchIn(prompt)) { suggestSavedMealsToday(prompt); return }
+        if (Regex("(?i)(z moich przepisów|z mojej bazy|z zapisanych przepisów|uzupełni.{0,20}jadłospis|uzupełni.{0,20}posiłk|uzupelni.{0,20}jadlospis|zaplanuj.{0,20}posiłk|co.{0,15}zjeść.{0,15}dzisiaj)").containsMatchIn(prompt)) { suggestSavedMealsToday(prompt); return }
         val currentList = _chatMessages.value.toMutableList()
         currentList.add(ChatMessage("user", prompt.removePrefix("FITMANGO_FULL_ANALYSIS:").trim()))
         _chatMessages.value = currentList
