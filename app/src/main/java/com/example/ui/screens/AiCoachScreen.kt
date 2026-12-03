@@ -143,9 +143,14 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"
-                    val canImport = remember(msg.content, isUser, msg.savedMeal) { msg.savedMeal == null && !isUser && !msg.content.startsWith("Błąd:") &&
-                        (com.example.viewmodel.ChatRecipeSupport.draft(msg.content) != null ||
-                            (Regex("składniki|skladniki|ingredients", RegexOption.IGNORE_CASE).containsMatchIn(msg.content) && Regex("przygotowanie|instructions|wykonanie", RegexOption.IGNORE_CASE).containsMatchIn(msg.content))) }
+                    val canImport = remember(msg.content, isUser, msg.savedMeal) {
+                        val headings = Regex("(?im)^\\s*(?:[*#]+\\s*)?(?:\\d+[.)]\\s*)?(śniadanie|ii śniadanie|drugie śniadanie|obiad|kolacja|przekąska)\\b").findAll(msg.content).count()
+                        msg.savedMeal == null && !isUser && !msg.content.startsWith("Błąd:") &&
+                            headings < 2 &&
+                            Regex("(?im)^\\s*[*#]*\\s*składniki\\b").findAll(msg.content).count() == 1 &&
+                            Regex("(?im)^\\s*[*#]*\\s*przygotowanie\\b").findAll(msg.content).count() == 1 &&
+                            com.example.viewmodel.ChatRecipeSupport.draft(msg.content) != null
+                    }
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
