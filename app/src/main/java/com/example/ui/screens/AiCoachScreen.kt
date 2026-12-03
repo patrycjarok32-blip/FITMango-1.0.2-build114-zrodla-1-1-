@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import com.example.viewmodel.ChatRecipeSuggestion
+import com.example.viewmodel.ChatRecipeSupport
 import com.example.viewmodel.DietaViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -36,7 +38,7 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
     val mangoOnline = com.example.ui.components.rememberMangoOnline()
-    var recipeText by remember { mutableStateOf<String?>(null) }
+    var selectedRecipe by remember { mutableStateOf<ChatRecipeSuggestion?>(null) }
     var savedFeedback by remember { mutableIntStateOf(0) }
 
     Scaffold(
@@ -143,13 +145,8 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
             ) {
                 items(messages) { msg ->
                     val isUser = msg.role == "user"
-                    val canImport = remember(msg.content, isUser, msg.savedMeal) {
-                        val headings = Regex("(?im)^\\s*(?:[*#]+\\s*)?(?:\\d+[.)]\\s*)?(śniadanie|ii śniadanie|drugie śniadanie|obiad|kolacja|przekąska)\\b").findAll(msg.content).count()
-                        msg.savedMeal == null && !isUser && !msg.content.startsWith("Błąd:") &&
-                            headings < 2 &&
-                            Regex("(?im)^\\s*[*#]*\\s*składniki\\b").findAll(msg.content).count() == 1 &&
-                            Regex("(?im)^\\s*[*#]*\\s*przygotowanie\\b").findAll(msg.content).count() == 1 &&
-                            com.example.viewmodel.ChatRecipeSupport.draft(msg.content) != null
+                    val recipes = remember(msg.content, isUser, msg.savedMeal) {
+                        if (isUser || msg.savedMeal != null) emptyList() else ChatRecipeSupport.suggestions(msg.content)
                     }
                     Box(
                         modifier = Modifier.fillMaxWidth(),
@@ -199,8 +196,11 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
                                 }) { Text(if (saved) "Dodano do jadłospisu" else if (saving) "Zapisywanie…" else "Dodaj do jadłospisu →") }
                                 error?.let { Text(it, modifier = Modifier.padding(12.dp)) }
                             }
-                            if (canImport) {
-                                TextButton(enabled = !isLoading && mangoOnline, onClick = { recipeText = msg.content }) { Text("Dodaj przepis do jadłospisu →") }
+                            recipes.forEach { suggestion ->
+                                TextButton(onClick = { selectedRecipe = suggestion }) {
+                                    val label = suggestion.mealSlot?.let { "$it: " }.orEmpty()
+                                    Text("Dodaj: $label${suggestion.recipe.title}")
+                                }
                             }
                             }
                         }
@@ -221,7 +221,12 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
             }
         }
     }
-    recipeText?.let { text -> ChatRecipeDialog(text, viewModel, onDismiss = { recipeText = null }, onSaved = { recipeText = null; savedFeedback++ }) }
+    selectedRecipe?.let { suggestion ->
+        key(suggestion) {
+            ChatRecipeDialog(suggestion, viewModel, onDismiss = { selectedRecipe = null },
+                onSaved = { selectedRecipe = null; savedFeedback++ })
+        }
+    }
 }
 
 @Composable

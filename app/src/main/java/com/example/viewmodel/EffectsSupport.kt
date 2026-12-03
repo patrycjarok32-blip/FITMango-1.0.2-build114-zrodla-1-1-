@@ -170,11 +170,3 @@ object EffectsSupport {
             maintenance, reference, waistChange, delta, state, reason, weeklyText, if (comparisons.isEmpty()) "Potrzebne wyniki tego samego ćwiczenia z co najmniej dwóch dat." else comparisons.joinToString("\n"), wellbeing, calibrated, calibrationFood.size, longer(28), longer(90), CycleProgressSupport.compare(settings.cycleStarts, merged.values.toList(), today), ConsultationSeries.cycle(settings.cycleStarts, merged.values.toList(), today))
     }
 }
-
-object ChatRecipeSupport {
-    fun draft(text: String): ImportedRecipe? {
-        val cleaned = text.replace("**", "").replace(Regex("(?m)^#{1,6}\\s*"), "").trim()
-        if (Regex("(?im)^\\s*(składniki|skladniki|ingredients)\\s*[:—-]?\\s*$").findAll(cleaned).count() > 1) return null
-        return parseStructuredRecipeText(cleaned, "AI Dietetyk")?.copy(nutritionIsEstimated = true, source = "AI Dietetyk")
-    }
-}

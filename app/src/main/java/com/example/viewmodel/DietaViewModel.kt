@@ -349,7 +349,13 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val contextualPrompt = if (analysisContext != null) analysisContext +
                     "\n\nPYTANIE UŻYTKOWNIKA:\n" + prompt.removePrefix("FITMANGO_FULL_ANALYSIS:")
                     else "$dailyContext\n\nPYTANIE UŻYTKOWNIKA:\n$enrichedPrompt"
-                val result = callGemini(contextualPrompt, systemPrompt = if (fullAnalysisRequested) ProgressAiContext.SYSTEM else "Odpowiadaj po polsku. Jeżeli podajesz przepis, podaj jeden kompletny przepis z nazwą, liczbą porcji, nagłówkiem Składniki, ilościami składników, nagłówkiem Przygotowanie i krokami. Wartości kcal/B/W/T na jedną porcję oznacz jako szacunek, jeżeli są dostępne; nie wymyślaj brakujących danych. W zwykłej rozmowie nie stosuj szablonu przepisu.")
+                val recipeFormat = "Odpowiadaj po polsku. Gdy podajesz kilka przepisów, każdy rozpocznij osobnym nagłówkiem " +
+                    "Kategoria: nazwa potrawy, np. Śniadanie: Owsianka. Kategorie: Śniadanie, II śniadanie, Obiad, Przekąska, Kolacja. " +
+                    "Pod każdym nagłówkiem podaj liczbę porcji, osobną sekcję Składniki z ilościami i sekcję Przygotowanie z krokami. " +
+                    "Tak samo formatuj pojedynczy przepis; gdy nie ma uzasadnionej kategorii, podaj samą nazwę. " +
+                    "Wartości kcal/B/W/T na jedną porcję oznacz jako szacunek, jeżeli są dostępne; nie wymyślaj brakujących danych. " +
+                    "W zwykłej rozmowie nie stosuj szablonu przepisu."
+                val result = callGemini(contextualPrompt, systemPrompt = if (fullAnalysisRequested) ProgressAiContext.SYSTEM else recipeFormat)
                 val response = result.fold(
                     onSuccess = { it },
                     onFailure = { err -> "Błąd: ${err.message ?: "Nie udało się uzyskać odpowiedzi od AI."}" }
@@ -2700,7 +2706,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private val chatRecipeMutex = kotlinx.coroutines.sync.Mutex()
-    fun saveChatRecipe(draft: ImportedRecipe, date: String?, slot: String, portions: Float, onResult: (RecipeEntity?, String?) -> Unit) {
+    fun saveChatRecipe(draft: ImportedRecipe, date: String?, slot: String?, portions: Float, onResult: (RecipeEntity?, String?) -> Unit) {
         if (!chatRecipeMutex.tryLock()) { onResult(null, "Trwa zapis przepisu."); return }
         viewModelScope.launch {
             try {
@@ -2710,21 +2716,29 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 require(batch.isFinite() && batch in .25f..1000f)
                 require(draft.calories in 0..15000 && draft.protein in 0..1000 && draft.carbs in 0..2000 && draft.fat in 0..1000)
                 date?.let { java.time.LocalDate.parse(it) }
-                require(slot in MealPlannerSupport.MEAL_CATEGORIES.map { it.canonicalName })
+                require(slot == null || MealPlannerSupport.MEAL_CATEGORIES.any { it.canonicalName == slot })
+                require(date == null || slot != null)
+                val recipeCategory = when (slot) {
+                    "II śniadanie" -> "Śniadanie"
+                    null -> draft.providedCategory ?: inferCategoryFromTitle(draft.title)
+                    else -> slot
+                }
                 val entity = RecipeEntity(title = draft.title.trim(), description = "Porcje: $batch\nWartości odżywcze: szacunek AI, niezweryfikowany. Sprawdź gramatury i produkty; brak danych składników może dawać niepełną sumę.",
                     ingredients = draft.ingredients.trim(), instructions = draft.instructions.trim(), calories = draft.calories, protein = draft.protein, carbs = draft.carbs, fat = draft.fat,
-                    category = draft.providedCategory ?: inferCategoryFromTitle(draft.title), source = "AI Dietetyk")
+                    category = recipeCategory, source = "AI Dietetyk")
                 val saved = com.example.data.PersonalDataGate.mutex.withLock {
                     val existing = repository.allRecipes.first().find { it.source == entity.source && it.title == entity.title && it.ingredients == entity.ingredients && it.instructions == entity.instructions &&
                         it.calories == entity.calories && it.protein == entity.protein && it.carbs == entity.carbs && it.fat == entity.fat && it.description.lineSequence().firstOrNull() == entity.description.lineSequence().firstOrNull() }
                     val id = AppDatabase.getDatabase(getApplication<Application>()).dietaDao().saveChatRecipeAndPlan(entity, importedIngredients(entity.ingredients), existing?.id, date,
-                        MealPlannerSupport.normalizeMealType(slot), portions)
+                        slot.orEmpty(), portions)
                     entity.copy(id = id)
                 }
-                try { rebuildShoppingListInternal() }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { /* The recipe and meal are already committed; do not report an unsuccessful save. */ }
                 onResult(saved, null)
+                if (date != null) viewModelScope.launch {
+                    try { rebuildShoppingListInternal() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { _mealUndoMessage.value = "Posiłek zapisano. Nie udało się odświeżyć listy zakupów." }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { onResult(null, "Nie udało się zapisać przepisu. Sprawdź składniki, kroki, porcje i wartości odżywcze.") }
             finally { chatRecipeMutex.unlock() }

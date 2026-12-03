@@ -37,4 +37,42 @@ class ChatRecipePlanTest {
             assertEquals(1, dao.getAllRecipes().first().size); assertEquals(2, dao.getAllMealPlans().first().size)
         } finally { db.close() }
     }
+    @Test fun recipesFromOneReplyAreStoredAsSeparateDishesInTheirSlots(): Unit = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        try {
+            val dao = db.dietaDao()
+            val reply = """
+                Śniadanie: Owsianka
+                Składniki:
+                - Płatki — 50 g
+                Przygotowanie:
+                Ugotuj płatki.
+                Kolacja: Tost
+                Składniki:
+                - Chleb — 60 g
+                Przygotowanie:
+                Podpiecz chleb.
+            """.trimIndent()
+            val date = "2026-12-03"
+            val suggestions = ChatRecipeSupport.suggestions(reply)
+            val ids = suggestions.map { (recipe, slot) ->
+                val category = requireNotNull(slot)
+                dao.saveChatRecipeAndPlan(
+                    RecipeEntity(title = recipe.title, description = "Porcje: 1", ingredients = recipe.ingredients,
+                        instructions = recipe.instructions, calories = recipe.calories, protein = recipe.protein,
+                        carbs = recipe.carbs, fat = recipe.fat, category = category, source = "AI Dietetyk"),
+                    emptyList(), null, date, category, 1f
+                )
+            }
+            val meals = dao.getAllMealPlans().first().associateBy { it.mealType }
+            val recipes = dao.getAllRecipes().first().associateBy { it.id }
+            assertEquals(setOf("Śniadanie", "Kolacja"), meals.keys)
+            assertEquals(listOf(ids[0], ids[1]), listOf(meals.getValue("Śniadanie").recipeId, meals.getValue("Kolacja").recipeId))
+            assertEquals(setOf("Owsianka", "Tost"), recipes.values.map { it.title }.toSet())
+            assertTrue(recipes.getValue(ids[0]).ingredients.contains("Płatki"))
+            assertFalse(recipes.getValue(ids[0]).ingredients.contains("Chleb"))
+            assertTrue(recipes.getValue(ids[1]).instructions.contains("Podpiecz"))
+        } finally { db.close() }
+    }
+
 }

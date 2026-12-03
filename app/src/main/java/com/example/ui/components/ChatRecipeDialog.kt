@@ -13,18 +13,18 @@ import androidx.compose.ui.unit.dp
 import com.example.viewmodel.*
 
 @Composable
-fun ChatRecipeDialog(text: String, viewModel: DietaViewModel, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val draft = remember(text) { ChatRecipeSupport.draft(text) }
-    var title by remember { mutableStateOf(draft?.title.orEmpty()) }
-    var ingredients by remember { mutableStateOf(draft?.ingredients.orEmpty()) }
-    var instructions by remember { mutableStateOf(draft?.instructions.orEmpty()) }
-    var servings by remember { mutableStateOf(draft?.servings ?: "1") }
-    var kcal by remember { mutableStateOf(draft?.calories?.toString() ?: "0") }
-    var protein by remember { mutableStateOf(draft?.protein?.toString() ?: "0") }
-    var carbs by remember { mutableStateOf(draft?.carbs?.toString() ?: "0") }
-    var fat by remember { mutableStateOf(draft?.fat?.toString() ?: "0") }
+internal fun ChatRecipeDialog(suggestion: ChatRecipeSuggestion, viewModel: DietaViewModel, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val draft = suggestion.recipe
+    var title by remember { mutableStateOf(draft.title) }
+    var ingredients by remember { mutableStateOf(draft.ingredients) }
+    var instructions by remember { mutableStateOf(draft.instructions) }
+    var servings by remember { mutableStateOf(draft.servings ?: "1") }
+    var kcal by remember { mutableStateOf(draft.calories.toString()) }
+    var protein by remember { mutableStateOf(draft.protein.toString()) }
+    var carbs by remember { mutableStateOf(draft.carbs.toString()) }
+    var fat by remember { mutableStateOf(draft.fat.toString()) }
     var date by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
-    var slot by remember { mutableStateOf("Obiad") }
+    var slot by remember { mutableStateOf(suggestion.mealSlot) }
     var portions by remember { mutableStateOf("1") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -42,10 +42,6 @@ fun ChatRecipeDialog(text: String, viewModel: DietaViewModel, onDismiss: () -> U
     MangoEditSheet(onDismissRequest = onDismiss, dismissEnabled = !busy, title = { Text("Przepis od AI → jadłospis") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sprawdź jeden przepis, porcje i gramatury. Kalorie i makro z AI są szacunkowe; nieznane składniki mogą wymagać uzupełnienia.")
-            if (draft == null) {
-                Text("Odpowiedź nie zawiera jednego pełnego przepisu. Uzupełnij pola albo poproś AI o jeden przepis.")
-                androidx.compose.foundation.text.selection.SelectionContainer { Text(text.take(8000)) }
-            }
             OutlinedTextField(title, { title = it.take(200) }, label = { Text("Nazwa") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(servings, { servings = it.take(6) }, label = { Text("Ile porcji daje cały przepis") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(ingredients, { ingredients = it.take(30000) }, label = { Text("Składniki całego przepisu i ilości") }, modifier = Modifier.fillMaxWidth())
@@ -60,10 +56,11 @@ fun ChatRecipeDialog(text: String, viewModel: DietaViewModel, onDismiss: () -> U
                 OutlinedTextField(fat, { fat = it.take(4) }, label = { Text("T g") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
             }
             PlanDateSelector(date, { date = it }, "chat_recipe_date", showDays = false)
+            Text(if (slot == null) "Wybierz kategorię posiłku" else "Kategoria: $slot")
             Column { MealPlannerSupport.MEAL_CATEGORIES.forEach { category -> FilterChip(slot == category.canonicalName, { slot = category.canonicalName }, label = { Text(category.canonicalName) }) } }
             OutlinedTextField(portions, { portions = it.take(6) }, label = { Text("Porcje do jadłospisu") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }, confirmButton = { Button(enabled = !busy && valid, onClick = { save(true) }, modifier = Modifier.testTag("chat_recipe_add_plan")) { Text(if (busy) "Zapisywanie…" else "Zapisz i dodaj do jadłospisu") } },
+    }, confirmButton = { Button(enabled = !busy && valid && slot != null, onClick = { save(true) }, modifier = Modifier.testTag("chat_recipe_add_plan")) { Text(if (busy) "Zapisywanie…" else "Zapisz i dodaj do jadłospisu") } },
         dismissButton = { Row { TextButton(enabled = !busy && valid, onClick = { save(false) }) { Text("Tylko baza przepisów") }; TextButton(enabled = !busy, onClick = onDismiss) { Text("Anuluj") } } })
 }
