@@ -233,6 +233,10 @@ fun DashboardScreen(
                     onSettings = { home3Settings = !home3Settings },
                     settingsExpanded = home3Settings,
                     onNutritionFix = onNavigateToNutritionFix,
+                    goalReview = {
+                        DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
+                            onNavigateToMeasurements, onNavigateToEffects)
+                    },
                     repeatMeal = { RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan) }
                 )
             } else {
@@ -240,6 +244,8 @@ fun DashboardScreen(
                     modifier = Modifier.testTag("home3_back_to_new")) {
                     Text("← Wróć do nowego pulpitu")
                 }
+                DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
+                    onNavigateToMeasurements, onNavigateToEffects)
                 RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan)
             MangoAnimatedLogo()
             if (!mangoOnline) {
@@ -1255,6 +1261,7 @@ private fun Home3Dashboard(
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
     onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
+    goalReview: @Composable () -> Unit,
     repeatMeal: @Composable () -> Unit
 ) {
     var showWater by rememberSaveable { mutableStateOf(true) }
@@ -1263,6 +1270,7 @@ private fun Home3Dashboard(
     var showAi by rememberSaveable { mutableStateOf(true) }
     var showMascot by rememberSaveable { mutableStateOf(true) }
     var showNextMeal by rememberSaveable { mutableStateOf(true) }
+    var showGoalReview by rememberSaveable { mutableStateOf(true) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
     var showCreatine by rememberSaveable { mutableStateOf(false) }
     var showMore by rememberSaveable { mutableStateOf(false) }
@@ -1290,6 +1298,7 @@ private fun Home3Dashboard(
                 option("Aktywność", showActivity) { showActivity = it }
                 option("Następny posiłek", showNextMeal) { showNextMeal = it }
                 option("Mango AI", showAi) { showAi = it }
+                option("Mój cel", showGoalReview) { showGoalReview = it }
                 option("Postępy", showProgress) { showProgress = it }
                 option("Maskotka", showMascot) { showMascot = it }
                 option("Kreatyna — szczegóły", showCreatine) { showCreatine = it }
@@ -1324,6 +1333,7 @@ private fun Home3Dashboard(
             }
         }
     }
+    if (showGoalReview) goalReview()
     repeatMeal()
     if (showWater || showActivity) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

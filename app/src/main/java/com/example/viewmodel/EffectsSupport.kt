@@ -74,7 +74,7 @@ object EffectsSupport {
         val values = points.filter { it.date in lower..p.date }
         if (values.size < 2) null else WeightPoint(p.date, values.map { it.kg }.average())
     }
-    private fun normalizedDate(raw: String): String? = runCatching { LocalDate.parse(raw).toString() }.getOrNull()
+    internal fun normalizedDate(raw: String): String? = runCatching { LocalDate.parse(raw).toString() }.getOrNull()
         ?: runCatching { LocalDate.parse(raw, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)).toString() }.getOrNull()
 
     internal fun weightPoints(weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>): List<WeightPoint> {
