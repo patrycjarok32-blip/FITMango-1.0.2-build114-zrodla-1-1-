@@ -41,4 +41,17 @@ class SportsGraphicsUiTest {
         compose.onNodeWithTag("sport_report_expand").performScrollTo().performClick()
         compose.onNodeWithTag("sport_report_full").assertTextEquals("ORYGINALNY RAPORT AI")
     }
+    @Test fun startsWithOneLocalRecommendationBeforeTheChartsWithoutAi() {
+        val facts = SportsGraphicsSupport.report(SportsData(), emptyList(), emptyList(), today, now, ZoneId.of("UTC"))
+        val guidance = WeeklyGuidanceSupport.build(today, 0, emptyList(), listOf("2026-10-19"))
+        compose.setContent { MojaDietaAiTheme { Column(Modifier.verticalScroll(rememberScrollState())) {
+            SportsWeeklyReport(facts, null, null, false, guidance) {}
+        } } }
+        val action = compose.onNodeWithTag("weekly_guidance_action").assertTextEquals(guidance.action)
+        compose.onAllNodesWithTag("weekly_guidance_action").assertCountEquals(1)
+        compose.onNodeWithTag("weekly_cycle_comparison").assertTextEquals(requireNotNull(guidance.cycle))
+        val chartHeading = compose.onNodeWithText("Posiłki i białko")
+        org.junit.Assert.assertTrue(action.fetchSemanticsNode().positionInRoot.y < chartHeading.fetchSemanticsNode().positionInRoot.y)
+    }
+
 }

@@ -147,8 +147,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     fun undoLastMealChange(entryId: String? = null) = viewModelScope.launch {
         try {
             if (mealUndoStore.undo(entryId)) {
-                _mealMotionEvents.emit(MealMotionEvent(0L, "", null, undo = true))
-                rebuildShoppingListInternal(); _mealUndoMessage.value = "Zmiana została cofnięta."
+                _mealUndoMessage.value = "Zmiana została cofnięta."
+                _mealMotionEvents.tryEmit(MealMotionEvent(0L, "", null, undo = true))
+                refreshShoppingAfterProductChange("Zmiana cofnięta. Nie udało się odświeżyć listy zakupów.")
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { _mealUndoMessage.value = e.message ?: "Nie udało się cofnąć zmiany." }
@@ -1249,6 +1250,40 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun repeatRecentMeal(
+        suggestion: RecentMealRepeat,
+        today: java.time.LocalDate,
+        servings: Float,
+        onResult: (String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val failure = try {
+                recipeEditMutex.withLock {
+                    require(today == java.time.LocalDate.now()) { "Zmienił się dzień. Otwórz propozycję ponownie." }
+                    val recipe = repository.allRecipes.first().find { it.id == suggestion.meal.recipeId }
+                        ?: error("Tego przepisu nie ma już w bazie.")
+                    val meals = repository.allMealPlans.first()
+                    val current = RecentMealRepeatSupport.suggestions(meals, setOf(recipe.id), today)
+                        .firstOrNull { it == suggestion }
+                        ?: error("Posiłek lub dzisiejszy plan się zmienił. Sprawdź propozycje ponownie.")
+                    val ingredients = repository.allRecipeIngredients.first()
+                    val entry = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        RecentMealRepeatSupport.entry(current, recipe, ingredients, today, servings)
+                    }
+                    repository.insertSavedMeals(listOf(entry))
+                }
+                null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { e.message ?: "Nie udało się powtórzyć posiłku." }
+            onResult(failure)
+            if (failure == null) viewModelScope.launch {
+                try { rebuildShoppingListInternal() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { _mealUndoMessage.value = "Posiłek zapisano. Nie udało się odświeżyć listy zakupów." }
+            }
+        }
+    }
+
     private val _savedMealSets = MutableStateFlow(MealConvenienceSupport.read(getApplication()))
     val savedMealSets: StateFlow<List<SavedMealSet>> = _savedMealSets.asStateFlow()
 
@@ -1559,6 +1594,22 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun refreshShoppingAfterProductChange(errorMessage: String) {
+        viewModelScope.launch {
+            try { rebuildShoppingListInternal() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _mealUndoMessage.value = errorMessage }
+        }
+    }
+
+    private fun rememberMealProduct(candidate: SubstituteCandidate, quantity: Float, unit: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { usability.rememberProduct(candidate, quantity, unit) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* Suggestions are optional; the saved product is unaffected. */ }
+        }
+    }
+
     fun addScannedProductToMeal(product: SubstituteCandidate, quantity: Float, unit: String,
         day: String, mealType: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
@@ -1567,18 +1618,18 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 require(MealPlannerSupport.MEAL_CATEGORIES.any { it.canonicalName == mealType })
                 val recipe = ScannedProductMealSupport.recipe(product, quantity, unit)
                 recipeEditMutex.withLock {
-                    if (listOf(product.caloriesPer100g, product.proteinPer100g, product.carbsPer100g, product.fatPer100g).all { it != null && it.isFinite() && it >= 0 }) {
-                        repository.saveImportedRecipe(QuickUseSupport.productRecipe(product),
-                            listOf(ScannedProductMealSupport.ingredient(product, 100f, product.defaultUnit)))
+                    mealUndoStore.addMeal("Produkt zapisany w jadłospisie") {
+                        if (listOf(product.caloriesPer100g, product.proteinPer100g, product.carbsPer100g, product.fatPer100g).all { it != null && it.isFinite() && it >= 0 }) {
+                            repository.saveImportedRecipe(QuickUseSupport.productRecipe(product),
+                                listOf(ScannedProductMealSupport.ingredient(product, 100f, product.defaultUnit)))
+                        }
+                        repository.addScannedProductMeal(recipe, ScannedProductMealSupport.ingredient(product, quantity, unit), day, mealType)
                     }
-                    repository.addScannedProductMeal(recipe, ScannedProductMealSupport.ingredient(product, quantity, unit), day, mealType)
                 }
+                _mealUndoMessage.value = null
                 onResult(null)
-                viewModelScope.launch {
-                    try { usability.rememberProduct(product, quantity, unit); rebuildShoppingListInternal() }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) { _mealUndoMessage.value = "Produkt zapisano. Nie udało się odświeżyć danych pomocniczych." }
-                }
+                refreshShoppingAfterProductChange("Produkt zapisano. Nie udało się odświeżyć listy zakupów.")
+                rememberMealProduct(product, quantity, unit)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { onResult(e.message ?: "Nie udało się dodać produktu do posiłku.") }
         }
@@ -1693,28 +1744,27 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             try {
-                val saved = undoableMealEdit(meal.id, "Dodano składnik", onCommitted = { onResult(true, null) }) {
-                    require(candidate.name.isNotBlank() && quantity.isFinite() && quantity > 0 && quantity <= 10000)
-                    val current = repository.allMealPlans.first().find { it.id == meal.id } ?: error("Posiłek już nie istnieje.")
-                    val known = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(candidate.name)
-                    val resolved = candidate.copy(caloriesPer100g = candidate.caloriesPer100g ?: known?.caloriesPer100g,
-                        proteinPer100g = candidate.proteinPer100g ?: known?.proteinPer100g,
-                        carbsPer100g = candidate.carbsPer100g ?: known?.carbsPer100g,
-                        fatPer100g = candidate.fatPer100g ?: known?.fatPer100g)
-                    require(resolved.caloriesPer100g?.let { it.isFinite() && it >= 0f } == true)
+                require(candidate.name.isNotBlank() && quantity.isFinite() && quantity > 0 && quantity <= 10000)
+                val known = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(candidate.name)
+                val resolved = candidate.copy(caloriesPer100g = candidate.caloriesPer100g ?: known?.caloriesPer100g,
+                    proteinPer100g = candidate.proteinPer100g ?: known?.proteinPer100g,
+                    carbsPer100g = candidate.carbsPer100g ?: known?.carbsPer100g,
+                    fatPer100g = candidate.fatPer100g ?: known?.fatPer100g)
+                require(resolved.caloriesPer100g?.let { it.isFinite() && it >= 0f } == true) {
+                    "Produkt nie ma kalorii. Uzupełnij dane produktu przed dodaniem."
+                }
+                mealUndoStore.addIngredient(meal.id, "Produkt zapisany w posiłku") { current ->
                     repository.insertIngredient(IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
                         mealPlanId = current.id, originalIngredientName = IngredientSubstitutionSupport.EXTRA_PREFIX + java.util.UUID.randomUUID(),
                         originalBaseQuantity = 0f, originalUnit = unit, candidate = resolved,
                         baseQuantityPerServing = quantity / MealPlannerSupport.safeServings(current.servings), unit = unit))
-                    refreshEditedMealNutrition(current)
                 }
-                if (saved) {
-                    try { withContext(kotlinx.coroutines.Dispatchers.IO) { usability.rememberProduct(candidate, quantity, unit) } }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) { _mealUndoMessage.value = "Składnik zapisano. Nie udało się zapamiętać produktu." }
-                } else onResult(false, _mealUndoMessage.value)
+                _mealUndoMessage.value = null
+                onResult(true, null)
+                refreshShoppingAfterProductChange("Produkt zapisano. Nie udało się odświeżyć listy zakupów.")
+                rememberMealProduct(candidate, quantity, unit)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { onResult(false, "Nie udało się dodać składnika. Spróbuj ponownie.") }
+            catch (e: Exception) { onResult(false, e.message ?: "Nie udało się dodać składnika. Spróbuj ponownie.") }
         }
     }
 

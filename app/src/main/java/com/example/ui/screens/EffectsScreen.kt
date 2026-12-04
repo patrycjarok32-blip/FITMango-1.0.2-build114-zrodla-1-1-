@@ -163,6 +163,20 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings) }
     }
+    val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val from = today.minusDays(7).toString()
+            val until = today.minusDays(1).toString()
+            val approvals = confirmations.associateBy { it.date }
+            val confirmed = days.distinctBy { it.date }.count { day ->
+                day.date in from..until && day.meals.isNotEmpty() &&
+                    WeeklyEnergySupport.isFoodConfirmed(day, approvals[day.date])
+            }
+            val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements)
+            WeeklyGuidanceSupport.build(today, confirmed, points, settings.cycleStarts)
+        }
+    }
     var low by rememberSaveable { mutableStateOf("") }; var high by rememberSaveable { mutableStateOf("") }
     var hunger by rememberSaveable(date) { mutableIntStateOf(3) }; var energy by rememberSaveable(date) { mutableIntStateOf(3) }
     var sleep by rememberSaveable(date) { mutableStateOf("") }
@@ -196,6 +210,20 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                         }, enabled = !busy, label = { Text(goal) })
                     }
                     Text("Zmiana celu kalorii wymaga osobnego zatwierdzenia.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        weeklyGuidance?.let { guidance ->
+            item {
+                MangoCard(Modifier.fillMaxWidth().testTag("effects_weekly_guidance")) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Raport tygodniowy", style = MaterialTheme.typography.titleMedium)
+                        Text("Ostatnie 7 zakończonych dni · ${today.minusDays(7)} – ${today.minusDays(1)}",
+                            style = MaterialTheme.typography.labelSmall)
+                        Text(guidance.action, style = MaterialTheme.typography.titleSmall)
+                        Text(guidance.evidence, style = MaterialTheme.typography.bodySmall)
+                        guidance.cycle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             }
         }
@@ -519,7 +547,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 }
                 }
             } }
-            item { CollapsibleMangoCard("Raport tygodniowy", "effects_week") { Text(r.weeklyText) } }
+            item { CollapsibleMangoCard("Podsumowanie wybranego okresu", "effects_week") { Text(r.weeklyText) } }
             item { CollapsibleMangoCard("Aktywność i regeneracja", "effects_wellbeing") {
                 Text(r.strengthText)
                 Text("Pokazujemy zapisane wyniki; porównaj także powtórzenia i technikę ćwiczenia.", style = MaterialTheme.typography.bodySmall)

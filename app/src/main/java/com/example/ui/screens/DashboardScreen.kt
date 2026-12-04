@@ -232,13 +232,15 @@ fun DashboardScreen(
                     onClassic = { home3Classic = true },
                     onSettings = { home3Settings = !home3Settings },
                     settingsExpanded = home3Settings,
-                    onNutritionFix = onNavigateToNutritionFix
+                    onNutritionFix = onNavigateToNutritionFix,
+                    repeatMeal = { RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan) }
                 )
             } else {
                 TextButton(onClick = { home3Classic = false },
                     modifier = Modifier.testTag("home3_back_to_new")) {
                     Text("← Wróć do nowego pulpitu")
                 }
+                RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan)
             MangoAnimatedLogo()
             if (!mangoOnline) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1252,7 +1254,8 @@ private fun Home3Dashboard(
     onMeal: () -> Unit, onSport: () -> Unit, onAi: () -> Unit,
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
-    onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit
+    onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
+    repeatMeal: @Composable () -> Unit
 ) {
     var showWater by rememberSaveable { mutableStateOf(true) }
     var showActivity by rememberSaveable { mutableStateOf(true) }
@@ -1321,6 +1324,7 @@ private fun Home3Dashboard(
             }
         }
     }
+    repeatMeal()
     if (showWater || showActivity) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (showWater) Card(Modifier.weight(1f)) {

@@ -18,13 +18,15 @@ import com.example.viewmodel.DietaViewModel
 fun MealUndoCard(viewModel: DietaViewModel) {
     val label by viewModel.mealUndoLabel.collectAsStateWithLifecycle()
     val message by viewModel.mealUndoMessage.collectAsStateWithLifecycle()
+    val history by viewModel.mealChangeHistory.collectAsStateWithLifecycle()
+    val entry = history.firstOrNull()?.takeIf { it.label == label }
     if (label != null || message != null) {
         Surface(Modifier.fillMaxWidth().testTag("meal_undo_card"), shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.secondaryContainer) {
             Column {
                 Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(label ?: message.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    if (label != null) TextButton(onClick = { viewModel.undoLastMealChange() }, modifier = Modifier.testTag("meal_undo_button")) { Text("Cofnij") }
+                    if (entry != null) TextButton(onClick = { viewModel.undoLastMealChange(entry.id) }, modifier = Modifier.testTag("meal_undo_button")) { Text("Cofnij") }
                     IconButton(onClick = { viewModel.dismissMealUndo() }) { Icon(Icons.Default.Close, "Zamknij informację o zmianie") }
                 }
                 if (label != null && message != null) Text(message.orEmpty(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)

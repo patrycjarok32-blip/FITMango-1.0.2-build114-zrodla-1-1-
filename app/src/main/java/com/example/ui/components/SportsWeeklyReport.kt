@@ -54,8 +54,8 @@ private fun AiExcerpt(text: String) {
 }
 
 @Composable
-fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?, explanation: WeeklyAiExplanation?, busy: Boolean,
-    onGenerate: () -> Unit) {
+internal fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?, explanation: WeeklyAiExplanation?, busy: Boolean,
+    guidance: WeeklyGuidance? = null, onGenerate: () -> Unit) {
     val matched = SportsGraphicsSupport.matching(explanation, numbers.from, numbers.until)
     val cards = remember(matched) { if (matched?.available == true) SportsGraphicsSupport.aiCards(matched.answer) else AiReportCards() }
     var expanded by rememberSaveable(numbers.from.toString(), matched?.generatedAt) { mutableStateOf(false) }
@@ -68,6 +68,14 @@ fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Raport tygodniowy", style = MaterialTheme.typography.headlineSmall)
         Text("${numbers.from} – ${numbers.until}\nOstatnie 7 zakończonych dni", style = MaterialTheme.typography.bodyMedium, color = GoldAccent)
+        if (guidance != null) {
+            ReportPanel(Icons.Outlined.Assignment, "Jeden krok na kolejny tydzień", LeafGreen,
+                Modifier.fillMaxWidth().testTag("weekly_guidance")) {
+                Text(guidance.action, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("weekly_guidance_action"))
+                Text(guidance.evidence, style = MaterialTheme.typography.bodySmall)
+                guidance.cycle?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("weekly_cycle_comparison")) }
+            }
+        }
         if (matched?.available == true) MangoGuide("Raport gotowy", event = matched.generatedAt.hashCode())
         ReportPanel(Icons.Outlined.TrackChanges, "Kierunek względem celu", LeafGreen, Modifier.fillMaxWidth()) {
             Text(profile?.goal ?: "Uzupełnij cel w Profilu", style = MaterialTheme.typography.titleLarge)
@@ -76,10 +84,6 @@ fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?
             Text(cards.direction.ifBlank { if (matched?.available == true) "Ocena AI jest dostępna w pełnym uzasadnieniu poniżej." else "Wygeneruj raport, aby połączyć zapisy jedzenia, aktywności i pomiarów z Twoim celem." },
                 maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (matched != null) Text("Wygenerowano: ${sportTime(matched.generatedAt)}. AI odnosi się do danych z chwili generowania; po zmianach odśwież raport.", style = MaterialTheme.typography.bodySmall, color = GoldAccent)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SportMetric("Zatwierdzone dni", "${numbers.approved} / 7", Icons.Outlined.EventAvailable, LeafGreen, Modifier.weight(1f))
-            SportMetric("Dni z aktywnością", "${numbers.activity.activeDays} / 7", Icons.Outlined.DirectionsWalk, LeafGreen, Modifier.weight(1f))
         }
         val food: @Composable (Modifier) -> Unit = { modifier ->
             ReportPanel(Icons.Outlined.Restaurant, "Posiłki i białko", LeafGreen, modifier) {
@@ -100,7 +104,7 @@ fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?
         val activity: @Composable (Modifier) -> Unit = { modifier ->
             ReportPanel(Icons.Outlined.DirectionsRun, "Aktywność", LeafGreen, modifier) {
                 Text("${numbers.activity.minutes} min", style = MaterialTheme.typography.headlineSmall)
-                Text("${numbers.activity.sessions} sesji • ${numbers.activity.walks} spacerów")
+                Text("${numbers.activity.sessions} sesji • ${numbers.activity.walks} spacerów • ${numbers.activity.activeDays}/7 dni z aktywnością")
                 ReportMiniBars(numbers.days.map { it.minutes }, LeafGreen, "Minuty zapisanych sesji za 7 zakończonych dni, bez podwajania nakładającego się czasu.")
                 Text("Minuty zapisanych sesji, z przerwami. Kalorii treningów nie dodajemy ponownie do bilansu.", style = MaterialTheme.typography.bodySmall, color = GoldAccent)
             }
@@ -115,20 +119,12 @@ fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?
                 AiExcerpt(cards.recovery)
             }
         }
-        val actions: @Composable (Modifier) -> Unit = { modifier ->
-            ReportPanel(Icons.Outlined.Assignment, "Na kolejny tydzień", LeafGreen, modifier) {
-                if (cards.actions.isEmpty()) Text(if (matched?.available == true) "Wskazówki przeczytasz w pełnym uzasadnieniu poniżej." else "Wskazówki pojawią się po wygenerowaniu raportu.", style = MaterialTheme.typography.bodyMedium)
-                cards.actions.forEachIndexed { index, action ->
-                    Text("${index + 1}. $action", style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
         BoxWithConstraints {
             if (maxWidth >= 350.dp && twoColumns) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { food(Modifier.weight(1f)); activity(Modifier.weight(1f)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { recovery(Modifier.weight(1f)); actions(Modifier.weight(1f)) }
+                recovery(Modifier.fillMaxWidth())
             } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                food(Modifier.fillMaxWidth()); activity(Modifier.fillMaxWidth()); recovery(Modifier.fillMaxWidth()); actions(Modifier.fillMaxWidth())
+                food(Modifier.fillMaxWidth()); activity(Modifier.fillMaxWidth()); recovery(Modifier.fillMaxWidth())
             }
         }
         Button(onClick = onGenerate, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("sport_weekly_ai")) {

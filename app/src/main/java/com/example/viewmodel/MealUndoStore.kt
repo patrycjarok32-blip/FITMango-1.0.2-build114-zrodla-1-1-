@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.data.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 
 /** Up to ten guarded reversible actions from the current session. */
@@ -11,7 +12,11 @@ class MealUndoStore(private val database: AppDatabase) {
     private val dao = database.dietaDao()
     private val mutex = PersonalDataGate.mutex
     private data class State(val meal: MealPlanEntity?, val ingredients: List<RecipeIngredientEntity>, val recipe: RecipeEntity?, val baseIngredients: List<RecipeIngredientEntity>)
-    private data class Action(val id: Long, val recipeId: Long, val label: String, val before: State, val after: State)
+    private sealed interface Action {
+        data class Edit(val id: Long, val recipeId: Long, val before: State, val after: State) : Action
+        data class AddedMeal(val meal: MealPlanEntity) : Action
+        data class AddedIngredient(val mealId: Long, val ingredient: RecipeIngredientEntity) : Action
+    }
     data class Entry(val id: String, val label: String, val time: Long)
     private val actions = linkedMapOf<String, Action>()
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
@@ -30,42 +35,104 @@ class MealUndoStore(private val database: AppDatabase) {
             val before = state(id, current.recipeId)
             mutation()
             val after = state(id, current.recipeId)
-            if (before == after) null else Action(id, current.recipeId, label, before, after)
+            if (before == after) null else Action.Edit(id, current.recipeId, before, after)
         }
-        if (change != null) {
-            val entry = Entry(java.util.UUID.randomUUID().toString(), change.label, System.currentTimeMillis())
-            actions[entry.id] = change; _entries.value = (listOf(entry) + _entries.value).take(10)
-            actions.keys.retainAll(_entries.value.map { it.id }.toSet()); _label.value = change.label
+        if (change != null) record(label, change)
+    }
+
+    suspend fun addMeal(label: String, insert: suspend () -> Long): Long = mutex.withLock {
+        val meal = database.withTransaction {
+            val id = insert()
+            dao.mealPlanById(id) ?: error("Nie udało się odczytać zapisanego posiłku.")
         }
+        record(label, Action.AddedMeal(meal))
+        meal.id
+    }
+
+    suspend fun addIngredient(id: Long, label: String, insert: suspend (MealPlanEntity) -> Long) = mutex.withLock {
+        val ingredient = database.withTransaction {
+            val meal = dao.mealPlanById(id) ?: error("Posiłek już nie istnieje.")
+            val ingredientId = insert(meal)
+            val created = dao.ingredientsForRecipeDirect(-id).single { it.id == ingredientId }
+            require(IngredientSubstitutionSupport.getSubstitutionsForMeal(id, listOf(created))
+                .singleOrNull()?.let(IngredientSubstitutionSupport::isExtra) == true)
+            refreshCalories(meal)
+            created
+        }
+        record(label, Action.AddedIngredient(id, ingredient))
+    }
+
+    private fun record(label: String, change: Action) {
+        val entry = Entry(java.util.UUID.randomUUID().toString(), label, System.currentTimeMillis())
+        actions[entry.id] = change
+        _entries.value = (listOf(entry) + _entries.value).take(10)
+        actions.keys.retainAll(_entries.value.map { it.id }.toSet())
+        _label.value = label
+    }
+
+    private suspend fun refreshCalories(meal: MealPlanEntity) {
+        val recipe = dao.recipeById(meal.recipeId)
+            ?: dao.getAllRecipes().first().find { it.title == meal.recipeTitle }
+        val base = recipe?.let { dao.ingredientsForRecipeDirect(it.id) }.orEmpty()
+        val rows = base + dao.ingredientsForRecipeDirect(-meal.id)
+        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
+        nutrition.calories?.let { dao.updateMealPlan(meal.copy(calories = it)) }
     }
 
     suspend fun undo(entryId: String? = null): Boolean = mutex.withLock {
         val id = entryId ?: _entries.value.firstOrNull()?.id ?: return@withLock false
         val saved = actions[id] ?: return@withLock false
         database.withTransaction {
-            val current = state(saved.id, saved.recipeId)
-            // Keep a later edit from another screen/background writer intact.
-            require(current.meal == saved.after.meal && current.ingredients == saved.after.ingredients && current.baseIngredients == saved.after.baseIngredients &&
-                comparable(current.recipe) == comparable(saved.after.recipe)) {
-                "Posiłek lub jego przepis zmienił się ponownie. Nie można bezpiecznie cofnąć tej zmiany."
-            }
-            if (saved.before.recipe != saved.after.recipe) {
-                val recipe = saved.before.recipe ?: error("Brak przepisu.")
-                require(current.recipe?.description == saved.after.recipe?.description && current.recipe?.imageUrl == saved.after.recipe?.imageUrl) {
-                    "Przepis zmienił się ponownie. Nie można bezpiecznie cofnąć tej zmiany."
+            when (saved) {
+                is Action.AddedMeal -> {
+                    val current = dao.mealPlanById(saved.meal.id)
+                    if (current != null) {
+                        require(current == saved.meal && dao.ingredientsForRecipeDirect(-current.id).isEmpty()) {
+                            "Ten posiłek został później zmieniony. Nie można bezpiecznie cofnąć dodania."
+                        }
+                        // The recipe may be reused separately. Undo only the new plan entry.
+                        dao.deleteMealPlan(current)
+                    }
                 }
-                dao.updateRecipe(recipe.copy(isFavorite = current.recipe?.isFavorite ?: recipe.isFavorite))
+                is Action.AddedIngredient -> {
+                    val meal = dao.mealPlanById(saved.mealId)
+                    val ingredient = dao.ingredientsForRecipeDirect(-saved.mealId).find { it.id == saved.ingredient.id }
+                    if (meal != null && ingredient != null) {
+                        require(ingredient == saved.ingredient) {
+                            "Ten składnik został później zmieniony. Nie można bezpiecznie cofnąć dodania."
+                        }
+                        dao.deleteIngredient(ingredient)
+                        refreshCalories(meal)
+                    }
+                }
+                is Action.Edit -> restoreEdit(saved)
             }
-            if (saved.before.baseIngredients != saved.after.baseIngredients) {
-                dao.deleteIngredientsForRecipe(saved.recipeId)
-                saved.before.baseIngredients.forEach { dao.insertIngredient(it) }
-            }
-            saved.before.meal?.let { dao.insertMealPlan(it) }
-            dao.deleteIngredientsForRecipe(-saved.id)
-            saved.before.ingredients.forEach { dao.insertIngredient(it) }
+            Unit
         }
         actions.remove(id); _entries.value = _entries.value.filterNot { it.id == id }
         _label.value = _entries.value.firstOrNull()?.label; true
+    }
+    private suspend fun restoreEdit(saved: Action.Edit) {
+        val current = state(saved.id, saved.recipeId)
+        // Keep a later edit from another screen/background writer intact.
+        require(current.meal == saved.after.meal && current.ingredients == saved.after.ingredients && current.baseIngredients == saved.after.baseIngredients &&
+            comparable(current.recipe) == comparable(saved.after.recipe)) {
+            "Posiłek lub jego przepis zmienił się ponownie. Nie można bezpiecznie cofnąć tej zmiany."
+        }
+        if (saved.before.recipe != saved.after.recipe) {
+            val recipe = saved.before.recipe ?: error("Brak przepisu.")
+            require(current.recipe?.description == saved.after.recipe?.description && current.recipe?.imageUrl == saved.after.recipe?.imageUrl) {
+                "Przepis zmienił się ponownie. Nie można bezpiecznie cofnąć tej zmiany."
+            }
+            dao.updateRecipe(recipe.copy(isFavorite = current.recipe?.isFavorite ?: recipe.isFavorite))
+        }
+        if (saved.before.baseIngredients != saved.after.baseIngredients) {
+            dao.deleteIngredientsForRecipe(saved.recipeId)
+            saved.before.baseIngredients.forEach { dao.insertIngredient(it) }
+        }
+        saved.before.meal?.let { dao.insertMealPlan(it) }
+        dao.deleteIngredientsForRecipe(-saved.id)
+        saved.before.ingredients.forEach { dao.insertIngredient(it) }
     }
     private fun comparable(recipe: RecipeEntity?) = recipe?.copy(imageUrl = "", description = "", isFavorite = false)
 }

@@ -714,9 +714,11 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             item { PersonalProgressCards(viewModel, data, today) }
         } else if (activitySection == "progress" && showReport) {
             item { TextButton(onClick = { showReport = false }) { Text("← Postępy") } }
+            item {
+                reportNumbers?.let { numbers -> WeeklyReportWithGuidance(viewModel, numbers, profile, aiReport, aiBusy) }
+                    ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             item { NutritionWeekCard(viewModel) }
-            item { reportNumbers?.let { numbers -> SportsWeeklyReport(numbers, profile, aiReport, aiBusy) { viewModel.runWeeklyAiAnalysis() } }
-                ?: LinearProgressIndicator(Modifier.fillMaxWidth()) }
         } else {
         if (activitySection == "progress") item { StrengthProgressDashboard(data, today) }
         if (activitySection == "progress") item {
@@ -1500,4 +1502,25 @@ private fun createMangoDiploma(context: android.content.Context, title: String,
     } finally {
         bitmap.recycle()
     }
+}
+
+@Composable
+private fun WeeklyReportWithGuidance(viewModel: DietaViewModel, numbers: SportsReportNumbers,
+    profile: com.example.data.UserProfileEntity?, explanation: WeeklyAiExplanation?, busy: Boolean) {
+    val context = LocalContext.current
+    val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
+    val body by viewModel.bodyMeasurements.collectAsStateWithLifecycle()
+    val revision by viewModel.usability.revision.collectAsStateWithLifecycle()
+    val guidance by produceState<WeeklyGuidance?>(null, numbers.until, numbers.approved, weights, body, revision) {
+        val (starts, scale) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { EffectsSupport.read(context).cycleStarts }.getOrDefault(emptyList()) to
+                runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList())
+        }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scale), body)
+            WeeklyGuidanceSupport.build(numbers.until.plusDays(1), numbers.approved, points, starts)
+        }
+    }
+    if (guidance == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else SportsWeeklyReport(numbers, profile, explanation, busy, guidance) { viewModel.runWeeklyAiAnalysis() }
 }

@@ -74,6 +74,20 @@ object EffectsSupport {
         val values = points.filter { it.date in lower..p.date }
         if (values.size < 2) null else WeightPoint(p.date, values.map { it.kg }.average())
     }
+    private fun normalizedDate(raw: String): String? = runCatching { LocalDate.parse(raw).toString() }.getOrNull()
+        ?: runCatching { LocalDate.parse(raw, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)).toString() }.getOrNull()
+
+    internal fun weightPoints(weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>): List<WeightPoint> {
+        val normalizedWeights = weights.mapNotNull { row -> normalizedDate(row.date)?.let { row.copy(date = it) } }
+        val normalizedMeasurements = measurements.mapNotNull { row -> normalizedDate(row.date)?.let { row.copy(date = it) } }
+        val merged = normalizedMeasurements.filter { it.weightKg in 30f..400f }.groupBy { it.date }
+            .mapValues { (date, rows) -> WeightPoint(date, rows.maxBy { it.timestamp }.weightKg.toDouble()) }.toMutableMap()
+        normalizedWeights.filter { it.weightKg.isFinite() && it.weightKg in 30f..400f }.groupBy { it.date }.forEach { (date, rows) ->
+            merged[date] = WeightPoint(date, rows.maxBy { it.id }.weightKg.toDouble())
+        }
+        return merged.values.toList()
+    }
+
     fun analyze(weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>, days: List<HabitDay>,
         confirmations: List<EnergyConfirmation>, profile: UserProfileEntity?, sports: SportsData, settings: EffectsSettings,
         today: LocalDate, range: Int, energySettings: EnergyProfileSettings? = null): EffectsReport {
@@ -82,12 +96,8 @@ object EffectsSupport {
         val start = today.minusDays(if (weekly) 7L else range - 1L).toString()
         val end = (if (weekly) today.minusDays(1) else today).toString()
         val periodDays = if (weekly) 7 else range - 1
-        fun normalizedDate(raw: String): String? = runCatching { LocalDate.parse(raw).toString() }.getOrNull()
-            ?: runCatching { LocalDate.parse(raw, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)).toString() }.getOrNull()
         val normalizedMeasurements = measurements.mapNotNull { row -> normalizedDate(row.date)?.let { row.copy(date = it) } }
-        val normalizedWeights = weights.mapNotNull { row -> normalizedDate(row.date)?.let { row.copy(date = it) } }
-        val merged = normalizedMeasurements.filter { it.weightKg in 30f..400f }.groupBy { it.date }.map { (d, rows) -> WeightPoint(d, rows.maxBy { it.timestamp }.weightKg.toDouble()) }.associateBy { it.date }.toMutableMap()
-        normalizedWeights.filter { it.weightKg.isFinite() && it.weightKg in 30f..400f }.groupBy { it.date }.forEach { (d, rows) -> merged[d] = WeightPoint(d, rows.maxBy { it.id }.weightKg.toDouble()) }
+        val merged = weightPoints(weights, measurements).associateBy { it.date }
         val points = merged.values.filter { it.date in start..end }.sortedBy { it.date }
         val trend = trend(points)
         val logged = days.distinctBy { it.date }.filter { it.date >= start && it.date <= end && it.date < today.toString() && it.meals.isNotEmpty() }
