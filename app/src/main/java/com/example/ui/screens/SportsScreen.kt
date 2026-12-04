@@ -277,12 +277,17 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                     Text("Bez zaplanowanego treningu", color = Color(0xFF43235E))
                                 } else {
                                     plans.forEach { plan ->
-                                        Text("• " + (if (plan.rest) "Regeneracja" else plan.title) +
-                                            (if (plan.rest) "" else " · " + plan.category) +
-                                            (plan.targetDistanceKm?.let { " · ${it} km" } ?: "") +
-                                            (plan.targetMinutes?.let { " · ${it} min" } ?: "") +
-                                            "  " + MangoWorkoutInsights.plannedStatus(plan, data, workouts),
-                                            color = Color(0xFF43235E))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)),
+                                                diameter = 20.dp)
+                                            Text((if (plan.rest) "Regeneracja" else plan.title) +
+                                                (if (plan.rest) "" else " · " + plan.category) +
+                                                (plan.targetDistanceKm?.let { " · ${it} km" } ?: "") +
+                                                (plan.targetMinutes?.let { " · ${it} min" } ?: "") +
+                                                "  " + MangoWorkoutInsights.plannedStatus(plan, data, workouts),
+                                                color = Color(0xFF43235E))
+                                        }
                                     }
                                 }
                                 Text((if (recordedActivities.isNotEmpty()) {
@@ -1354,11 +1359,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             if (visible.isEmpty()) item { Text("Brak zapisanych treningów z ostatnich 30 dni. Możesz dodać aktywność ręcznie lub odświeżyć Health Connect.") }
             items(visible, key = { it.id }) { session ->
                 MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                    val duration = java.time.Duration.between(Instant.parse(session.start), Instant.parse(session.end)).toMinutes()
-                    Text("${sportActivityIcon(session.title)}  ${session.title}", style = MaterialTheme.typography.titleMedium)
-                    Text("${sportTime(Instant.parse(session.start).toEpochMilli())} • $duration min")
-                    Text("Aktywne: ${session.activeKcal?.let { "${it.toInt()} kcal" } ?: "brak danych"} • Dystans: ${session.distanceKm?.let { String.format(java.util.Locale.getDefault(), "%.2f km", it) } ?: "brak danych"}")
-                    Text("Źródło: " + (if (session.source.contains("huawei", ignoreCase = true)) "Zegarek Huawei" else if (ActivityRecoverySupport.manual(session)) "Wpis ręczny" else "Health Connect"), style = MaterialTheme.typography.bodySmall)
+                    SportRecordHeading(session, time = sportTime(Instant.parse(session.start).toEpochMilli()))
                     if (ActivityRecoverySupport.manual(session)) {
                         Row {
                             TextButton(enabled = !busy, onClick = { sports.copyActivity(session.id, today.toString(), ::saved) }) { Text("Kopiuj na dziś") }

@@ -62,7 +62,7 @@ class SportsControlsUiTest {
         val day = java.time.LocalDate.of(2026, 11, 16)
         val start = day.atTime(18, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
         val run = com.example.viewmodel.SportSession("watch-run", "Long Run",
-            start.toString(), start.plusSeconds(3600).toString(), "Health Connect")
+            start.toString(), start.plusSeconds(3600).toString(), "Health Connect", distanceKm = 10.0)
         val plans = listOf(
             com.example.viewmodel.SportPlan(day.toString(), "Long Run", false, category = "Cardio", sessionId = "long"),
             com.example.viewmodel.SportPlan(day.toString(), "Easy Run", false, category = "Cardio", sessionId = "easy"),
@@ -75,6 +75,8 @@ class SportsControlsUiTest {
             }
         } }
         compose.onNodeWithText("Bieg z zegarka").assertExists()
+        compose.onNodeWithTag("sport_record_glyph_RUN").assertExists()
+        compose.onNodeWithTag("sport_record_metrics_watch-run").assertTextEquals("10 km · 60 min · 6:00 /km")
         compose.onNodeWithTag("sport_watch_link_watch-run").performClick()
         compose.onNodeWithTag("sport_watch_confirm").assertIsNotEnabled()
         compose.onNodeWithTag("sport_watch_option_stretch").assertDoesNotExist()

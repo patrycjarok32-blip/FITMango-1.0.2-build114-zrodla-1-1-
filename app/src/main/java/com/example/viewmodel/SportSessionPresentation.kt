@@ -25,16 +25,17 @@ object SportSessionPresentation {
         "CALISTHENICS" to "Kalistenika",
         "STAIR_CLIMBING" to "Schody"
     )
-    private val typeNames: Map<Int, String> by lazy {
+    private val typeKeys: Map<Int, String> by lazy {
         ExerciseSessionRecord::class.java.fields.mapNotNull { field ->
             if (!field.name.startsWith("EXERCISE_TYPE_")) return@mapNotNull null
             val code = runCatching { field.getInt(null) }.getOrNull() ?: return@mapNotNull null
-            names[field.name.removePrefix("EXERCISE_TYPE_")]?.let { code to it }
+            code to field.name.removePrefix("EXERCISE_TYPE_")
         }.toMap()
     }
     fun isGenericTitle(raw: String): Boolean =
         raw.isBlank() || raw.trim().lowercase() in setOf("trening", "workout", "exercise", "ćwiczenia", "other workout")
-    fun typeLabel(activityType: Int?): String? = activityType?.let { typeNames[it] }
+    internal fun typeKey(activityType: Int?): String? = activityType?.let { typeKeys[it] }
+    fun typeLabel(activityType: Int?): String? = typeKey(activityType)?.let(names::get)
     fun label(session: SportSession): String {
         val original = session.title.trim()
         if (!isGenericTitle(original)) return original

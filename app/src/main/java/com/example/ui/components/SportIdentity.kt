@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.TodaySessionKind
 
-internal enum class SportGlyph { TODAY, PLAN, STRENGTH, PROGRESS, RUN, BIKE, MOBILITY, CARDIO, WALK }
+internal enum class SportGlyph { TODAY, PLAN, STRENGTH, PROGRESS, RUN, BIKE, MOBILITY, CARDIO, WALK, TREADMILL, OTHER, REST }
 
 internal fun sportGlyph(kind: TodaySessionKind) = when (kind) {
     TodaySessionKind.STRENGTH -> SportGlyph.STRENGTH
@@ -31,12 +31,15 @@ internal fun sportGlyph(kind: TodaySessionKind) = when (kind) {
     TodaySessionKind.BIKE -> SportGlyph.BIKE
     TodaySessionKind.MOBILITY -> SportGlyph.MOBILITY
     TodaySessionKind.CARDIO -> SportGlyph.CARDIO
-    TodaySessionKind.OTHER -> SportGlyph.WALK
+    TodaySessionKind.WALK -> SportGlyph.WALK
+    TodaySessionKind.TREADMILL -> SportGlyph.TREADMILL
+    TodaySessionKind.OTHER -> SportGlyph.OTHER
 }
 
 /** Original two-tone line icons, with the label already present next to every badge. */
 @Composable
-internal fun SportBadge(glyph: SportGlyph, selected: Boolean = false, diameter: Dp = 36.dp) {
+internal fun SportBadge(glyph: SportGlyph, selected: Boolean = false, diameter: Dp = 36.dp,
+    modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val training = glyph == SportGlyph.STRENGTH || glyph == SportGlyph.RUN || glyph == SportGlyph.CARDIO
     val background = when {
@@ -51,7 +54,7 @@ internal fun SportBadge(glyph: SportGlyph, selected: Boolean = false, diameter: 
     }
     val badgeScale by animateFloatAsState(targetValue = if (selected) 1.08f else 1f,
         animationSpec = tween(if (LocalReducedMangoMotion.current) 0 else 160), label = "sport badge")
-    Surface(shape = RoundedCornerShape(9.dp), color = background, modifier = Modifier.size(diameter)) {
+    Surface(shape = RoundedCornerShape(9.dp), color = background, modifier = modifier.size(diameter)) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(diameter * .68f).scale(badgeScale)) {
                 withTransform({ scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) }) {
@@ -111,6 +114,19 @@ internal fun SportBadge(glyph: SportGlyph, selected: Boolean = false, diameter: 
                         }
                         SportGlyph.CARDIO -> {
                             line(2.5f, 13f, 7f, 13f, 10f, 6f, 13f, 18f, 16f, 11f, 18f, 13f, 21.5f, 13f)
+                        }
+                        SportGlyph.TREADMILL -> {
+                            line(3f, 18f, 18f, 18f, 21f, 9f, 17.5f, 9f)
+                            line(4f, 14f, 16f, 14f, 18.5f, 5f, 22f, 5f)
+                            dot(5f, 20.5f); dot(17f, 20.5f)
+                        }
+                        SportGlyph.OTHER -> {
+                            ring(12f, 12f, 8f)
+                            line(7.5f, 12f, 10f, 12f, 11.5f, 9f, 13f, 15f, 14.5f, 12f, 16.5f, 12f)
+                        }
+                        SportGlyph.REST -> {
+                            line(5f, 16f, 8f, 9f, 18.5f, 5f, 16f, 15f, 9f, 18.5f, 5f, 16f)
+                            line(5f, 20f, 14.5f, 10f)
                         }
                         SportGlyph.WALK -> {
                             ring(13.5f, 4.5f, 1.7f)

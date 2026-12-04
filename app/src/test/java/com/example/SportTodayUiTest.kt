@@ -43,6 +43,9 @@ class SportTodayUiTest {
             }
         }
         compose.onAllNodesWithTag("sport5_start").assertCountEquals(1)
+        listOf("STRENGTH", "RUN", "MOBILITY").forEach { glyph ->
+            compose.onNodeWithTag("sport_day_glyph_$glyph", useUnmergedTree = true).assertExists()
+        }
         compose.onNodeWithTag("sport_today_completion").assertExists()
         compose.onNodeWithText("Rozpocznij trening").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(pull to "pull", primary) }

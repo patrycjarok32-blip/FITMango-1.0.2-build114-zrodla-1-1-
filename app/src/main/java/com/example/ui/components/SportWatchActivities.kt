@@ -3,17 +3,12 @@ package com.example.ui.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.viewmodel.ActivityRecoverySupport
 import com.example.viewmodel.PlannedActivityMatching
 import com.example.viewmodel.SportSession
 import com.example.viewmodel.SportSessionPresentation
@@ -21,9 +16,6 @@ import com.example.viewmodel.SportsData
 import com.example.viewmodel.WorkoutSession
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Health Connect is a read-only source. Choosing a session updates only the local plan link. */
 @Composable
@@ -37,6 +29,8 @@ internal fun SportWatchActivities(
     if (records.isEmpty()) return
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
     var chosenId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newRecordId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     val linked = remember(records, data) { records.associate { it.id to PlannedActivityMatching.planForRecord(it, data) } }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("sport_recorded_today"),
@@ -48,33 +42,18 @@ internal fun SportWatchActivities(
                 Duration.between(Instant.parse(it.start), Instant.parse(it.end)).toMinutes().coerceAtLeast(0)
             }
             Text("${records.size} aktywności • $minutes min", style = MaterialTheme.typography.bodyMedium)
-            records.forEach { record ->
-                val manual = ActivityRecoverySupport.manual(record)
+            records.forEachIndexed { index, record -> key(record.id) {
                 val plan = linked[record.id]
-                val category = when {
-                    manual -> "Wpis ręczny"
-                    PlannedActivityMatching.isRunRecording(record) -> "Bieg z zegarka"
-                    else -> "Z zegarka"
-                }
-                if (record != records.first()) HorizontalDivider()
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (plan != null) Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-                    else if (!manual) Icon(Icons.Outlined.Watch, contentDescription = null)
-                    Text(category, style = MaterialTheme.typography.labelLarge)
-                }
-                Text(SportSessionPresentation.label(record), style = MaterialTheme.typography.bodyLarge)
-                val formatter = DateTimeFormatter.ofPattern("HH:mm")
-                val start = Instant.parse(record.start)
-                val end = Instant.parse(record.end)
-                val time = start.atZone(ZoneId.systemDefault()).format(formatter)
-                val summary = listOfNotNull(time, "${Duration.between(start, end).toMinutes()} min",
-                    record.distanceKm?.let { String.format(Locale.getDefault(), "%.2f km", it) },
-                    record.activeKcal?.let { String.format(Locale.getDefault(), "%.0f kcal aktywnych", it) },
-                    record.source.takeIf { it.isNotBlank() && !manual })
-                Text(summary.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
+                if (index > 0) HorizontalDivider()
+                SportRecordHeading(record)
                 if (plan != null) {
-                    Text("Zaliczono: ${plan.title}", style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.testTag("sport_watch_linked_${record.id}"))
+                    SportPlanConfirmation(record.id, plan.title,
+                        play = newRecordId == record.id && newPlanId == plan.sessionId,
+                        onPlayed = {
+                            if (newRecordId == record.id && newPlanId == plan.sessionId) {
+                                newRecordId = null; newPlanId = null
+                            }
+                        })
                 } else {
                     Text("Niepowiązana z planem", style = MaterialTheme.typography.labelMedium)
                     TextButton(enabled = !busy, onClick = { pendingId = record.id; chosenId = null },
@@ -82,7 +61,7 @@ internal fun SportWatchActivities(
                         Text("Połącz z sesją")
                     }
                 }
-            }
+            } }
         }
     }
     val pending = records.firstOrNull { it.id == pendingId } ?: return
@@ -110,6 +89,8 @@ internal fun SportWatchActivities(
                 enabled = !busy && options.any { it.sessionId == chosenId },
                 onClick = {
                     val selected = options.firstOrNull { it.sessionId == chosenId } ?: return@TextButton
+                    newRecordId = pending.id
+                    newPlanId = selected.sessionId
                     onLink(selected.sessionId, pending.id)
                     close()
                 }, modifier = Modifier.testTag("sport_watch_confirm")) { Text("Potwierdź") }

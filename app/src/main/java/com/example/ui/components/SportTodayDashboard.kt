@@ -123,17 +123,17 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
                 (0..6).forEach { offset ->
                     val day = monday.plusDays(offset.toLong())
-                    val count = data.plans.count { it.date == day.toString() && !it.rest }
+                    val dayPlans = data.plans.filter { it.date == day.toString() }
                     OutlinedCard(onClick = { onDay(day) }, modifier = Modifier.weight(1f).testTag("sport7_day_$day")) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(listOf("Pn","Wt","Śr","Cz","Pt","So","Nd")[offset], style = MaterialTheme.typography.labelSmall)
                             Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
-                            Text(count.toString(), style = MaterialTheme.typography.labelSmall)
+                            SportCalendarGlyphs(dayPlans)
                         }
                     }
                 }
             }
-            Text("Liczby w kalendarzu oznaczają zaplanowane jednostki.", style = MaterialTheme.typography.labelSmall)
+            Text("Ikony pokazują typy zaplanowanych sesji. Dotknij dnia, aby zobaczyć szczegóły.", style = MaterialTheme.typography.labelSmall)
             if (recordedToday.isNotEmpty()) {
                 TextButton(onClick = { showRecorded = !showRecorded }) { Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})") }
             }
