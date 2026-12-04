@@ -43,6 +43,7 @@ class SportTodayUiTest {
             }
         }
         compose.onAllNodesWithTag("sport5_start").assertCountEquals(1)
+        compose.onNodeWithTag("sport_today_completion").assertExists()
         compose.onNodeWithText("Rozpocznij trening").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(pull to "pull", primary) }
         listOf("pull", "run", "stretch").forEach { compose.onNodeWithTag("sport_today_session_$it").assertExists() }

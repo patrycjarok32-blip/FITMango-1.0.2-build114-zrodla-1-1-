@@ -78,6 +78,10 @@ internal object CuratedExercisePhotos {
     private val normalizedImages = images.mapKeys { key(it.key) }
 
     private val repdb = mapOf(
+        "Podciąganie" to "pull-up",
+        "Hip thrust na maszynie" to "plate-loaded-glute-drive",
+        "Wyciskanie żołnierskie" to "ohp",
+        "Unoszenie hantli w przód" to "dumbbell-front-raise",
         "Przysiad" to "squat",
         "Suwnica na nogi" to "leg-press",
         "Wykroki" to "lunge",
@@ -852,14 +856,19 @@ warrior-one
 warrior-three
 warrior-two
 wide-legged-forward-fold""".lineSequence().toSet()
-    fun illustrationUrl(exercise: String, stage: Int): String? {
+    internal fun illustrationAsset(exercise: String, stage: Int): String? {
         val id = repdb[key(exercise)] ?: key(exercise).replace(" ", "-")
         if (id !in repPairs && id !in repSingles) return null
         val pose = when (stage) { 0, 1 -> "start"; 2, 3 -> "peak"; else -> return null }
         if (id in repSingles && pose == "peak") return null
         val frame = if (id in repSingles) "main" else pose
-        return "https://raw.githubusercontent.com/RepDB/exercise-dataset/main/images/flat/$id-$frame.webp"
+        return "$id-$frame.webp"
     }
+
+    fun illustrationUrl(exercise: String, stage: Int): String? = illustrationAsset(exercise, stage)?.let {
+        "https://raw.githubusercontent.com/RepDB/exercise-dataset/f12da458a90f353a86c953f204304d5a8bd98275/images/flat/$it"
+    }
+
     const val REPDB_CREDIT = "Exercise data by RepDB (repdb.co)"
 
     fun url(exercise: String, stage: Int): String? {

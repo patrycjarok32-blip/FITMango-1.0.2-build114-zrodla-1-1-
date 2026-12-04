@@ -116,6 +116,7 @@ internal fun StrengthDayEditor(
     var repetitions by rememberSaveable(date.toString(), selected) { mutableStateOf("10") }
     var weight by rememberSaveable(date.toString(), selected) { mutableStateOf("0") }
     var showLibrary by rememberSaveable { mutableStateOf(false) }
+    var showIllustrations by rememberSaveable(selected) { mutableStateOf(false) }
     var restSeconds by rememberSaveable { mutableIntStateOf(90) }
     var remaining by rememberSaveable { mutableIntStateOf(0) }
     var timerRunning by rememberSaveable { mutableStateOf(false) }
@@ -143,18 +144,40 @@ internal fun StrengthDayEditor(
                         label = { Text(category) })
                 }
             }
-            StrengthExerciseLibrary.exercises.filter {
+            val matches = StrengthExerciseLibrary.exercises.filter {
                 (group == "Wszystkie" || it.group == group) &&
                     (search.isBlank() || it.name.contains(search, ignoreCase = true))
-            }.forEach { item ->
-                TextButton(onClick = { selected = item.name; showLibrary = false },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text("${SportExerciseIcons.forGroup(item.group)} ${item.name} • ${item.group} • ${item.equipment}")
+            }
+            if (matches.isEmpty()) {
+                Text("Nie znaleziono ćwiczeń.", style = MaterialTheme.typography.bodySmall)
+            } else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(matches, key = { it.name }) { item ->
+                    Surface(onClick = { selected = item.name; showLibrary = false },
+                        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            ExerciseLibraryImage(item, Modifier.size(54.dp), thumbnail = true)
+                            Column {
+                                Text(item.name, style = MaterialTheme.typography.titleSmall)
+                                Text("${item.group} • ${item.equipment}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 }
             }
         }
-        StrengthExerciseLibrary.exercises.firstOrNull { it.name == selected }?.let {
-            Text("${SportExerciseIcons.forGroup(it.group)} Technika: ${it.tip}", style = MaterialTheme.typography.bodySmall)
+        StrengthExerciseLibrary.exercises.firstOrNull { it.name == selected }?.let { item ->
+            if (!showLibrary && !showIllustrations) {
+                ExerciseLibraryImage(item, Modifier.fillMaxWidth().height(132.dp), thumbnail = false)
+                ExerciseLibraryImageCredit(item.name)
+            }
+            Text("Technika: ${item.tip}", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { showIllustrations = !showIllustrations }) {
+                Text(if (showIllustrations) "Zwiń ilustracje" else "Ilustracje i własne zdjęcia")
+            }
+            if (showIllustrations) WorkoutTechniquePhotos(item.name)
         }
         Text("🎥 Biblioteka Premium • instrukcja i własne wideo",
             style = MaterialTheme.typography.titleMedium)

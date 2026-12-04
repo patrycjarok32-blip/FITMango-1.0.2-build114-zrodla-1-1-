@@ -68,14 +68,14 @@ object OfflineExercisePhotos {
 }
 
 @Composable
-fun OfflineExercisePhotoStep(exercise: String, step: Int) {
+fun OfflineExercisePhotoStep(exercise: String, step: Int, onChanged: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var revision by remember(exercise, step) { mutableIntStateOf(0) }
     var error by remember(exercise, step) { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             runCatching { OfflineExercisePhotos.save(context, exercise, step, uri) }
-                .onSuccess { revision++; error = null }
+                .onSuccess { revision++; error = null; onChanged() }
                 .onFailure { error = it.message ?: "Nie udało się zapisać zdjęcia" }
         }
     }
@@ -120,76 +120,77 @@ internal fun WorkoutTechniquePhotos(exercise: String) {
 @Composable
 private fun WorkoutTechniquePhotoContent(exercise: String, mediaExercise: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val reducedMotion = LocalReducedMangoMotion.current
+    var revision by remember(exercise, mediaExercise) { mutableIntStateOf(0) }
     var showDetails by remember(exercise) { mutableStateOf(false) }
-    Column(modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val frames = remember(exercise, mediaExercise) {
-            (0..1).map { step ->
-                OfflineExercisePhotos.load(context, exercise, step)
-                    ?: ExercisePhotoStore.load(context, exercise, step + 1)
-                    ?: CuratedExercisePhotos.illustrationUrl(mediaExercise, step + 1)
-                        ?.substringAfter("/images/flat/", "")?.takeIf { it.isNotEmpty() }
-                        ?.let { name -> runCatching { context.assets.open("repdb/$name").use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+    var playing by remember(exercise, mediaExercise, reducedMotion) { mutableStateOf(false) }
+    var frame by remember(exercise, mediaExercise) { mutableIntStateOf(0) }
+    val frames by produceState<List<Bitmap?>?>(null, context, exercise, mediaExercise, revision) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            (0..1).map { step -> ExerciseLibraryImageSource.technique(context, exercise, mediaExercise, step) }
+        }
+    }
+    val first = frames?.getOrNull(0)
+    val second = frames?.getOrNull(1)
+    val hasTwo = first != null && second != null
+    LaunchedEffect(playing, hasTwo, reducedMotion) {
+        if (playing && hasTwo && !reducedMotion) {
+            while (true) {
+                kotlinx.coroutines.delay(900)
+                frame = 1 - frame
             }
         }
-        var animate by remember(exercise, mediaExercise) { mutableStateOf(false) }
-        var frame by remember(exercise, mediaExercise) { mutableIntStateOf(0) }
-        if (frames.all { it != null }) {
-            TextButton(onClick = { animate = !animate }) {
-                Text(if (animate) "Zatrzymaj pokaz" else "Pokaż ruch offline (bez dźwięku)")
-            }
-            LaunchedEffect(animate, exercise, mediaExercise) {
-                frame = 0
-                while (animate) {
-                    kotlinx.coroutines.delay(900)
-                    frame = 1 - frame
+    }
+    Column(modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (frames == null) {
+            Text("Wczytywanie ilustracji…", style = MaterialTheme.typography.bodySmall)
+        } else if (first != null || second != null) {
+            if (hasTwo) {
+                Text("Dwie pozycje ruchu • offline, bez dźwięku", style = MaterialTheme.typography.bodySmall)
+                val phase = if (frame == 0) "Pozycja początkowa" else "Pozycja końcowa"
+                Text(phase, style = MaterialTheme.typography.labelLarge)
+                if (playing && !reducedMotion) {
+                    androidx.compose.animation.Crossfade(targetState = frame,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200),
+                        label = "offlinePoseTransition") { index ->
+                        frames?.getOrNull(index)?.let { TechniqueFrame(it, mediaExercise, index) }
+                    }
+                } else frames?.getOrNull(frame)?.let { TechniqueFrame(it, mediaExercise, frame) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { playing = false; frame = 1 - frame }) {
+                        Text(if (frame == 0) "Koniec ruchu" else "Początek ruchu")
+                    }
+                    if (!reducedMotion) TextButton(onClick = { playing = !playing }) {
+                        Text(if (playing) "Zatrzymaj pokaz" else "Przełączaj pozycje")
+                    }
                 }
+            } else {
+                Text("Ilustracja poglądowa • offline", style = MaterialTheme.typography.labelLarge)
+                (first ?: second)?.let { TechniqueFrame(it, mediaExercise, if (first != null) 0 else 1, single = true) }
             }
-            if (animate) androidx.compose.animation.Crossfade(
-                targetState = frame,
-                animationSpec = androidx.compose.animation.core.tween(durationMillis = 300),
-                label = "offlineTechnique"
-            ) { current ->
-                frames[current]?.let { bitmap ->
-                    Image(bitmap.asImageBitmap(), contentDescription = if (current == 0) "Pozycja początkowa" else "Pozycja końcowa",
-                        modifier = Modifier.fillMaxWidth().height(180.dp), contentScale = ContentScale.Fit)
+            ExerciseLibraryImageCredit(mediaExercise)
+        } else {
+            val online = CuratedExercisePhotos.url(mediaExercise, 1)
+            if (online != null) {
+                var showOnline by remember(mediaExercise) { mutableStateOf(false) }
+                var failed by remember(mediaExercise, online) { mutableStateOf(false) }
+                Text("Brak ilustracji zapisanej offline.", style = MaterialTheme.typography.bodySmall)
+                if (!showOnline) TextButton(onClick = { showOnline = true }) { Text("Wczytaj ujęcie online") }
+                if (showOnline && !failed) {
+                    coil.compose.AsyncImage(model = online, contentDescription = "Ujęcie online: $mediaExercise",
+                        modifier = Modifier.fillMaxWidth().height(150.dp), contentScale = ContentScale.Fit,
+                        onError = { failed = true })
+                    Text(if (online.endsWith(".webp")) CuratedExercisePhotos.REPDB_CREDIT else CuratedExercisePhotos.CREDIT,
+                        style = MaterialTheme.typography.bodySmall)
                 }
-            }
-        }
-        if (!animate) for (step in 0..1) {
-            val photo = remember(exercise, step) {
-                OfflineExercisePhotos.load(context, exercise, step)
-                    ?: ExercisePhotoStore.load(context, exercise, step + 1)
-            }
-            val url = CuratedExercisePhotos.url(mediaExercise, step + 1)
-            val fallback = CuratedExercisePhotos.illustrationUrl(mediaExercise, step + 1)
-            var useIllustration by remember(mediaExercise, step) { mutableStateOf(false) }
-            val displayedUrl = if (useIllustration) fallback else url
-            val localRep = fallback?.substringAfter("/images/flat/", "")?.takeIf { it.isNotEmpty() }?.let { name ->
-                remember(name) { runCatching { context.assets.open("repdb/$name").use { BitmapFactory.decodeStream(it) } }.getOrNull() }
-            }
-            Text(if (step == 0) "Pozycja początkowa" else "Pozycja końcowa",
-                style = MaterialTheme.typography.labelLarge)
-            if (photo != null) {
-                Image(photo.asImageBitmap(), contentDescription = "$exercise — etap ${step + 1}",
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp), contentScale = ContentScale.Fit)
-            } else if (localRep != null) {
-                Image(localRep.asImageBitmap(), contentDescription = "$exercise — ilustracja RepDB", modifier = Modifier.fillMaxWidth().height(150.dp), contentScale = ContentScale.Fit)
-            } else if (displayedUrl != null) {
-                var failed by remember(displayedUrl) { mutableStateOf(false) }
-                coil.compose.AsyncImage(model = coil.request.ImageRequest.Builder(context).data(displayedUrl).diskCachePolicy(coil.request.CachePolicy.ENABLED).memoryCachePolicy(coil.request.CachePolicy.ENABLED).build(), contentDescription = "$exercise — etap ${step + 1}",
-                    modifier = Modifier.fillMaxWidth().height(150.dp), contentScale = ContentScale.Fit,
-                    onError = { if (fallback != null && displayedUrl != fallback) useIllustration = true else failed = true }, onSuccess = { failed = false })
-                if (failed) Text("Zdjęcie niedostępne. Sprawdź połączenie lub dodaj własne.",
+                if (failed) Text("Nie udało się wczytać ujęcia. Możesz dodać własne zdjęcie.",
                     style = MaterialTheme.typography.bodySmall)
             } else {
-                Text("Brak przypisanego zdjęcia dla tego wariantu.", style = MaterialTheme.typography.bodySmall)
+                Text("Brak ilustracji tego ćwiczenia. Możesz dodać własne zdjęcie.",
+                    style = MaterialTheme.typography.bodySmall)
             }
-        }
-        if (CuratedExercisePhotos.hasPhotos(mediaExercise)) Text(CuratedExercisePhotos.CREDIT,
-            style = MaterialTheme.typography.labelSmall)
-        if (CuratedExercisePhotos.illustrationUrl(mediaExercise, 1) != null) {
-            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-            TextButton(onClick = { uriHandler.openUri("https://repdb.co") }) { Text(CuratedExercisePhotos.REPDB_CREDIT) }
         }
         TextButton(onClick = { showDetails = !showDetails }) {
             Text(if (showDetails) "Ukryj wskazówki i zdjęcia własne" else "Wskazówki i zdjęcia własne")
@@ -198,8 +199,15 @@ private fun WorkoutTechniquePhotoContent(exercise: String, mediaExercise: String
             ExerciseMovementGuide.steps(exercise).forEachIndexed { index, step ->
                 Text(step.title, style = MaterialTheme.typography.labelLarge)
                 Text(step.instruction, style = MaterialTheme.typography.bodySmall)
-                OfflineExercisePhotoStep(exercise, index)
+                OfflineExercisePhotoStep(exercise, index, onChanged = { revision++ })
             }
         }
     }
+}
+
+@Composable
+private fun TechniqueFrame(bitmap: Bitmap, exercise: String, step: Int, single: Boolean = false) {
+    val label = if (single) "Ilustracja poglądowa" else if (step == 0) "Pozycja początkowa" else "Pozycja końcowa"
+    Image(bitmap.asImageBitmap(), contentDescription = "$label: $exercise",
+        modifier = Modifier.fillMaxWidth().height(168.dp), contentScale = ContentScale.Fit)
 }

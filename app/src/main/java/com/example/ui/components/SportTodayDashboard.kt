@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
@@ -53,8 +55,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }, style = MaterialTheme.typography.labelLarge)
                     if (active != null || next != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(next?.takeIf { active == null }?.kind?.let(::todaySessionIcon) ?: Icons.Outlined.FitnessCenter,
-                                contentDescription = null)
+                            SportBadge(next?.takeIf { active == null }?.kind?.let(::sportGlyph) ?: SportGlyph.STRENGTH,
+                                selected = true, diameter = 44.dp)
                             Text(active?.title ?: next?.plan?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
                         }
                         if (active != null) Text("Zapisane serie i postęp czekają na Ciebie.", style = MaterialTheme.typography.bodySmall)
@@ -83,12 +85,21 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
             }
             Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}", style = MaterialTheme.typography.titleSmall)
+            if (summary.sessions.isNotEmpty()) {
+                val completed by animateFloatAsState(
+                    targetValue = finishedPlans.toFloat() / summary.sessions.size,
+                    animationSpec = tween(if (LocalReducedMangoMotion.current) 0 else 280),
+                    label = "sport sessions completed",
+                )
+                LinearProgressIndicator(progress = { completed },
+                    modifier = Modifier.fillMaxWidth().testTag("sport_today_completion"))
+            }
             summary.sessions.forEach { row ->
                 OutlinedCard(onClick = { onOpenSession(row.key) }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("sport_today_session_${row.key}")) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(todaySessionIcon(row.kind), contentDescription = null)
+                        SportBadge(sportGlyph(row.kind), selected = row.status == TodaySessionStatus.ACTIVE)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(row.plan.title, style = MaterialTheme.typography.titleSmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -142,15 +153,6 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     }
 }
 
-
-private fun todaySessionIcon(kind: TodaySessionKind) = when (kind) {
-    TodaySessionKind.STRENGTH -> Icons.Outlined.FitnessCenter
-    TodaySessionKind.RUN -> Icons.Outlined.DirectionsRun
-    TodaySessionKind.BIKE -> Icons.Outlined.DirectionsBike
-    TodaySessionKind.MOBILITY -> Icons.Outlined.SelfImprovement
-    TodaySessionKind.CARDIO -> Icons.Outlined.FavoriteBorder
-    TodaySessionKind.OTHER -> Icons.Outlined.DirectionsWalk
-}
 
 private fun sessionDetails(row: TodaySessionRow): String = listOfNotNull(
     row.kind.label,

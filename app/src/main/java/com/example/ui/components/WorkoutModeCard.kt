@@ -11,6 +11,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -170,8 +172,8 @@ fun WorkoutModeCard(
                     }
                 }, modifier = Modifier.fillMaxWidth()
             ) { Text("🎵 Otwórz Spotify — muzyka podczas treningu") }
-            Text("Uruchom muzykę w Spotify i wróć do FITMango. Licznik i serie działają bez odtwarzania dźwięku. " +
-                "Film YouTube może przejąć dźwięk — zamknij film, by kontynuować Spotify.",
+            Text("Licznik, serie i pokaz ruchu offline nie odtwarzają dźwięku. " +
+                "Jeśli zewnętrzny YouTube zatrzyma Spotify, odtwarzanie może wymagać ręcznego wznowienia.",
                 style = MaterialTheme.typography.bodySmall)
         }
 
@@ -277,7 +279,10 @@ fun WorkoutModeCard(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("TERAZ ĆWICZYSZ", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SportBadge(SportGlyph.STRENGTH, selected = true)
+                        Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    }
                     WorkoutOfflineIllustration(selected.orEmpty())
                     Text(latestSet?.let { "Ostatni ciężar: ${it.kg} kg × ${it.reps} powt." }
                         ?: "Ostatni ciężar: brak zapisu",
@@ -338,20 +343,30 @@ fun WorkoutModeCard(
                     TextButton(onClick = { startRest(seconds) }) { Text("$seconds s") }
                 }
             }
-            if (selected != null) {
+            if (selected != null && !allCompleted) {
+                OutlinedButton(onClick = { showTechnique = true }, modifier = Modifier.fillMaxWidth()
+                    .testTag("workout_open_offline_technique")) {
+                    Icon(Icons.Outlined.Image, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Technika offline")
+                }
                 val videoUrl = ImportedExerciseVideos.forExercise(selected)
                 if (videoUrl != null) {
                     TextButton(onClick = { showVideo = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Film instruktażowy")
+                        Icon(Icons.Outlined.PlayCircleOutline, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Film instruktażowy online")
                     }
                     if (showVideo) AlertDialog(
                         onDismissRequest = { showVideo = false },
                         title = { Text("Technika: $selected") },
-                        text = { EmbeddedYoutubeWorkout(videoUrl, Modifier.fillMaxWidth()) },
+                        text = {
+                            EmbeddedYoutubeWorkout(videoUrl, Modifier.fillMaxWidth(),
+                                offlineTechnique = { WorkoutTechniquePhotos(selected) })
+                        },
                         confirmButton = { TextButton(onClick = { showVideo = false }) { Text("Wróć do serii") } }
                     )
                 }
-                TextButton(onClick = { showTechnique = true }) { Text("Technika i wskazówki") }
             }
             if (!allCompleted && showTechnique) {
                 AlertDialog(onDismissRequest = { showTechnique = false },
@@ -534,20 +549,15 @@ private fun WorkoutOfflineIllustration(exercise: String) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val selectedVariant = context.getSharedPreferences("FITMangoTechniqueVariants", 0).getString(exercise, null)
             (0..1).firstNotNullOfOrNull { step ->
-                OfflineExercisePhotos.load(context, exercise, step)
-                    ?: ExercisePhotoStore.load(context, exercise, step + 1)
-                    ?: CuratedExercisePhotos.illustrationUrl(selectedVariant ?: exercise, step + 1)
-                        ?.substringAfter("/images/flat/", "")?.takeIf { it.isNotEmpty() }
-                        ?.let { name ->
-                            runCatching { context.assets.open("repdb/$name").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
-                        }
-            }
+                ExerciseLibraryImageSource.technique(context, exercise, selectedVariant ?: exercise, step)
+            } ?: ExerciseLibraryImageSource.preview(context, exercise)
         }
     }
     picture?.let {
         Image(it.asImageBitmap(), contentDescription = "Ilustracja ćwiczenia: $exercise",
             modifier = Modifier.fillMaxWidth().height(145.dp).testTag("workout_offline_illustration"),
             contentScale = ContentScale.Fit)
+        ExerciseLibraryImageCredit(exercise)
     }
 }
 

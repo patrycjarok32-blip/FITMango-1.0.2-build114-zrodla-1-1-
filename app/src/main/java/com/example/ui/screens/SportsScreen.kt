@@ -196,16 +196,21 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
                 listOf(
-                    Triple("today", Icons.Outlined.Today, "Dzisiaj"),
-                    Triple("training", Icons.Outlined.DateRange, "Plan"),
-                    Triple("session", Icons.Outlined.FitnessCenter, "Trening"),
-                    Triple("progress", Icons.Outlined.ShowChart, "Postępy")
+                    Triple("today", SportGlyph.TODAY, "Dzisiaj"),
+                    Triple("training", SportGlyph.PLAN, "Plan"),
+                    Triple("session", SportGlyph.STRENGTH, "Trening"),
+                    Triple("progress", SportGlyph.PROGRESS, "Postępy")
                 ).forEach { (key, icon, label) ->
                     item {
+                        val selected = when (key) {
+                            "session" -> activitySection == "training" && trainingPage == "session"
+                            "training" -> activitySection == "training" && trainingPage == "plan"
+                            else -> activitySection == key
+                        }
                         FilterChip(
-                            selected = activitySection == (if (key == "session") "training" else key) && (key != "session" || trainingPage == "session") && (key != "training" || trainingPage == "plan"),
+                            selected = selected,
                             onClick = { activitySection = if (key == "session") "training" else key; if (key == "training" || key == "session") trainingPage = if (key == "session") "session" else "plan"; showExtras = false; showReport = false },
-                            label = { Text(label) }, leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(label) }, leadingIcon = { SportBadge(icon, selected = selected, diameter = 22.dp) },
                             modifier = Modifier.testTag("sport_${key}_tab")
                         )
                     }
