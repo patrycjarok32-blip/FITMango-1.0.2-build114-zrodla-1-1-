@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
@@ -57,8 +58,16 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     var activitySection by rememberSaveable { mutableStateOf("today") }
     var trainingPage by rememberSaveable { mutableStateOf("plan") }
+    var focusedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusedWorkoutState = rememberSaveableStateHolder()
     var showWeeklyTrainingCalendar by rememberSaveable { mutableStateOf(true) }
     var workoutDate by rememberSaveable { mutableStateOf(today.toString()) }
+    var selectedSessionKey by rememberSaveable { mutableStateOf("") }
+    var selectedSessionDate by rememberSaveable { mutableStateOf("") }
+    fun selectSportSession(date: String, key: String) {
+        selectedSessionDate = date
+        selectedSessionKey = key
+    }
     var selectedCalendarDate by rememberSaveable { mutableStateOf(today.toString()) }
     var showAddActivity by rememberSaveable { mutableStateOf(false) }
     var showTrainingProfile by rememberSaveable { mutableStateOf(false) }
@@ -103,6 +112,49 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     fun saved() { feedback++; viewModel.usability.changed() }
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         sports.refresh { viewModel.usability.changed() }
+    }
+    val focusedWorkout = focusedWorkoutId?.let { id -> workouts.firstOrNull { it.id == id } }
+    fun closeWorkoutFocus(clearState: Boolean = false) {
+        if (clearState || focusedWorkout?.ended?.let { it > 0L } == true) {
+            focusedWorkoutId?.let(focusedWorkoutState::removeState)
+        }
+        focusedWorkoutId = null
+        activitySection = "today"
+    }
+    fun openWorkoutFocus(id: String) {
+        focusedWorkoutId = id
+    }
+    if (focusedWorkout != null) {
+        androidx.activity.compose.BackHandler { closeWorkoutFocus() }
+        focusedWorkoutState.SaveableStateProvider(focusedWorkout.id) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp)
+                .testTag("sport_focused_workout"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 60.dp),
+        ) {
+            item {
+                TextButton(onClick = { closeWorkoutFocus() }) { Text("← Dzisiaj") }
+                message?.let { Text(it, color = GoldAccent) }
+            }
+            item(key = "focused_workout") {
+                WorkoutModeCard(focusedWorkout.date, null, listOf(focusedWorkout) +
+                    workouts.filter { it.id != focusedWorkout.id && it.ended > 0L }, data, busy,
+                    onStart = {},
+                    onEntry = { id, index, reps, kg, done, onCommitted ->
+                        sports.updateWorkoutEntry(id, index, reps, kg, done) { onCommitted(); saved() }
+                    },
+                    onFinish = { id, effort, onCommitted ->
+                        sports.finishWorkout(id, effort) { onCommitted(); saved() }
+                    },
+                    onPause = { id, paused -> sports.setWorkoutPaused(id, paused) { saved() } },
+                    onDiscard = { id -> sports.discardWorkout(id) { closeWorkoutFocus(clearState = true); saved() } },
+                    onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } },
+                )
+            }
+        }
+        }
+        return
     }
     val now = remember(data, today) { Instant.now() }
     val week by produceState(ActivitySummary(0L, 0, 0, 0), data, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.week(data, today, now) } }
@@ -497,16 +549,45 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
         }
         if (activitySection == "today") item {
-            FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
-        }
-        if (activitySection == "today") item {
             SportTodayDashboard(today, data, workouts, current.steps,
                 onStart = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString() },
                 onAdd = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString(); showAddActivity = true },
                 onDay = { day -> selectedCalendarDate = day.toString(); workoutDate = day.toString(); activitySection = "training"; trainingPage = "plan"; showWeeklyTrainingCalendar = true },
                 onPlan = { activitySection = "training"; trainingPage = "plan" },
                 onRecovery = { activitySection = "recovery" },
-                onHistory = { activitySection = "history" })
+                onHistory = { activitySection = "history" },
+                busy = busy,
+                onPrimaryPlan = { plan, key ->
+                    selectSportSession(plan.date, key)
+                    if (plan.exercises.isNotEmpty()) {
+                        sports.startWorkout(plan) {
+                            saved()
+                            sports.workouts.value.firstOrNull { it.ended == 0L }?.let { openWorkoutFocus(it.id) }
+                            activitySection = "training"; trainingPage = "session"; workoutDate = plan.date
+                        }
+                    } else {
+                        activitySection = "training"; trainingPage = "session"; workoutDate = plan.date
+                    }
+                },
+                onOpenSession = { key ->
+                    selectSportSession(today.toString(), key)
+                    activitySection = "training"; trainingPage = "session"; workoutDate = today.toString()
+                },
+                onResume = { active ->
+                    val activeDayPlans = data.plans.filter { it.date == active.date && !it.rest }
+                    val activePlanIndex = activeDayPlans.indexOfFirst { plan ->
+                        if (active.plannedSessionId.isNotBlank()) active.plannedSessionId == plan.sessionId
+                        else plan.sessionId.isBlank() && plan.title == active.title
+                    }
+                    val activePlan = activeDayPlans.getOrNull(activePlanIndex)
+                    selectSportSession(active.date, activePlan?.let { SportTodaySupport.sessionKey(it, activePlanIndex) }.orEmpty())
+                    activitySection = "training"; trainingPage = "session"; workoutDate = active.date
+                    openWorkoutFocus(active.id)
+                },
+                onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } })
+        }
+        if (activitySection == "today") item {
+            FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
         }
         if (activitySection == "training") item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -846,33 +927,27 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                 mins, km, extraDescription) { saved(); showAddActivity = false }
                         }) { Text("Zapisz dodatkową sesję") }
                     }
-                    var selectedSessionKey by rememberSaveable(workoutDate) { mutableStateOf("") }
+                    val chosenSessionKey = selectedSessionKey.takeIf { selectedSessionDate == workoutDate }.orEmpty()
                     val healthDaySessions = ActivityRecoverySupport.daySessions(
                         data, LocalDate.parse(workoutDate))
-                    Text("Aktywności z zegarka i dziennika (${healthDaySessions.size})",
-                        style = MaterialTheme.typography.titleSmall)
-                    healthDaySessions.forEach { recorded ->
-                        Text("✓ ${recorded.title} · " +
-                            (if (recorded.source.contains("huawei", ignoreCase = true)) "Zegarek Huawei / Health Connect"
-                             else if (recorded.source.contains("manual", ignoreCase = true) ||
-                                 recorded.id.startsWith("manual|")) "Wpis ręczny"
-                             else "Health Connect"),
+                    if (healthDaySessions.isEmpty()) {
+                        Text("Brak zapisanych aktywności na ten dzień. Sprawdź synchronizację Health Connect.",
                             style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        SportWatchActivities(healthDaySessions, data, workouts, busy) { planId, recordId ->
+                            sports.linkRecordedActivity(planId, recordId) { saved() }
+                        }
                     }
-                    if (healthDaySessions.isEmpty()) Text("Brak zapisanych aktywności na ten dzień. Sprawdź synchronizację Health Connect.",
-                        style = MaterialTheme.typography.bodySmall)
-                    else Text("Aby zaliczyć trening z zegarka do planu, wybierz sesję poniżej i wskaż odpowiednią aktywność.",
-                        style = MaterialTheme.typography.bodySmall)
                     Text("Twoje zaplanowane sesje (${dayPlans.size})",
                         style = MaterialTheme.typography.titleMedium)
                     var transferKey by rememberSaveable(workoutDate) { mutableStateOf("") }
                     var transferDate by rememberSaveable(workoutDate) { mutableStateOf(workoutDate) }
                     var transferCopy by rememberSaveable(workoutDate) { mutableStateOf(true) }
                     dayPlans.forEachIndexed { index, plan ->
-                        val key = plan.sessionId.ifBlank { "legacy:$index" }
-                        val chosen = selectedSessionKey == key || (selectedSessionKey.isBlank() && index == 0)
+                        val key = SportTodaySupport.sessionKey(plan, index)
+                        val chosen = chosenSessionKey == key || (chosenSessionKey.isBlank() && index == 0)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = chosen, onClick = { selectedSessionKey = key },
+                            FilterChip(selected = chosen, onClick = { selectSportSession(workoutDate, key) },
                                 label = { Text("${plan.title} • ${plan.category}") })
                         }
                         if (chosen) {
@@ -882,7 +957,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                 }) { Text("Kopiuj / przenieś") }
                                 if (plan.sessionId.isNotBlank()) {
                                     TextButton(enabled = !busy, onClick = {
-                                        sports.removePlannedActivity(plan.sessionId) { saved(); selectedSessionKey = "" }
+                                        sports.removePlannedActivity(plan.sessionId) { saved(); selectSportSession(workoutDate, "") }
                                     }) { Text("Usuń") }
                                 }
                             }
@@ -892,36 +967,11 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         if (chosen) Text(MangoWorkoutInsights.plannedStatus(plan, data, workouts),
                             color = LeafGreen, style = MaterialTheme.typography.labelMedium)
                         if (chosen && linkedRecord != null) {
-                            Text("✓ Wykonano: ${linkedRecord.title} · zapis z dziennika / Health Connect",
+                            Text("✓ Zaliczono: ${SportSessionPresentation.label(linkedRecord)}",
                                 color = LeafGreen, style = MaterialTheme.typography.bodyMedium)
                             if (linkedId != null) TextButton(enabled = !busy, onClick = {
                                 sports.unlinkRecordedActivity(plan.sessionId) { saved() }
                             }) { Text("Cofnij powiązanie") }
-                        } else if (plan.sessionId.isNotBlank() && !plan.rest && chosen) {
-                            val availableRecords = healthDaySessions.filter { recorded ->
-                                data.linkedActivities.none { it.key != plan.sessionId && it.value == recorded.id }
-                            }
-                            val isRun = plan.category == "Cardio" &&
-                                listOf("run", "bieg").any { plan.title.contains(it, ignoreCase = true) }
-                            val suggestions = availableRecords.filter { recorded ->
-                                if (isRun) listOf("run", "bieg").any { recorded.title.contains(it, ignoreCase = true) }
-                                else recorded.title.equals(plan.title, ignoreCase = true)
-                            }
-                            if (suggestions.isNotEmpty()) Text(
-                                "Znaleziono ${suggestions.size} możliwych dopasowań. Potwierdź właściwą aktywność:",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (availableRecords.isNotEmpty()) Text(
-                                "Brak pewnego dopasowania. Możesz ręcznie wskazać aktywność z tego dnia.",
-                                style = MaterialTheme.typography.bodySmall)
-                            (if (suggestions.isNotEmpty()) suggestions else availableRecords).forEach { recorded ->
-                                TextButton(enabled = !busy, onClick = {
-                                    sports.linkRecordedActivity(plan.sessionId, recorded.id) { saved() }
-                                }) {
-                                    Text("✓ Powiąż: ${recorded.title} · " +
-                                        "${java.time.Duration.between(Instant.parse(recorded.start), Instant.parse(recorded.end)).toMinutes()} min" +
-                                        (recorded.distanceKm?.let { " · ${it} km" } ?: ""))
-                                }
-                            }
                         }
                         if (chosen && !plan.rest && linkedRecord == null) {
                             Text(if (plan.category == "Siłowy") "Rozpoczęcie i zapis serii znajdziesz w karcie treningu poniżej."
@@ -956,10 +1006,12 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             }
                         }) { Text(if (transferCopy) "Skopiuj sesję" else "Przenieś sesję") }
                     }
-                    val selectedPlan = dayPlans.firstOrNull { plan ->
-                        val index = dayPlans.indexOf(plan)
-                        selectedSessionKey == plan.sessionId.ifBlank { "legacy:$index" }
-                    } ?: dayPlans.firstOrNull() ?: data.plans.firstOrNull { it.date == workoutDate }
+                    val chosenIndex = dayPlans.indexOfFirst { plan ->
+                        chosenSessionKey.isNotBlank() && plan.sessionId == chosenSessionKey
+                    }.takeIf { it >= 0 } ?: chosenSessionKey.takeIf { it.startsWith("legacy:") }
+                        ?.substringAfter(':')?.toIntOrNull()?.takeIf { dayPlans.getOrNull(it)?.sessionId?.isBlank() == true }
+                    val selectedPlan = chosenIndex?.let(dayPlans::getOrNull) ?: dayPlans.firstOrNull()
+                        ?: data.plans.firstOrNull { it.date == workoutDate }
 
                     var editSessionDetails by rememberSaveable(workoutDate) { mutableStateOf(false) }
                     if (selectedPlan != null && !selectedPlan.rest) {
@@ -1070,11 +1122,16 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         MangoWorkoutInsights.quickPlan(selectedPlan, quickMinutes) else selectedPlan
                     WorkoutModeCard(workoutDate, displayedPlan,
                         workouts, data, busy,
-                        onStart = { plan -> sports.startWorkout(plan) { saved() } },
-                        onEntry = { id, index, reps, kg, done ->
-                            sports.updateWorkoutEntry(id, index, reps, kg, done) { saved() }
+                        onStart = { plan -> sports.startWorkout(plan) {
+                            saved()
+                            sports.workouts.value.firstOrNull { it.ended == 0L }?.let { openWorkoutFocus(it.id) }
+                        } },
+                        onEntry = { id, index, reps, kg, done, onSaved ->
+                            sports.updateWorkoutEntry(id, index, reps, kg, done) { onSaved(); saved() }
                         },
-                        onFinish = { id, effort -> sports.finishWorkout(id, effort) { saved() } },
+                        onFinish = { id, effort, onSaved ->
+                            sports.finishWorkout(id, effort) { onSaved(); saved() }
+                        },
                         onPause = { id, paused -> sports.setWorkoutPaused(id, paused) { saved() } },
                         onDiscard = { id -> sports.discardWorkout(id) { saved() } },
                         onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } })

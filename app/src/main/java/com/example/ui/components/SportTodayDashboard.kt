@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.*
 import java.time.LocalDate
@@ -20,23 +21,93 @@ import java.util.Locale
 fun SportTodayDashboard(today: LocalDate, data: SportsData,
     workouts: List<WorkoutSession>, resolvedSteps: Long?,
     onStart: () -> Unit, onPlan: () -> Unit, onRecovery: () -> Unit, onHistory: () -> Unit,
-    onAdd: () -> Unit = onPlan, onDay: (LocalDate) -> Unit = { onPlan() }) {
-    val plans = data.plans.filter { it.date == today.toString() }
-    val plan = plans.firstOrNull { !it.rest } ?: plans.firstOrNull()
-    val finishedPlans = plans.count { !it.rest && MangoWorkoutInsights.plannedStatus(it, data, workouts) == "✓ Wykonany" }
+    onAdd: () -> Unit = onPlan, onDay: (LocalDate) -> Unit = { onPlan() },
+    busy: Boolean = false,
+    onPrimaryPlan: (SportPlan, String) -> Unit = { _, _ -> onStart() },
+    onOpenSession: (String) -> Unit = { onStart() },
+    onResume: (WorkoutSession) -> Unit = { onStart() },
+    onLinkActivity: (String, String) -> Unit = { _, _ -> }) {
+    val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
+    val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
     val recordedToday = ActivityRecoverySupport.daySessions(data, today)
     val recordedMinutes = ActivityRecoverySupport.dayMinutes(data, today)
-    val active = workouts.firstOrNull { it.ended == 0L }
-    var showRecorded by rememberSaveable { mutableStateOf(false) }
+    val active = summary.activeWorkout
+    val next = summary.nextSession
+    var showRecorded by rememberSaveable { mutableStateOf(true) }
     var showMore by rememberSaveable { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Trening • Dzisiaj", style = MaterialTheme.typography.titleLarge)
             Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))))
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("sport_today_next_session"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(when {
+                        active != null -> "Trening w toku"
+                        next != null -> "Następna sesja"
+                        summary.sessions.isNotEmpty() -> "Plan na dziś zaliczony"
+                        summary.isRestDay -> "Dzień regeneracji"
+                        else -> "Brak zaplanowanej sesji"
+                    }, style = MaterialTheme.typography.labelLarge)
+                    if (active != null || next != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(next?.takeIf { active == null }?.kind?.let(::todaySessionIcon) ?: Icons.Outlined.FitnessCenter,
+                                contentDescription = null)
+                            Text(active?.title ?: next?.plan?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
+                        }
+                        if (active != null) Text("Zapisane serie i postęp czekają na Ciebie.", style = MaterialTheme.typography.bodySmall)
+                        else if (next != null) Text(sessionDetails(next), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(
+                        onClick = {
+                            when {
+                                active != null -> onResume(active)
+                                next != null -> onPrimaryPlan(next.plan, next.key)
+                                summary.sessions.isNotEmpty() || summary.isRestDay -> onPlan()
+                                else -> onAdd()
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().testTag("sport5_start"),
+                    ) {
+                        Text(when {
+                            active != null -> "Wróć do treningu"
+                            next?.plan?.exercises?.isNotEmpty() == true -> "Rozpocznij trening"
+                            next != null -> "Otwórz sesję"
+                            summary.sessions.isNotEmpty() || summary.isRestDay -> "Zobacz plan"
+                            else -> "Dodaj sesję"
+                        })
+                    }
+                }
+            }
+            Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}", style = MaterialTheme.typography.titleSmall)
+            summary.sessions.forEach { row ->
+                OutlinedCard(onClick = { onOpenSession(row.key) }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().testTag("sport_today_session_${row.key}")) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(todaySessionIcon(row.kind), contentDescription = null)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(row.plan.title, style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(sessionDetails(row), style = MaterialTheme.typography.bodySmall)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(when (row.status) {
+                                    TodaySessionStatus.COMPLETE -> Icons.Outlined.CheckCircleOutline
+                                    TodaySessionStatus.ACTIVE -> Icons.Outlined.PlayCircleOutline
+                                    TodaySessionStatus.PLANNED -> Icons.Outlined.RadioButtonUnchecked
+                                }, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Text(row.status.label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
+            }
             Text("Kroki: ${resolvedSteps?.toString() ?: "brak odczytu"} • Sesje: $recordedMinutes min",
                 style = MaterialTheme.typography.titleMedium)
-            Text("Sesje z planu: $finishedPlans / ${plans.count { !it.rest }}",
-                style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
                 (0..6).forEach { offset ->
@@ -56,54 +127,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 TextButton(onClick = { showRecorded = !showRecorded }) { Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})") }
             }
             if (recordedToday.isNotEmpty() && showRecorded) {
-                Card(modifier = Modifier.fillMaxWidth().testTag("sport_recorded_today"),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("✓ Wykonane aktywności z zegarka / dziennika",
-                            style = MaterialTheme.typography.titleSmall)
-                        Text("${recordedToday.size} aktywności • $recordedMinutes min",
-                            style = MaterialTheme.typography.bodyMedium)
-                        recordedToday.forEach { session ->
-                            val minutes = java.time.Duration.between(
-                                java.time.Instant.parse(session.start),
-                                java.time.Instant.parse(session.end)).toMinutes()
-                            val kcal = session.activeKcal?.takeIf { it.isFinite() && it >= 0 }
-                            val activityLabel = SportSessionPresentation.label(session)
-                            val sourceLabel = if (session.id.startsWith("manual|")) "wpis ręczny" else session.source.ifBlank { "źródło nieznane" }
-                            Text("• $activityLabel — $minutes min • " +
-                                (kcal?.let { String.format(Locale.getDefault(), "%.0f kcal aktywnych", it) }
-                                    ?: "kcal: brak odczytu"),
-                                style = MaterialTheme.typography.bodySmall)
-                            Text("Źródło: $sourceLabel", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Text("Aktywność zaliczona do ruchu, ale nie oznacza automatycznie wykonania innego treningu z planu.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            plans.filterNot { it.rest }.forEach { session ->
-                val status = MangoWorkoutInsights.plannedStatus(session, data, workouts)
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                        Text(session.title, style = MaterialTheme.typography.titleSmall)
-                        Text("${session.category} • $status", style = MaterialTheme.typography.bodySmall)
-                        if (session.targetMinutes != null || session.targetDistanceKm != null) {
-                            Text(listOfNotNull(session.targetMinutes?.let { "$it min" },
-                                session.targetDistanceKm?.let { "$it km" }).joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-            if (active != null || plan == null || plan.rest) Text(when {
-                active != null -> "▶ Trening w toku: ${active.title}"
-                plan?.rest == true && recordedToday.isNotEmpty() -> "🌿 Dzień regeneracji w planie • aktywność wykonana"
-                plan?.rest == true -> "🌿 Dzień regeneracji"
-                plan != null -> ""
-                else -> "Brak zaplanowanej sesji"
-            }, style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().testTag("sport5_start")) {
-                Text(if (active != null) "Wróć do treningu" else if (plans.any { !it.rest }) "Otwórz trening" else "Wybierz trening")
+                SportWatchActivities(recordedToday, data, workouts, busy, onLinkActivity)
             }
             TextButton(onClick = { showMore = !showMore }) { Text(if (showMore) "Mniej opcji" else "Więcej opcji") }
             if (showMore) {
@@ -117,3 +141,19 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
         }
     }
 }
+
+
+private fun todaySessionIcon(kind: TodaySessionKind) = when (kind) {
+    TodaySessionKind.STRENGTH -> Icons.Outlined.FitnessCenter
+    TodaySessionKind.RUN -> Icons.Outlined.DirectionsRun
+    TodaySessionKind.BIKE -> Icons.Outlined.DirectionsBike
+    TodaySessionKind.MOBILITY -> Icons.Outlined.SelfImprovement
+    TodaySessionKind.CARDIO -> Icons.Outlined.FavoriteBorder
+    TodaySessionKind.OTHER -> Icons.Outlined.DirectionsWalk
+}
+
+private fun sessionDetails(row: TodaySessionRow): String = listOfNotNull(
+    row.kind.label,
+    row.plan.targetMinutes?.let { "$it min" },
+    row.plan.targetDistanceKm?.let { "$it km" } ?: row.plan.distanceRange.takeIf { it.isNotBlank() },
+).joinToString(" • ")

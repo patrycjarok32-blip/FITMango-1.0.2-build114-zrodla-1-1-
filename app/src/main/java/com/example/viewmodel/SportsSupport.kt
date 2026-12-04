@@ -27,10 +27,6 @@ object PlannedActivityMatching {
             plan.category.equals("Bieganie", true)) &&
             listOf("run", "bieg", "jogging").any { plan.title.contains(it, ignoreCase = true) }
 
-    private fun isRunning(record: SportSession): Boolean =
-        record.activityType == 56 || record.activityType == 57 ||
-            listOf("run", "bieg", "jogging").any { record.title.contains(it, ignoreCase = true) }
-
     private fun kind(text: String): String? {
         val value = text.lowercase()
         return when {
@@ -38,7 +34,8 @@ object PlannedActivityMatching {
             listOf("rower", "cycling", "biking", "bike").any { it in value } -> "bike"
             listOf("spacer", "walking", "walk").any { it in value } -> "walk"
             listOf("pływ", "swim").any { it in value } -> "swim"
-            listOf("stretch", "rozciąg").any { it in value } -> "stretch"
+            listOf("stretch", "rozciąg", "mobilność", "mobility").any { it in value } -> "stretch"
+            listOf("siłow", "strength", "weightlifting", "wzmacnianie").any { it in value } -> "strength"
             "yoga" in value || "joga" in value -> "yoga"
             "pilates" in value -> "pilates"
             else -> null
@@ -46,10 +43,47 @@ object PlannedActivityMatching {
     }
     private fun planKind(plan: SportPlan): String? =
         if (plan.rest || plan.exercises.isNotEmpty()) null
-        else if (isRun(plan)) "run" else kind(plan.title) ?: kind(plan.category)
+        else if (isRun(plan)) "run" else (kind(plan.title) ?: kind(plan.category)).takeUnless { it == "strength" }
 
     private fun recordKind(record: SportSession): String? =
-        if (isRunning(record)) "run" else kind(SportSessionPresentation.typeLabel(record.activityType).orEmpty()) ?: kind(record.title)
+        reviewKind(record)
+
+    /** The known exercise type wins over a misleading custom title. */
+    private fun reviewKind(record: SportSession): String? =
+        if (record.activityType == androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING ||
+            record.activityType == androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL) "run"
+        else kind(SportSessionPresentation.typeLabel(record.activityType).orEmpty()) ?: kind(record.title)
+
+    private fun reviewKind(plan: SportPlan): String? = when {
+        plan.rest -> null
+        plan.exercises.isNotEmpty() -> "strength"
+        else -> kind(plan.title) ?: kind(plan.category)
+    }
+
+    internal fun isRunRecording(record: SportSession) = reviewKind(record) == "run"
+
+    internal fun planForRecord(record: SportSession, data: SportsData): SportPlan? {
+        val day = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        return data.plans.firstOrNull { plan ->
+            !plan.rest && plan.date == day && match(plan, data)?.let {
+                ActivityRecoverySupport.duplicate(it, record)
+            } == true
+        }
+    }
+
+    internal fun linkOptions(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): List<SportPlan> {
+        val day = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        if (planForRecord(record, data) != null) return emptyList()
+        val recordingKind = reviewKind(record)
+        return data.plans.filter { plan ->
+            plan.date == day && !plan.rest && plan.sessionId.isNotBlank() &&
+                data.linkedActivities[plan.sessionId] == null &&
+                MangoWorkoutInsights.plannedStatus(plan, data, workouts) == "◷ Zaplanowany" &&
+                (recordingKind != null && recordingKind == reviewKind(plan) ||
+                    recordingKind == null && reviewKind(plan) == null &&
+                    !SportSessionPresentation.isGenericTitle(record.title) && record.title.trim().equals(plan.title.trim(), ignoreCase = true))
+        }
+    }
 
     private fun candidates(plan: SportPlan, data: SportsData): List<SportSession> =
         ActivityRecoverySupport.unique(data.history).filter { record ->
@@ -63,7 +97,8 @@ object PlannedActivityMatching {
                 record.distanceKm >= plan.targetDistanceKm * 0.8
             day == plan.date && planKind(plan) != null && planKind(plan) == recordKind(record) && duration > 0 &&
                 minutesFit && distanceFit &&
-                data.linkedActivities.values.none { it == record.id }
+                data.linkedActivities.values.none { linkedId -> linkedId == record.id ||
+                    data.history.firstOrNull { it.id == linkedId }?.let { ActivityRecoverySupport.duplicate(it, record) } == true }
         }
 
     /** Only an unambiguous same-sport record can complete a plan automatically.

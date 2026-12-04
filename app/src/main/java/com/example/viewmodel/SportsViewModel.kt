@@ -121,9 +121,12 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     fun updateWorkoutEntry(id: String, index: Int, reps: Int, kg: Double, done: Boolean, onSaved: () -> Unit = {}) =
         editWorkout({ sessions ->
             require(reps in 1..1000 && kg.isFinite() && kg in 0.0..2000.0)
+            val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
+                ?: error("Brak aktywnego treningu.")
+            require(index in active.entries.indices)
+            require(!done || !active.entries[index].done) { "Ta seria jest już zapisana." }
             sessions.map { w ->
                 if (w.id != id || w.ended != 0L) w else {
-                    require(index in w.entries.indices)
                     w.copy(entries = w.entries.toMutableList().also { it[index] =
                         it[index].copy(reps = reps, kg = kg, done = done) })
                 }
@@ -201,11 +204,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             ?: error("Nie znaleziono zaplanowanej sesji.")
         val activity = current.history.firstOrNull { it.id == activityId }
             ?: error("Nie znaleziono aktywności. Odśwież Health Connect.")
-        val activityDate = java.time.Instant.parse(activity.start)
-            .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-        require(plan.date == activityDate) { "Aktywność musi pochodzić z dnia zaplanowanej sesji." }
-        require(current.linkedActivities.none { it.key != planId && it.value == activityId }) {
-            "Ta aktywność jest już przypisana do innej sesji."
+        val workouts = WorkoutSessionStore.read(getApplication<Application>())
+        require(plan in PlannedActivityMatching.linkOptions(activity, current, workouts)) {
+            "Ta aktywność nie pasuje do wolnej sesji z tego samego dnia albo jest już powiązana."
         }
         current.copy(linkedActivities = current.linkedActivities + (planId to activityId))
     }, onSaved)

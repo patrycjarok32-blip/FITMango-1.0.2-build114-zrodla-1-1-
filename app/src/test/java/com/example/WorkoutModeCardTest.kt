@@ -1,0 +1,65 @@
+package com.example
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.example.ui.components.LocalReducedMangoMotion
+import com.example.ui.components.WorkoutModeCard
+import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.PlannedExercise
+import com.example.viewmodel.SportPlan
+import com.example.viewmodel.SportsData
+import com.example.viewmodel.WorkoutEntry
+import com.example.viewmodel.WorkoutSession
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h900dp")
+class WorkoutModeCardTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun startsRestOnlyAfterPersistenceAndKeepsTotalSetCount() {
+        val day = "2026-12-04"
+        val plan = SportPlan(day, "PULL", false, listOf(PlannedExercise("Wiosłowanie", 2, 8, 90)), sessionId = "plan")
+        var session by mutableStateOf(WorkoutSession("workout", day, "PULL", System.currentTimeMillis(),
+            (1..2).map { WorkoutEntry("Wiosłowanie", it, 8, 20.0, false) }, plannedSessionId = plan.sessionId))
+        var commit: (() -> Unit)? = null
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutModeCard(day, plan, listOf(session), SportsData(plans = listOf(plan)), busy = false,
+                            onStart = {}, onEntry = { _, index, reps, kg, done, onSaved ->
+                                commit = {
+                                    session = session.copy(entries = session.entries.mapIndexed { i, row ->
+                                        if (i == index) row.copy(reps = reps, kg = kg, done = done) else row
+                                    })
+                                    onSaved()
+                                }
+                            }, onFinish = { _, _, _ -> }, onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_rest_timer").assertDoesNotExist()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 0 z 2 serii")
+        compose.runOnIdle { requireNotNull(commit).invoke() }
+        compose.onNodeWithTag("workout_rest_timer").assertExists()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 1 z 2 serii")
+    }
+}

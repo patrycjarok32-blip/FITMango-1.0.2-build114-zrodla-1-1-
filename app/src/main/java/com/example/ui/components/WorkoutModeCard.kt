@@ -1,8 +1,16 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -21,8 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 fun WorkoutModeCard(
     date: String, plan: SportPlan?, workouts: List<WorkoutSession>, sports: SportsData, busy: Boolean,
     onStart: (SportPlan) -> Unit,
-    onEntry: (String, Int, Int, Double, Boolean) -> Unit,
-    onFinish: (String, Int) -> Unit,
+    onEntry: (String, Int, Int, Double, Boolean, () -> Unit) -> Unit,
+    onFinish: (String, Int, () -> Unit) -> Unit,
     onPause: (String, Boolean) -> Unit,
     onDiscard: (String) -> Unit,
     onReplaceExercise: (String, String, String) -> Unit
@@ -30,33 +38,57 @@ fun WorkoutModeCard(
     val context = LocalContext.current
     val active = workouts.firstOrNull { it.ended == 0L }
     var recoveryNote by rememberSaveable { mutableStateOf(false) }
-    val last = workouts.lastOrNull { it.ended > 0L }
+    val last = workouts.filter { it.ended > 0L }.maxByOrNull { it.ended }
     var exerciseIndex by rememberSaveable(active?.id) { mutableIntStateOf(0) }
     var showReplacement by rememberSaveable { mutableStateOf(false) }
     var equipmentFilter by rememberSaveable { mutableStateOf("Wszystko") }
     var showTechnique by rememberSaveable { mutableStateOf(false) }
     var showExerciseList by rememberSaveable { mutableStateOf(false) }
     var effort by rememberSaveable { mutableIntStateOf(6) }
-    var rest by rememberSaveable { mutableIntStateOf(0) }
-    var restRunning by rememberSaveable { mutableStateOf(false) }
+    var restDeadline by rememberSaveable(active?.id) { mutableLongStateOf(0L) }
+    var restPaused by rememberSaveable(active?.id) { mutableIntStateOf(0) }
+    var restNow by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    var finishedHere by rememberSaveable { mutableStateOf<String?>(null) }
+    var leafPlayedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    fun startRest(seconds: Int) {
+        restNow = android.os.SystemClock.elapsedRealtime()
+        restPaused = 0
+        restDeadline = if (seconds > 0) restNow + seconds * 1000L else 0L
+    }
+    val rest = if (restPaused > 0) restPaused else WorkoutSetSupport.remainingSeconds(restDeadline, restNow)
     var showFinishConfirmation by rememberSaveable { mutableStateOf(false) }
     var showExitChoice by rememberSaveable { mutableStateOf(false) }
     var showVideo by rememberSaveable { mutableStateOf(false) }
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active?.id) {
+        if (active != null) finishedHere = null
+    }
     LaunchedEffect(active?.id, active?.pausedAt) {
         while (active != null && active.ended == 0L) {
             clockNow = System.currentTimeMillis()
             delay(1000)
         }
     }
-    LaunchedEffect(restRunning, rest) {
-        if (restRunning && rest > 0) { delay(1000); rest-- }
-        else if (rest == 0) restRunning = false
+    LaunchedEffect(active?.id, restDeadline) {
+        while (active != null && restDeadline > android.os.SystemClock.elapsedRealtime()) {
+            restNow = android.os.SystemClock.elapsedRealtime()
+            delay(250)
+        }
+        restNow = android.os.SystemClock.elapsedRealtime()
     }
+    val savedHere = finishedHere != null && workouts.any { it.id == finishedHere && it.ended > 0L }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active == null) {
-            MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
-            Text("Wybierz trening", style = MaterialTheme.typography.titleLarge)
+            if (savedHere) {
+                WorkoutSavedLeaf(
+                    workoutId = finishedHere.orEmpty(),
+                    play = leafPlayedFor != finishedHere,
+                    onPlayed = { leafPlayedFor = finishedHere }
+                )
+            } else {
+                MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
+                Text("Wybierz trening", style = MaterialTheme.typography.titleLarge)
+            }
         }
         var showExtras by rememberSaveable { mutableStateOf(false) }
         TextButton(onClick = { showExtras = !showExtras }) {
@@ -162,7 +194,7 @@ fun WorkoutModeCard(
                         style = MaterialTheme.typography.bodySmall)
                 }
 
-            } else Text("Wybierz dzień z zaplanowanymi ćwiczeniami, aby rozpocząć trening.")
+            } else if (!savedHere) Text("Wybierz dzień z zaplanowanymi ćwiczeniami, aby rozpocząć trening.")
             var showLastWorkout by rememberSaveable { mutableStateOf(false) }
             if (last != null) {
                 TextButton(onClick = { showLastWorkout = !showLastWorkout }) {
@@ -223,42 +255,103 @@ fun WorkoutModeCard(
             val done = active.entries.count { it.done }
             Text(if (allCompleted) "🎉 Wszystkie ćwiczenia ukończone" else "🟢 ${active.title} • Pozostało ${pendingExercises.size} z ${exercises.size} ćwiczeń", style = MaterialTheme.typography.titleMedium)
             val completion = if (active.entries.isEmpty()) 0f else done.toFloat() / active.entries.size
-            val animatedCompletion by animateFloatAsState(targetValue = completion, label = "workoutProgress")
-            Text("Wykonano ${done}/${active.entries.size} serii • ${(completion * 100).toInt()}%")
-            AnimatedVisibility(visible = allCompleted) {
-                Text("🎉 Brawo! Wszystkie serie ukończone — zapisz trening, aby utrwalić wynik.",
+            val reducedMotion = LocalReducedMangoMotion.current
+            val animatedCompletion by animateFloatAsState(targetValue = completion,
+                animationSpec = tween(if (reducedMotion) 0 else 180), label = "workoutProgress")
+            Text("Zapisano $done z ${active.entries.size} serii",
+                modifier = Modifier.testTag("workout_saved_set_count"))
+            if (allCompleted) {
+                Text("Wszystkie serie ukończone. Zakończ trening, aby zapisać go w dzienniku.",
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
             LinearProgressIndicator(progress = { animatedCompletion },
                 modifier = Modifier.fillMaxWidth())
+            val priorSets = remember(selected, sports.sets, active.date) {
+                selected?.let { SportsSupport.previous(sports, it, active.date) }.orEmpty()
+            }
+            val latestSet = remember(selected, sports.sets, active.id) {
+                selected?.let { WorkoutSetSupport.lastKnownSet(sports, it, active) }
+            }
             if (!allCompleted) Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("TERAZ ĆWICZYSZ", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    val videoUrl = ImportedExerciseVideos.forExercise(selected.orEmpty())
-                    if (videoUrl != null) {
-                        OutlinedButton(onClick = { showVideo = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("▶ Film instruktażowy w FITMango")
-                        }
-                        if (showVideo) AlertDialog(
-                            onDismissRequest = { showVideo = false },
-                            title = { Text("Technika: " + selected.orEmpty()) },
-                            text = {
-                                EmbeddedYoutubeWorkout(videoUrl, Modifier.fillMaxWidth())
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { showVideo = false }) { Text("Wróć do serii") }
-                            }
-                        )
-                    } else {
-                        Text("Film instruktażowy nie został jeszcze przypisany do tego ćwiczenia.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
+                    WorkoutOfflineIllustration(selected.orEmpty())
+                    Text(latestSet?.let { "Ostatni ciężar: ${it.kg} kg × ${it.reps} powt." }
+                        ?: "Ostatni ciężar: brak zapisu",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("workout_last_load"))
                     Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}", style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { showTechnique = true }) { Text("ⓘ Technika i wskazówki") }
                 }
+            }
+            val nextEntry = active.entries.indexOfFirst { it.exercise == selected && !it.done }
+            active.entries.getOrNull(nextEntry)?.let { entry ->
+                val prior = priorSets.getOrNull((entry.number - 1).coerceAtLeast(0)) ?: latestSet
+                var kg by rememberSaveable(active.id, nextEntry, entry.exercise) {
+                    mutableStateOf(if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: "0")
+                }
+                var reps by rememberSaveable(active.id, nextEntry, entry.exercise) {
+                    mutableStateOf(prior?.reps?.toString() ?: entry.reps.toString())
+                }
+                val exerciseEntries = active.entries.filter { it.exercise == entry.exercise }
+                Text("Seria ${entry.number} z ${exerciseEntries.size} • zapisano ${exerciseEntries.count { it.done }}",
+                    style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(kg, { kg = it }, label = { Text("kg") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(reps, { reps = it }, label = { Text("Powtórzenia") },
+                        modifier = Modifier.weight(1f), singleLine = true)
+                }
+                val weight = kg.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
+                val count = reps.toIntOrNull()?.takeIf { it in 1..1000 }
+                Button(onClick = {
+                    if (weight != null && count != null) {
+                        onEntry(active.id, nextEntry, count, weight, true) {
+                            startRest(WorkoutSetSupport.restSeconds(sports, active, entry.exercise))
+                        }
+                    }
+                }, enabled = !busy && weight != null && count != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("workout_save_set")) {
+                    Text("Zapisz serię")
+                }
+            }
+            if (restDeadline > 0L || restPaused > 0) {
+                Text(if (rest == 0) "Przerwa zakończona" else "Przerwa: ${rest / 60}:${(rest % 60).toString().padStart(2, '0')}",
+                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("workout_rest_timer"))
+                if (rest > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        if (restPaused > 0) startRest(restPaused)
+                        else {
+                            restPaused = WorkoutSetSupport.remainingSeconds(
+                                restDeadline, android.os.SystemClock.elapsedRealtime()
+                            )
+                            restDeadline = 0L
+                        }
+                    }) { Text(if (restPaused > 0) "Wznów przerwę" else "Wstrzymaj przerwę") }
+                    TextButton(onClick = { startRest(0) }) { Text("Pomiń") }
+                }
+            }
+            if (!allCompleted) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(45, 60, 90).forEach { seconds ->
+                    TextButton(onClick = { startRest(seconds) }) { Text("$seconds s") }
+                }
+            }
+            if (selected != null) {
+                val videoUrl = ImportedExerciseVideos.forExercise(selected)
+                if (videoUrl != null) {
+                    TextButton(onClick = { showVideo = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Film instruktażowy")
+                    }
+                    if (showVideo) AlertDialog(
+                        onDismissRequest = { showVideo = false },
+                        title = { Text("Technika: $selected") },
+                        text = { EmbeddedYoutubeWorkout(videoUrl, Modifier.fillMaxWidth()) },
+                        confirmButton = { TextButton(onClick = { showVideo = false }) { Text("Wróć do serii") } }
+                    )
+                }
+                TextButton(onClick = { showTechnique = true }) { Text("Technika i wskazówki") }
             }
             if (!allCompleted && showTechnique) {
                 AlertDialog(onDismissRequest = { showTechnique = false },
@@ -331,8 +424,6 @@ fun WorkoutModeCard(
                     }
                 }
             }
-            val priorSets = selected?.let { SportsSupport.previous(sports, it, active.date) }.orEmpty()
-            val previous = priorSets.lastOrNull()?.kg
             val completedForExercise = active.entries.count { it.exercise == selected && it.done }
             if (!allCompleted) OutlinedButton(onClick = { showReplacement = true },
                 enabled = !busy && completedForExercise == 0,
@@ -373,7 +464,6 @@ fun WorkoutModeCard(
             }
             val advice = selected?.let { WorkoutInsights.coachAdvice(sports, it,
                 active.entries.firstOrNull { e -> e.exercise == it }?.reps ?: 10) }
-            if (!allCompleted && previous != null) Text("📈 Poprzedni wynik: " + previous + " kg • sprawdź powtórzenia w dzienniku")
             var showCoach by rememberSaveable(selected) { mutableStateOf(false) }
             if (!allCompleted && advice != null) TextButton(onClick = { showCoach = !showCoach }) { Text(if (showCoach) "Ukryj wskazówki" else "Wskazówki trenera") }
             if (!allCompleted && advice != null && showCoach) {
@@ -383,47 +473,6 @@ fun WorkoutModeCard(
                     style = MaterialTheme.typography.bodySmall)
                 if (!advice.dataAvailable) Text("Brakuje aktualnych danych regeneracji — dodaj sen i samopoczucie.",
                     style = MaterialTheme.typography.bodySmall)
-            }
-            val nextEntry = active.entries.indexOfFirst { it.exercise == selected && !it.done }
-            val visibleEntry = if (nextEntry >= 0) nextEntry else active.entries.indexOfLast { it.exercise == selected }
-            if (!allCompleted) active.entries.forEachIndexed { i, entry ->
-                if (entry.exercise == selected && i == visibleEntry) {
-                    val prior = priorSets.getOrNull((entry.number - 1).coerceAtLeast(0)) ?: priorSets.lastOrNull()
-                    var kg by rememberSaveable(active.id, i) { mutableStateOf(if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: "0") }
-                    var reps by rememberSaveable(active.id, i) { mutableStateOf(prior?.reps?.toString() ?: entry.reps.toString()) }
-                    if (prior != null) Text("Poprzednio: ${prior.kg} kg × ${prior.reps} powtórzeń", style = MaterialTheme.typography.bodyMedium)
-                    Text("Seria ${entry.number} • ${active.entries.count { it.exercise == selected && it.done }} z ${active.entries.count { it.exercise == selected }} ukończonych", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${entry.number}.", modifier = Modifier.width(24.dp))
-                        OutlinedTextField(kg, { kg = it }, label = { Text("kg") },
-                            modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(reps, { reps = it }, label = { Text("Powt.") },
-                            modifier = Modifier.weight(1f), singleLine = true)
-                    }
-                    Button(onClick = {
-                        val weight = kg.replace(',', '.').toDoubleOrNull()
-                        val count = reps.toIntOrNull()
-                        if (weight != null && count != null) {
-                            onEntry(active.id, i, count, weight, !entry.done)
-                            if (!entry.done) { rest = 60; restRunning = true }
-                            else { rest = 0; restRunning = false }
-                        }
-                    }, enabled = !busy && kg.replace(',', '.').toDoubleOrNull()?.let { it.isFinite() && it in 0.0..2000.0 } == true &&
-                        reps.toIntOrNull()?.let { it in 1..1000 } == true,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                        Text(if (entry.done) "↩ Cofnij ukończenie serii" else "✓ Zakończ serię")
-                    }
-                }
-            }
-            if (!allCompleted) Text("⏱️ Przerwa: ${rest / 60}:${(rest % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.titleLarge)
-            if (!allCompleted) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { rest = 45; restRunning = true }) { Text("45s") }
-                TextButton(onClick = { rest = 60; restRunning = true }) { Text("60s") }
-                TextButton(onClick = { rest = 90; restRunning = true }) { Text("90s") }
-                TextButton(onClick = { restRunning = !restRunning }, enabled = rest > 0) {
-                    Text(if (restRunning) "Pauza" else "Wznów")
-                }
-                TextButton(onClick = { rest = 0; restRunning = false }) { Text("Pomiń") }
             }
             if (!allCompleted) OutlinedButton(onClick = { showExerciseList = !showExerciseList }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (showExerciseList) "Ukryj listę ćwiczeń" else "☰ Lista ćwiczeń")
@@ -466,12 +515,61 @@ fun WorkoutModeCard(
                 } },
                 confirmButton = { Button(onClick = {
                     showFinishConfirmation = false
-                    onFinish(active.id, effort)
+                    onFinish(active.id, effort) { finishedHere = active.id }
                 }) { Text("Zakończ i zapisz") } },
                 dismissButton = { TextButton(onClick = { showFinishConfirmation = false }) { Text("Wróć do treningu") } }
             )
             Text("Postęp zapisuje się po każdej zatwierdzonej serii. Po powrocie do aplikacji można wznowić sesję.",
                 style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+
+@Composable
+private fun WorkoutOfflineIllustration(exercise: String) {
+    val context = LocalContext.current
+    val picture by produceState<android.graphics.Bitmap?>(null, exercise) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val selectedVariant = context.getSharedPreferences("FITMangoTechniqueVariants", 0).getString(exercise, null)
+            (0..1).firstNotNullOfOrNull { step ->
+                OfflineExercisePhotos.load(context, exercise, step)
+                    ?: ExercisePhotoStore.load(context, exercise, step + 1)
+                    ?: CuratedExercisePhotos.illustrationUrl(selectedVariant ?: exercise, step + 1)
+                        ?.substringAfter("/images/flat/", "")?.takeIf { it.isNotEmpty() }
+                        ?.let { name ->
+                            runCatching { context.assets.open("repdb/$name").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+                        }
+            }
+        }
+    }
+    picture?.let {
+        Image(it.asImageBitmap(), contentDescription = "Ilustracja ćwiczenia: $exercise",
+            modifier = Modifier.fillMaxWidth().height(145.dp).testTag("workout_offline_illustration"),
+            contentScale = ContentScale.Fit)
+    }
+}
+
+@Composable
+private fun WorkoutSavedLeaf(workoutId: String, play: Boolean, onPlayed: () -> Unit) {
+    val reduced = LocalReducedMangoMotion.current
+    val tilt = remember(workoutId) { Animatable(0f) }
+    LaunchedEffect(workoutId, reduced) {
+        if (reduced) tilt.snapTo(0f)
+        if (play) {
+            onPlayed()
+            if (!reduced) {
+                tilt.animateTo(-14f, tween(115))
+                tilt.animateTo(0f, tween(145))
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("workout_saved_leaf")) {
+        Icon(Icons.Outlined.Eco, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = tilt.value })
+        Text("Trening zapisany", style = MaterialTheme.typography.titleMedium)
     }
 }
