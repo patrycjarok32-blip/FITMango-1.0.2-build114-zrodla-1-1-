@@ -223,21 +223,13 @@ fun ProfileScreen(
                 ProfileHub(tab, { tab = it }, listStates.getValue(tab), summaries, { openDetail(it) })
             }
         } else detailStates.SaveableStateProvider("profile_detail_" + detail) {
-            CompositionLocalProvider(LocalStandaloneProfileSection provides true) {
+            val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
+            if (detail == "appearance") {
+                ProfileAppearanceSettings(modifier)
+            } else CompositionLocalProvider(LocalStandaloneProfileSection provides true) {
         LazyColumn(
             state = rememberLazyListState(),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("profile_content")
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .imePadding()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(DarkBackground, WarmBrown.copy(alpha = 0.2f))
-                    )
-                )
-                .padding(16.dp),
+            modifier = profileDetailListModifier(modifier),
             contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -305,10 +297,6 @@ fun ProfileScreen(
 
             }
             if (detail == "reminder_settings") item { ReminderSettingsCard() }
-            if (detail == "appearance") {
-                item { AppearanceSettingsCard() }
-                item { MangoMotionSettings() }
-            }
             if (detail == "backup") item { BackupSettingsCard(viewModel) }
             if (detail == "recipe_photos") item { RecipePhotoSettingsCard(viewModel) }
 
@@ -793,6 +781,30 @@ fun ProfileScreen(
             }
         }
             }
+        }
+    }
+}
+
+
+private fun profileDetailListModifier(modifier: Modifier) = Modifier
+    .fillMaxSize()
+    .testTag("profile_content")
+    .then(modifier)
+    .imePadding()
+    .background(Brush.verticalGradient(listOf(DarkBackground, WarmBrown.copy(alpha = 0.2f))))
+    .padding(16.dp)
+
+@Composable
+internal fun ProfileAppearanceSettings(modifier: Modifier = Modifier) {
+    CompositionLocalProvider(LocalStandaloneProfileSection provides true) {
+        LazyColumn(
+            state = rememberLazyListState(),
+            modifier = profileDetailListModifier(modifier),
+            contentPadding = PaddingValues(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(key = "theme") { AppearanceSettingsCard() }
+            item(key = "motion") { MangoMotionSettings() }
         }
     }
 }
