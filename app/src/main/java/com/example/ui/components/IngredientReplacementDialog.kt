@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,12 +69,13 @@ fun IngredientReplacementDialog(
     val initialQty = parsedOriginal.baseQuantity?.takeIf { it > 0f } ?: 100f
     val initialUnit = IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(parsedOriginal.unit)
 
-    var selectedMode by remember { mutableStateOf(SubstituteOptionMode.OPEN_FOOD_FACTS) }
-    var showMoreSources by remember { mutableStateOf(!isAddition) }
+    var selectedMode by rememberSaveable { mutableStateOf(SubstituteOptionMode.OPEN_FOOD_FACTS) }
+    var showMoreSources by rememberSaveable { mutableStateOf(!isAddition) }
     val motion = com.example.ui.screens.progressMotionEnabled()
-    var offQuery by remember(originalName) { mutableStateOf(originalName) }
+    var offQuery by rememberSaveable(originalName) { mutableStateOf(originalName) }
+    var lastOffSearch by remember(originalName) { mutableStateOf<String?>(null) }
     var barcodeInput by remember { mutableStateOf("") }
-    var localSearchQuery by remember { mutableStateOf("") }
+    var localSearchQuery by rememberSaveable { mutableStateOf("") }
     var showFullScreenScanner by remember { mutableStateOf(false) }
 
     val quantityGuard = remember { QuantityReviewGuard() }
@@ -285,7 +287,16 @@ fun IngredientReplacementDialog(
                         ) {
                             OutlinedTextField(
                                 value = offQuery,
-                                onValueChange = { offQuery = it },
+                                onValueChange = {
+                                    if (offQuery.trim() != it.trim()) selectedCandidate = null
+                                    offQuery = it
+                                },
+                                trailingIcon = {
+                                    ProductVoiceSearchButton(!saving, "off_voice_search_button") { query ->
+                                        if (offQuery.trim() != query) selectedCandidate = null
+                                        offQuery = query
+                                    }
+                                },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
@@ -301,7 +312,12 @@ fun IngredientReplacementDialog(
                                 )
                             )
                             Button(
-                                onClick = { viewModel.searchOpenFoodFacts(offQuery) },
+                                enabled = !saving && offQuery.isNotBlank(),
+                                onClick = {
+                                    lastOffSearch = offQuery.trim()
+                                    selectedCandidate = null
+                                    viewModel.searchOpenFoodFacts(offQuery)
+                                },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = JuicyOrange,
                                     contentColor = MangoButtonInk
@@ -378,6 +394,12 @@ fun IngredientReplacementDialog(
                         OutlinedTextField(
                             value = localSearchQuery,
                             onValueChange = { localSearchQuery = it },
+                            trailingIcon = {
+                                ProductVoiceSearchButton(!saving, "local_voice_search_button") { query ->
+                                    if (localSearchQuery.trim() != query) selectedCandidate = null
+                                    localSearchQuery = query
+                                }
+                            },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -433,6 +455,12 @@ fun IngredientReplacementDialog(
                     when (selectedMode) {
                         SubstituteOptionMode.OPEN_FOOD_FACTS -> {
                             when {
+                                lastOffSearch != offQuery.trim() -> {
+                                    Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+                                        Text("Wpisz lub powiedz nazwę produktu, a następnie wybierz „Szukaj”.",
+                                            color = Cream.copy(alpha = 0.7f), fontSize = 12.sp)
+                                    }
+                                }
                                 isSearchingOff -> {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(color = OrangeInk, modifier = Modifier.size(28.dp))
