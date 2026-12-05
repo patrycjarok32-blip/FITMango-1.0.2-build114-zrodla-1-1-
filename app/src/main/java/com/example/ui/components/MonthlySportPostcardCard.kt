@@ -115,10 +115,12 @@ private fun MonthlySportPostcardContent(data: SportsData, workouts: List<Workout
                 scope.launch {
                     try {
                         val uri = withContext(Dispatchers.IO) { preparePostcardShare(context, preview) }
-                        val send = Intent(Intent.ACTION_SEND).setType("image/png")
-                            .putExtra(Intent.EXTRA_STREAM, uri)
-                            .setClipData(ClipData.newUri(context.contentResolver, "Pocztówka FITMango", uri))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newUri(context.contentResolver, "Pocztówka FITMango", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                         context.startActivity(Intent.createChooser(send, "Udostępnij pocztówkę"))
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { status = "Nie udało się otworzyć udostępniania." }
