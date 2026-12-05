@@ -1389,6 +1389,23 @@ internal fun PlannedMealDetailCard(
         })
     }
     if (showGramsDialog && viewModel != null) {
+        val eaten = eatenGramsText.replace(',', '.').toFloatOrNull()
+        val portion = portionGramsText.replace(',', '.').toFloatOrNull()
+        val servings = if (eaten != null && portion != null) {
+            runCatching { MealPlannerSupport.servingsFromGrams(eaten, portion) }.getOrNull()
+        } else null
+        val gramsPreview = remember(meal, recipe, detail, servings) { mutableStateOf<String?>(null) }
+        LaunchedEffect(gramsPreview) {
+            if (detail != null && servings != null) {
+                delay(160)
+                gramsPreview.value = withContext(Dispatchers.Default) {
+                    val next = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                        meal.copy(servings = servings), recipe, detail.scopedRows
+                    )
+                    com.example.viewmodel.MealChangePreview.line(detail.nutrition, next)
+                }
+            }
+        }
         com.example.ui.components.MangoEditSheet(dismissEnabled = !savingGrams, onDismissRequest = { if (!savingGrams) showGramsDialog = false },
             title = { Text("Ile zjedzono?") },
             text = {
@@ -1398,10 +1415,7 @@ internal fun PlannedMealDetailCard(
                     onEatenChange = { eatenGramsText = it; gramsError = null },
                     caloriesPerServing = (nutrition?.calories ?: meal.calories) / MealPlannerSupport.safeServings(meal.servings),
                     saving = savingGrams, error = gramsError,
-                    nutritionPreview = { servings ->
-                        val next = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal.copy(servings = servings), recipe, recipeIngredients)
-                        com.example.viewmodel.MealChangePreview.line(nutrition, next)
-                    },
+                    nutritionPreview = { gramsPreview.value ?: "Przeliczam wartości odżywcze…" },
                     onSave = { eaten, portion ->
                         savingGrams = true
                         viewModel.recordMealGrams(meal, eaten, portion) { success, error ->
