@@ -13,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.viewModels
-import com.example.ai.SecureKeyStorage
 import com.example.ui.navigation.MainNavigation
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.DietaViewModel
@@ -29,7 +28,6 @@ class MainActivity : ComponentActivity() {
             showStartupError(previousCrash)
             return
         }
-        SecureKeyStorage.init(applicationContext)
         runCatching { com.example.reminders.ReminderSupport.schedule(applicationContext) }
         handleShareIntent(intent)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0xFF0B1017.toInt()), navigationBarStyle = SystemBarStyle.dark(0xFF0B1017.toInt()))

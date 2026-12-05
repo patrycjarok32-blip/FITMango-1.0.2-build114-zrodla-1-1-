@@ -20,6 +20,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.example.ai.SecureKeyStorage
 import com.example.ai.diagnoseGemini
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,13 +76,6 @@ fun ProfileScreen(
     var customCarbs by remember(profile) { mutableStateOf((profile?.targetCarbs ?: 250).toString()) }
     var customFat by remember(profile) { mutableStateOf((profile?.targetFat ?: 67).toString()) }
     var targetError by remember { mutableStateOf<String?>(null) }
-
-    val scope = rememberCoroutineScope()
-    var geminiKeyInput by remember { mutableStateOf(SecureKeyStorage.getKey() ?: "") }
-    var isKeyVisible by remember { mutableStateOf(false) }
-    var testStatus by remember { mutableStateOf<String?>(null) }
-    var testStatusColor by remember { mutableStateOf(Color.Gray) }
-    var isTesting by remember { mutableStateOf(false) }
 
     // Measurement inputs
     var waist by remember { mutableStateOf("") }
@@ -166,7 +162,10 @@ fun ProfileScreen(
     val photoAuto = remember(detail, revision) { RecipePhotoSettings(context).enabled }
     val reducedMotion = remember(detail, revision) { context.getSharedPreferences("FITMangoMotion", 0).getBoolean("reduced", false) }
     val localGemini = remember(detail, revision) { SecureKeyStorage.localOnly() }
-    val hasGeminiKey = remember(detail, revision) { !SecureKeyStorage.getKey().isNullOrBlank() }
+    val geminiRevision by SecureKeyStorage.revision.collectAsStateWithLifecycle()
+    val hasGeminiKey by produceState<Boolean?>(null, geminiRevision) {
+        value = withContext(Dispatchers.IO) { SecureKeyStorage.hasKey() }
+    }
     val summaries = remember(profile, hubHealth, missingCount, bodyMeasurements, bodyPhotos, latestScale,
         effectsSettings, isLoading, reminders, photoAuto, reducedMotion, localGemini, hasGeminiKey, backupStatus, MangoAppearance.light) { mapOf(
         "calculator" to (profile?.let { "${it.name} • ${it.goal} • ${it.targetCalories} kcal/dzień" } ?: "Uzupełnij dane i ustaw swój cel"),
@@ -182,7 +181,7 @@ fun ProfileScreen(
         "appearance" to "${if (MangoAppearance.light) "Jasny kremowy" else "Ciemny"} • ${if (reducedMotion) "ograniczone animacje" else "animacje włączone"}",
         "reminder_settings" to "$enabledReminders aktywnych • cisza ${reminders.quietStart}–${reminders.quietEnd}",
         "recipe_photos" to if (photoAuto) "Automatyczne zdjęcia: włączone" else "Automatyczne zdjęcia: wyłączone",
-        "gemini" to if (localGemini) "Tryb lokalny • Gemini wyłączone" else if (!hasGeminiKey) "Brak klucza Gemini" else "Klucz zapisany • tryb Gemini",
+        "gemini" to if (localGemini) "Tryb lokalny • Gemini wyłączone" else if (hasGeminiKey == null) "Sprawdzanie klucza…" else if (hasGeminiKey != true) "Brak klucza Gemini" else "Klucz zapisany • tryb Gemini",
         "backup" to if (maxOf(backupStatus.lastAutomatic, backupStatus.lastExport) == 0L) "Kopia jeszcze niewykonana" else "${if (backupStatus.lastAutomatic >= backupStatus.lastExport) "Kopia lokalna" else "Kopia do pliku"}: ${viewModel.backup.status.date(maxOf(backupStatus.lastAutomatic, backupStatus.lastExport))}",
         "about" to "FITMango ${com.example.BuildConfig.VERSION_NAME} • build ${com.example.BuildConfig.VERSION_CODE}"
     ) }
@@ -330,135 +329,8 @@ fun ProfileScreen(
                             )
                         }
 
-                        Text(
-                            text = "Aplikacja MangoFit nie przechowuje Twojego klucza API na zewnętrznych serwerach. Jest on szyfrowany lokalnie w zabezpieczonej pamięci telefonu (Android Keystore).",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
+                        GeminiKeyControls(hasGeminiKey)
 
-                        OutlinedTextField(
-                            value = geminiKeyInput,
-                            onValueChange = { geminiKeyInput = it },
-                            label = { Text("Klucz API Gemini") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("gemini_key_input"),
-                            visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { isKeyVisible = !isKeyVisible }) {
-                                    Icon(
-                                        imageVector = if (isKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (isKeyVisible) "Ukryj" else "Pokaż",
-                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                    )
-                                }
-                            },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = JuicyOrange,
-                                unfocusedBorderColor = WarmBrown,
-                                focusedTextColor = Cream,
-                                unfocusedTextColor = Cream
-                            )
-                        )
-
-                        // Status Indicator
-                        testStatus?.let { status ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MutedSurface2,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = status,
-                                    fontSize = 12.sp,
-                                    color = testStatusColor,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier
-                                        .padding(12.dp)
-                                        .testTag("gemini_test_status_text")
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    try {
-                                        SecureKeyStorage.saveKey(geminiKeyInput.trim())
-                                        testStatus = "Klucz został zapisany pomyślnie w bezpiecznym pęku kluczy (Android Keystore)."
-                                        testStatusColor = LeafGreen
-                                    } catch (_: Exception) {
-                                        testStatus = "Nie udało się zapisać klucza w Android Keystore. Spróbuj ponownie."
-                                        testStatusColor = Color.Red
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = JuicyOrange, contentColor = MangoButtonInk),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pressScaleEffect()
-                                    .testTag("gemini_save_key_button")
-                            ) {
-                                Text("Zapisz", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (geminiKeyInput.isBlank()) {
-                                        testStatus = "Wpisz najpierw klucz API Gemini, aby go przetestować."
-                                        testStatusColor = ErrorInk
-                                        return@Button
-                                    }
-                                    isTesting = true
-                                    testStatus = "Sprawdzanie listy modeli i generowania odpowiedzi..."
-                                    testStatusColor = MangoYellow
-                                    scope.launch {
-                                        val result = diagnoseGemini(geminiKeyInput.trim())
-                                        isTesting = false
-                                        result.onSuccess {
-                                            testStatus = it
-                                            testStatusColor = LeafGreen
-                                        }.onFailure { e ->
-                                            testStatus = e.message ?: "Błąd połączenia."
-                                            testStatusColor = ErrorInk
-                                        }
-                                    }
-                                },
-                                enabled = !isTesting,
-                                colors = ButtonDefaults.buttonColors(containerColor = MutedSurface2, contentColor = Cream),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pressScaleEffect()
-                                    .testTag("gemini_test_connection_button")
-                            ) {
-                                if (isTesting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onSurface)
-                                } else {
-                                    Text("Testuj", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                        }
-
-                        if (SecureKeyStorage.hasKey()) {
-                            TextButton(
-                                onClick = {
-                                    SecureKeyStorage.deleteKey()
-                                    geminiKeyInput = ""
-                                    testStatus = "Klucz został usunięty z bezpiecznego pęku kluczy."
-                                    testStatusColor = Color.Gray
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.End)
-                                    .testTag("gemini_delete_key_button")
-                            ) {
-                                Text("Usuń klucz", color = ErrorInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
                 }
             }
@@ -806,5 +678,113 @@ internal fun ProfileAppearanceSettings(modifier: Modifier = Modifier) {
             item(key = "theme") { AppearanceSettingsCard() }
             item(key = "motion") { MangoMotionSettings() }
         }
+    }
+}
+
+
+@Composable
+private fun GeminiKeyControls(hasSavedKey: Boolean?) {
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") } // Never put a credential in saved instance state.
+    var isKeyVisible by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    val canEdit = hasSavedKey != null
+    val showInput = canEdit && (hasSavedKey == false || editing)
+
+    fun runAction(action: suspend () -> Pair<String, Boolean>) {
+        if (busy) return
+        busy = true
+        status = null
+        scope.launch {
+            try {
+                val (message, failed) = action()
+                status = message
+                isError = failed
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Nie udało się zapisać lub usunąć klucza na telefonie. Spróbuj ponownie."
+                isError = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Text(when (hasSavedKey) {
+        true -> "Klucz jest zapisany na tym telefonie. Nie musisz wklejać go ponownie."
+        false -> "Wklej klucz raz. FITMango zapisze go zaszyfrowanego na tym telefonie."
+        null -> "Sprawdzanie zapisanego klucza…"
+    }, modifier = Modifier.testTag("gemini_key_saved_status"))
+
+    if (showInput) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it; status = null },
+            label = { Text(if (editing) "Nowy klucz API Gemini" else "Klucz API Gemini") },
+            modifier = Modifier.fillMaxWidth().testTag("gemini_key_input"),
+            enabled = !busy,
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+            ),
+            visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(enabled = !busy, onClick = { isKeyVisible = !isKeyVisible }) {
+                    Icon(
+                        imageVector = if (isKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = if (isKeyVisible) "Ukryj" else "Pokaż"
+                    )
+                }
+            }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = draft.isNotBlank() && !busy, onClick = {
+                val key = draft.trim()
+                runAction {
+                    withContext(Dispatchers.IO) { SecureKeyStorage.saveKey(key) }
+                    draft = ""
+                    editing = false
+                    isKeyVisible = false
+                    "Klucz zapisany." to false
+                }
+            }, modifier = Modifier.testTag("gemini_save_key_button")) { Text("Zapisz klucz") }
+            if (editing) TextButton(enabled = !busy, onClick = {
+                draft = ""; isKeyVisible = false; editing = false; status = null
+            }) { Text("Anuluj") }
+        }
+    } else if (hasSavedKey == true) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !busy, onClick = { editing = true; status = null }) {
+                Text("Zmień klucz")
+            }
+            TextButton(enabled = !busy, onClick = {
+                runAction {
+                    withContext(Dispatchers.IO) { SecureKeyStorage.deleteKey() }
+                    "Klucz usunięty." to false
+                }
+            }, modifier = Modifier.testTag("gemini_delete_key_button")) { Text("Usuń klucz", color = ErrorInk) }
+        }
+    }
+
+    if (hasSavedKey == true || (showInput && draft.isNotBlank())) {
+        OutlinedButton(enabled = !busy, onClick = {
+            val entered = draft.trim()
+            runAction {
+                val candidate = if (entered.isNotEmpty()) entered else withContext(Dispatchers.IO) { SecureKeyStorage.getKey().orEmpty() }
+                val result = diagnoseGemini(candidate)
+                result.getOrElse { it.message ?: "Błąd połączenia z Gemini." } to result.isFailure
+            }
+        }, modifier = Modifier.testTag("gemini_test_connection_button")) {
+            Text("Testuj połączenie")
+        }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    status?.let {
+        Text(it, color = if (isError) ErrorInk else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("gemini_test_status_text"))
     }
 }
