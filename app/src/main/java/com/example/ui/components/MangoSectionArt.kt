@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -47,4 +49,13 @@ fun sectionArtworkAccent(id: String): Color = when (id) {
     "ai", "gemini", "analysis", "motion" -> JuicyOrange
     "backup", "reminder_settings" -> MangoCoral
     else -> MangoYellow
+}
+
+
+@Composable
+fun MangoIllustratedTitle(resource: Int, size: Dp = 28.dp, content: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FitMangoAssetIcon(resource, modifier = Modifier.size(size))
+        content()
+    }
 }

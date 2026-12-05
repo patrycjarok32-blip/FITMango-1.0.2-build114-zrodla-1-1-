@@ -229,9 +229,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         topBar = {
             TopAppBar(
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Przepisy", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Cream)
-                        Text("Odkrywaj smaki z FITMango", fontSize = 11.sp, color = GoldAccent)
+                    MangoIllustratedTitle(com.example.R.drawable.fit_icon_recipes) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Przepisy", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = Cream)
+                            Text("Odkrywaj smaki z FITMango", fontSize = 11.sp, color = GoldAccent)
+                        }
                     }
                 },
                 navigationIcon = {

@@ -40,7 +40,9 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     var showMore by rememberSaveable { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Trening • Dzisiaj", style = MaterialTheme.typography.titleLarge)
+            MangoIllustratedTitle(com.example.R.drawable.fit_icon_mass, size = 34.dp) {
+                Text("Trening • Dzisiaj", style = MaterialTheme.typography.titleLarge)
+            }
             Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))))
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("sport_today_next_session"),

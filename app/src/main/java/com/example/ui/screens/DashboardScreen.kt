@@ -1127,12 +1127,13 @@ fun QuickActionCard(title: String, icon: ImageVector, modifier: Modifier = Modif
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
+            val artwork = fitMangoIconResource(icon.name)
+            if (artwork != null) {
+                FitMangoAssetIcon(artwork, modifier = Modifier.size(34.dp))
+            } else {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp))
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
@@ -1171,8 +1172,9 @@ private fun FreshMangoDestinationCard(
                     .background(accent.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(imageVector, contentDescription = null,
-                    tint = accent, modifier = Modifier.size(24.dp))
+                val artwork = fitMangoIconResource(imageVector.name)
+                if (artwork != null) FitMangoAssetIcon(artwork, modifier = Modifier.size(34.dp))
+                else Icon(imageVector, contentDescription = null, tint = accent, modifier = Modifier.size(34.dp))
             }
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp,
                 maxLines = 1)
@@ -1275,6 +1277,7 @@ private fun Home3Dashboard(
     var showCreatine by rememberSaveable { mutableStateOf(false) }
     var showMore by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FitMangoAssetIcon(com.example.R.drawable.fit_icon_home, modifier = Modifier.padding(end = 8.dp).size(36.dp))
         Column(Modifier.weight(1f)) {
             Text("Mój dzień", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(today, style = MaterialTheme.typography.bodySmall)
@@ -1363,8 +1366,10 @@ private fun Home3Dashboard(
     }
     if (showNextMeal) Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (plannedSessions > 0) "Dzisiejszy trening" else "Kolejny posiłek",
-                style = MaterialTheme.typography.titleMedium)
+            MangoIllustratedTitle(sectionArtwork(if (plannedSessions > 0) "sport" else "calories")) {
+                Text(if (plannedSessions > 0) "Dzisiejszy trening" else "Kolejny posiłek",
+                    style = MaterialTheme.typography.titleMedium)
+            }
             Text(if (plannedSessions > 0) "Zaplanowane sesje: $plannedSessions. Sprawdź plan treningowy."
                 else "Sprawdź kolejny posiłek w jadłospisie.", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = if (plannedSessions > 0) onSport else onMeal) {
@@ -1375,7 +1380,9 @@ private fun Home3Dashboard(
     if (showAi) Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("🥭 Mango AI", fontWeight = FontWeight.Bold)
+                MangoIllustratedTitle(sectionArtwork("ai"), size = 24.dp) {
+                    Text("🥭 Mango AI", fontWeight = FontWeight.Bold)
+                }
                 Text("Posiłki, trening i regeneracja w jednym miejscu",
                     style = MaterialTheme.typography.bodySmall)
             }

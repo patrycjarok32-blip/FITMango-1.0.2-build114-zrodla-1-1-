@@ -268,12 +268,7 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        FitMangoAssetIcon(com.example.R.drawable.fit_icon_calendar, modifier = Modifier.size(30.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Jadłospis", fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)

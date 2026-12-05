@@ -82,7 +82,11 @@ fun ShoppingScreen(viewModel: DietaViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lista Zakupów", fontWeight = FontWeight.Black) },
+                title = {
+                    MangoIllustratedTitle(com.example.R.drawable.fit_icon_shopping, size = 24.dp) {
+                        Text("Lista Zakupów", fontWeight = FontWeight.Black)
+                    }
+                },
                 actions = {
                     Button(
                         onClick = { viewModel.generateShoppingList(currentWeek) },

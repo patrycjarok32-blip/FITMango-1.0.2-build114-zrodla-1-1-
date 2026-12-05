@@ -6,13 +6,15 @@ import androidx.compose.material.icons.outlined.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import com.example.ui.theme.MangoCoral
@@ -21,8 +23,9 @@ import com.example.ui.theme.MangoLavender
 import com.example.ui.theme.JuicyOrange
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import com.example.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun fitMangoIconResource(name: String): Int? = when (name.substringAfterLast('.')) {
     "Home", "HomeFilled", "Dashboard" -> R.drawable.fit_icon_home
@@ -96,7 +99,7 @@ internal fun fitMangoClayResource(resource: Int): Int? = when (resource) {
     R.drawable.fit_icon_home -> R.drawable.fit_clay_home
     R.drawable.fit_icon_link -> R.drawable.fit_clay_link
     R.drawable.fit_icon_mango -> R.drawable.fit_clay_mango
-    R.drawable.fit_icon_mass -> R.drawable.fit_clay_mass
+    R.drawable.fit_icon_mass -> R.drawable.sport_clay_strength
     R.drawable.fit_icon_meal -> R.drawable.fit_clay_meal
     R.drawable.fit_icon_measure -> R.drawable.fit_clay_measure
     R.drawable.fit_icon_pdf -> R.drawable.fit_clay_pdf
@@ -115,30 +118,44 @@ internal fun fitMangoClayResource(resource: Int): Int? = when (resource) {
     else -> null
 }
 
+internal fun fitMangoDecorativeResource(resource: Int): Int? = when (resource) {
+    // Controls keep conventional symbols even if an illustrated asset exists.
+    R.drawable.fit_icon_add, R.drawable.fit_icon_check, R.drawable.fit_icon_close,
+    R.drawable.fit_icon_delete, R.drawable.fit_icon_edit, R.drawable.fit_icon_swap,
+    R.drawable.fit_icon_warning -> null
+    R.drawable.fit_clay_walk, R.drawable.fit_clay_sleep, R.drawable.fit_clay_medal -> resource
+    else -> fitMangoClayResource(resource)
+}
+
+private fun decodeMangoThumbnail(resources: android.content.res.Resources, clay: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+    BitmapFactory.decodeResource(resources, clay, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > 192 || bounds.outHeight / sample > 192) sample *= 2
+    return BitmapFactory.decodeResource(resources, clay, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inScaled = false
+    })
+}
+
 @Composable
-private fun fitMangoPainter(resource: Int): Painter {
-    val clay = fitMangoClayResource(resource) ?: resource.takeIf {
-        it == R.drawable.fit_clay_walk || it == R.drawable.fit_clay_sleep || it == R.drawable.fit_clay_medal
-    }
-    if (clay == null) return painterResource(resource)
+private fun rememberMangoArt(resource: Int): Bitmap? {
+    val clay = fitMangoDecorativeResource(resource) ?: return null
     val resources = LocalContext.current.resources
-    val bitmap = remember(resources, clay) {
-        synchronized(clayBitmapCache) {
-            clayBitmapCache.get(clay) ?: run {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
-                BitmapFactory.decodeResource(resources, clay, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 192 || bounds.outHeight / sample > 192) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample; inScaled = false }
-                val decoded = requireNotNull(BitmapFactory.decodeResource(resources, clay, options)) {
-                    "Cannot decode packaged FITMango icon"
+    // Each visible element keeps its original size while the shared thumbnail loads off main.
+    return androidx.compose.runtime.key(clay, resources) {
+        val cached = remember { clayBitmapCache.get(clay) }
+        val bitmap by produceState(cached) {
+            if (cached == null) {
+                value = withContext(Dispatchers.IO) {
+                    clayBitmapCache.get(clay) ?: decodeMangoThumbnail(resources, clay)?.also {
+                        clayBitmapCache.put(clay, it)
+                    }
                 }
-                clayBitmapCache.put(clay, decoded)
-                decoded
             }
         }
+        bitmap
     }
-    return remember(bitmap) { BitmapPainter(bitmap.asImageBitmap()) }
 }
 
 /** Keep existing action semantics and fall back to Material for icons outside the brand set. */
@@ -187,7 +204,7 @@ fun FitMangoIcon(imageVector: ImageVector, contentDescription: String?, modifier
     }
 }
 
-/** Unified line icons for all functional cards. Decorative mango artwork is kept in MangoGuide. */
+/** Line icons for functional controls and a fallback while decorative images load. */
 private fun fitMangoLineIcon(resource: Int): ImageVector = when (resource) {
     R.drawable.fit_icon_calendar -> Icons.Outlined.CalendarMonth
     R.drawable.fit_icon_close -> Icons.Outlined.Close
@@ -241,8 +258,22 @@ private fun fitMangoLineIcon(resource: Int): ImageVector = when (resource) {
 }
 
 @Composable
-fun FitMangoAssetIcon(resource: Int, contentDescription: String? = null, modifier: Modifier = Modifier) {
-    val tint = when (resource) {
+fun FitMangoAssetIcon(
+    resource: Int,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier,
+    fallbackTint: Color? = null,
+) {
+    val bitmap = rememberMangoArt(resource)
+    if (bitmap != null) {
+        Image(
+            painter = remember(bitmap) { BitmapPainter(bitmap.asImageBitmap()) },
+            contentDescription = contentDescription,
+            modifier = modifier.size(24.dp),
+        )
+        return
+    }
+    val tint = fallbackTint ?: when (resource) {
         R.drawable.fit_icon_water, R.drawable.fit_icon_drink -> com.example.ui.theme.WaterAccent
         R.drawable.fit_icon_mass, R.drawable.fit_icon_health, R.drawable.fit_icon_progress,
         R.drawable.fit_icon_weight, R.drawable.fit_icon_balance, R.drawable.fit_icon_reduction,

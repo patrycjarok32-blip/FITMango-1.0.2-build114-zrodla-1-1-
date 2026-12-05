@@ -76,7 +76,11 @@ fun DocumentsScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}) 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Moje Dokumenty (PDF)", fontWeight = FontWeight.Black) },
+                title = {
+                    MangoIllustratedTitle(com.example.R.drawable.fit_icon_pdf, size = 24.dp) {
+                        Text("Moje Dokumenty (PDF)", fontWeight = FontWeight.Black)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateHome, modifier = Modifier.testTag("documents_home")) {
                         Icon(Icons.Default.Home, contentDescription = "Powrót do strony głównej")

@@ -80,7 +80,11 @@ fun MeasurementsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Pomiary & Progres", fontWeight = FontWeight.Black) },
+                title = {
+                    MangoIllustratedTitle(com.example.R.drawable.fit_icon_measure, size = 24.dp) {
+                        Text("Pomiary & Progres", fontWeight = FontWeight.Black)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Wstecz", tint = MaterialTheme.colorScheme.primary)

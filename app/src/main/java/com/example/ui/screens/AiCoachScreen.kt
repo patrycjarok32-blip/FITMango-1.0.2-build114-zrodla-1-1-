@@ -47,7 +47,7 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
                 actions = { IconButton(onClick = onEffects) { Icon(Icons.Default.TrendingUp, "Efekty i analiza") } },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.SmartToy, contentDescription = null, tint = MangoYellow, modifier = Modifier.size(24.dp))
+                        FitMangoAssetIcon(com.example.R.drawable.fit_icon_ai, modifier = Modifier.size(34.dp))
                         Column {
                             Text("Centrum Mango AI", fontWeight = FontWeight.Black, fontSize = 16.sp, color = Cream)
                             Text("Żywienie • trening • regeneracja ✦", fontSize = 10.sp, color = GoldAccent)

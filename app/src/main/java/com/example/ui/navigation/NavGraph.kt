@@ -1,6 +1,7 @@
 package com.example.ui.navigation
 
-import com.example.ui.components.FitMangoIcon as Icon
+import com.example.ui.components.FitMangoAssetIcon
+import com.example.R
 
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,6 +59,18 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     object Progress : Screen("effects", "Postępy", Icons.Outlined.ShowChart)
     object Sport : Screen("sport", "Trening", Icons.Outlined.FitnessCenter)
     object Profile : Screen("profile", "Profil", Icons.Outlined.MoreHoriz)
+}
+
+internal fun navigationArtwork(screen: Screen): Int = when (screen) {
+    Screen.Dashboard -> R.drawable.fit_icon_home
+    Screen.MealPlan -> R.drawable.fit_icon_calendar
+    Screen.Documents -> R.drawable.fit_icon_pdf
+    Screen.AiCoach -> R.drawable.fit_icon_ai
+    Screen.Recipes -> R.drawable.fit_icon_recipes
+    Screen.Shopping -> R.drawable.fit_icon_shopping
+    Screen.Progress -> R.drawable.fit_icon_progress
+    Screen.Sport -> R.drawable.fit_icon_mass
+    Screen.Profile -> R.drawable.fit_icon_profile
 }
 
 @Composable
@@ -151,12 +164,10 @@ fun MangoBottomNav(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = screen.icon,
-                            contentDescription = screen.title,
-                            tint = iconColor,
-                            modifier = Modifier.size(24.dp),
-                            colorful = false
+                        FitMangoAssetIcon(
+                            navigationArtwork(screen),
+                            modifier = Modifier.size(32.dp),
+                            fallbackTint = iconColor,
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))

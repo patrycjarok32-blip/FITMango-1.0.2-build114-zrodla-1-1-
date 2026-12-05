@@ -207,7 +207,12 @@ fun ProfileScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (detail == null) "Więcej" else ProfileHubCatalog.title(detail), fontWeight = FontWeight.Black) },
+                title = {
+                    val art = ProfileHubCatalog.sections.firstOrNull { it.id == detail }?.artwork ?: "calculator"
+                    MangoIllustratedTitle(sectionArtwork(art)) {
+                        Text(if (detail == null) "Więcej" else ProfileHubCatalog.title(detail), fontWeight = FontWeight.Black)
+                    }
+                },
                 navigationIcon = { if (detail != null) TextButton(onClick = returnToHub, modifier = Modifier.testTag("profile_detail_back")) { Text("Wróć") } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
