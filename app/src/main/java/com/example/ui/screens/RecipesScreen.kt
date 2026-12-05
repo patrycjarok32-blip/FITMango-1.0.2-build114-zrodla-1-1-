@@ -1060,7 +1060,9 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         Text(recipe.description, fontSize = 11.sp, color = MangoYellow, fontWeight = FontWeight.SemiBold)
                     }
 
-                    Text("Składniki i gramatura:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Cream)
+                    val wholeRecipe = com.example.viewmodel.RecipePortionSupport.cookidooYield(recipe)?.takeIf { it > 1f }
+                    Text(if (wholeRecipe != null) "Składniki na cały przepis (${MealPlannerSupport.formatServingsLabel(wholeRecipe)}):"
+                        else "Składniki i gramatura:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Cream)
 
                     // Separation of ingredients line-by-line with replacement button
                     Surface(
@@ -1363,6 +1365,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     // 4. Add To Plan Dialog
     if (showAddToPlanDialog && recipeToAddToPlan != null) {
         val recipe = recipeToAddToPlan!!
+        val cookidooYield = com.example.viewmodel.RecipePortionSupport.cookidooYield(recipe)?.takeIf { it > 1f }
         val parsedServings = servingsInput.replace(',', '.').toFloatOrNull()?.coerceAtLeast(0.25f) ?: 1.0f
 
         MangoEditSheet(
@@ -1381,6 +1384,13 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         fontSize = 14.sp,
                         color = Cream
                     )
+
+                    cookidooYield?.let { batch ->
+                        Text("Cały przepis: ${MealPlannerSupport.formatServingsLabel(batch)}. Wpisz 1, aby dodać jedną porcję, nie cały przepis.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (recipe.calories > 0) Text("${(recipe.calories * parsedServings + 0.5f).toInt()} kcal dla wybranej ilości",
+                            style = MaterialTheme.typography.labelLarge)
+                    }
 
                     PlanDateSelector(selectedPlanDay, { selectedPlanDay = it }, "select_plan_day")
 

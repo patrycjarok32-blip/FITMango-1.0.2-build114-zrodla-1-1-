@@ -498,6 +498,8 @@ object IngredientSubstitutionSupport {
         )
         val substitutions = getSubstitutionsForMeal(meal.id, allIngredientEntities)
         val servings = MealPlannerSupport.safeServings(meal.servings)
+        val batchSize = RecipePortionSupport.batchSize(recipe)
+        val portionOfBatch = servings / batchSize
 
         val resolved = baseParsed.mapNotNull { parsed ->
             val matchedSub = substitutions.find { sub ->
@@ -514,19 +516,19 @@ object IngredientSubstitutionSupport {
                     quantityForMeal = scaledRepQty,
                     unit = matchedSub.unit,
                     originalIngredientName = parsed.name,
-                    originalBaseQuantity = parsed.baseQuantity,
+                    originalBaseQuantity = parsed.baseQuantity?.div(batchSize),
                     originalUnit = parsed.unit.ifBlank { "g" },
                     substitution = matchedSub
                 )
             } else {
-                val scaledOrigQty = parsed.scaledQuantity(servings)
+                val scaledOrigQty = parsed.scaledQuantity(portionOfBatch)
                 ResolvedMealIngredientItem(
-                    displayLine = parsed.formatForServings(servings),
+                    displayLine = parsed.formatForServings(portionOfBatch),
                     ingredientName = parsed.name,
                     quantityForMeal = scaledOrigQty,
                     unit = parsed.unit.ifBlank { "g" },
                     originalIngredientName = parsed.name,
-                    originalBaseQuantity = parsed.baseQuantity,
+                    originalBaseQuantity = parsed.baseQuantity?.div(batchSize),
                     originalUnit = parsed.unit.ifBlank { "g" },
                     substitution = null
                 )
@@ -717,6 +719,13 @@ object IngredientSubstitutionSupport {
         // A newly completed product profile must also update unmodified meals.
         // Preserve imported totals only while no explicit saved profile applies.
         val usesRememberedProfile = baseIngredients.any { NutritionAttentionSupport.profile(it.name) != null }
+        // Cookidoo's provided totals describe one portion, even if a whole-batch
+        // ingredient list contains salt or spices. Don't substitute a partial sum.
+        if (recipe != null && RecipePortionSupport.isCookidoo(recipe.source) &&
+            substitutions.isEmpty() && baseNutrition.calories != null &&
+            baseNutrition.protein != null && baseNutrition.carbs != null && baseNutrition.fat != null
+        ) return baseNutrition
+
         val needsIngredientTotals = baseIngredients.isNotEmpty() &&
             (baseNutrition.calories == null || baseNutrition.protein == null || baseNutrition.carbs == null || baseNutrition.fat == null)
         if (needsIngredientTotals && substitutions.isEmpty() && !usesRememberedProfile) {
@@ -829,8 +838,9 @@ object IngredientSubstitutionSupport {
 
         val origProfile = lookupKnownIngredientNutrition(origName, recipeStructuredIngredients)
         val originalAmount = knownQuantity(origName, origQty, parsedOrig.unit, recipeStructuredIngredients)
-        val origRatio = (originalAmount ?: 0f).coerceAtLeast(0f) / 100f
-        val repRatio = safeQty / 100f
+        val batchSize = RecipePortionSupport.batchSize(recipe)
+        val origRatio = (originalAmount ?: 0f).coerceAtLeast(0f) / 100f / batchSize
+        val repRatio = safeQty / 100f / batchSize
 
         val updatedCalories = if (candidate.caloriesPer100g != null && origProfile != null && originalAmount != null && recipe.calories > 0) {
             val origKcal = (origProfile?.caloriesPer100g ?: 0f) * origRatio
@@ -899,7 +909,7 @@ object IngredientSubstitutionSupport {
     }
 
     fun addIngredientNutrition(recipe: RecipeEntity, candidate: SubstituteCandidate, quantity: Float): RecipeEntity {
-        val extra = candidate.nutritionForQuantity(quantity)
+        val extra = candidate.nutritionForQuantity(quantity / RecipePortionSupport.batchSize(recipe))
         return recipe.copy(calories = recipe.calories + (extra.calories ?: 0),
             protein = recipe.protein + (extra.protein ?: 0), carbs = recipe.carbs + (extra.carbs ?: 0), fat = recipe.fat + (extra.fat ?: 0))
     }

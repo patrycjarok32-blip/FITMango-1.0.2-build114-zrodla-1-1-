@@ -146,7 +146,8 @@ object MealChangePreview {
             .find { IngredientSubstitutionSupport.normalizeIngredientKey(it.name) == IngredientSubstitutionSupport.normalizeIngredientKey(name) }
         val encoded = IngredientSubstitutionSupport.encodeMealSubstitutionEntity(existingId = existing?.entityId ?: 0L,
             mealPlanId = meal.id, originalIngredientName = existing?.originalIngredientName ?: name,
-            originalBaseQuantity = existing?.originalBaseQuantity ?: base?.baseQuantity ?: (parsed.baseQuantity ?: amount) / MealPlannerSupport.safeServings(meal.servings),
+            originalBaseQuantity = base?.baseQuantity?.div(RecipePortionSupport.batchSize(recipe))
+                ?: existing?.originalBaseQuantity ?: (parsed.baseQuantity ?: amount) / MealPlannerSupport.safeServings(meal.servings),
             originalUnit = existing?.originalUnit ?: base?.unit ?: unit, candidate = candidate,
             baseQuantityPerServing = amount / MealPlannerSupport.safeServings(meal.servings), unit = unit)
         return IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows.filterNot { existing != null && it.id == existing.entityId } + encoded)

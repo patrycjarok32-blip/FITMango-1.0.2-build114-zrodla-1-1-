@@ -1871,8 +1871,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val trueOrigName = matchedExistingSub?.originalIngredientName
                     ?: matchedBaseIng?.name
                     ?: targetName
-                val trueOrigBaseQty = matchedExistingSub?.originalBaseQuantity
-                    ?: matchedBaseIng?.baseQuantity
+                val recipeBatchSize = RecipePortionSupport.batchSize(recipe)
+                val trueOrigBaseQty = matchedBaseIng?.baseQuantity?.div(recipeBatchSize)
+                    ?: matchedExistingSub?.originalBaseQuantity
                     ?: ((parsedTarget.baseQuantity ?: safeEnteredQty) / servings)
                 val trueOrigUnit = matchedExistingSub?.originalUnit
                     ?: matchedBaseIng?.unit?.ifBlank { normalizedUnit }
@@ -1893,11 +1894,12 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val substitutionId = repository.insertIngredient(subEntity)
 
                 if (alsoSaveToOriginalRecipe && recipe != null) {
+                    val newBatchQuantity = newBaseQuantityPerServing * recipeBatchSize
                     val updatedRecipe = IngredientSubstitutionSupport.replaceIngredientInRecipeEntity(
                         recipe = recipe,
-                        originalIngredientRaw = "$trueOrigName — ${MealPlannerSupport.formatQuantityNumber(trueOrigBaseQty)} $trueOrigUnit",
+                        originalIngredientRaw = "$trueOrigName — ${MealPlannerSupport.formatQuantityNumber(trueOrigBaseQty * recipeBatchSize)} $trueOrigUnit",
                         candidate = candidate,
-                        enteredQuantity = newBaseQuantityPerServing,
+                        enteredQuantity = newBatchQuantity,
                         enteredUnit = normalizedUnit,
                         recipeStructuredIngredients = recipeStructured
                     )
@@ -1906,7 +1908,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         listOf(IngredientSubstitutionSupport.normalizeIngredientKey(trueOrigName), IngredientSubstitutionSupport.normalizeIngredientKey(candidate.name)) }
                     oldRows.forEach { repository.deleteIngredient(it) }
                     repository.insertIngredient(RecipeIngredientEntity(recipeId = recipe.id, foodName = candidate.name.trim(),
-                        quantity = newBaseQuantityPerServing, unit = normalizedUnit, grams = newBaseQuantityPerServing,
+                        quantity = newBatchQuantity, unit = normalizedUnit, grams = newBatchQuantity,
                         caloriesPer100g = candidate.caloriesPer100g ?: -1f, proteinPer100g = candidate.proteinPer100g ?: -1f,
                         carbsPer100g = candidate.carbsPer100g ?: -1f, fatPer100g = candidate.fatPer100g ?: -1f))
                     // The recipe now contains the replacement name. Keep its meal override attached to that name.

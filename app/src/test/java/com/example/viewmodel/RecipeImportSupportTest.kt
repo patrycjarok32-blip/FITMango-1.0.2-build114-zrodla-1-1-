@@ -55,8 +55,8 @@ class RecipeImportSupportTest {
         RecipePhotoSettings(context).enabled = false
         val vm = DietaViewModel(context.applicationContext as Application)
         vm.customHtmlDocumentFetcher = { Jsoup.parse("""<script type="application/ld+json">{
-            "@type":"Recipe","name":"Zupa","recipeYield":"4 porcje",
-            "recipeIngredient":["100 g cebuli","800 g wody"],
+            "@type":"Recipe","name":"Zupa","recipeYield":"6 porcji",
+            "recipeIngredient":["150 g cebuli","600 g wody"],
             "nutrition":{"calories":"187 kcal","proteinContent":"10 g",
             "carbohydrateContent":"15 g","fatContent":"11 g"}
         }</script>""", it) }
@@ -89,6 +89,18 @@ class RecipeImportSupportTest {
         assertEquals("", persisted.instructions)
         assertEquals(187, persisted.calories)
         assertTrue(persisted.description.contains("brak instrukcji"))
+        var planned: Boolean? = null
+        val day = "2026-12-05"
+        composeTestRule.runOnIdle { vm.addMealPlan(day, "Obiad", persisted, 1f) { ok, _ -> planned = ok } }
+        composeTestRule.waitUntil(timeoutMillis = 10000) { planned != null }
+        assertEquals(true, planned)
+        val dao = AppDatabase.getDatabase(context).dietaDao()
+        val meal = runBlocking { dao.getAllMealPlans().first() }.first { it.recipeId == persisted.id }
+        val rows = runBlocking { dao.ingredientsForRecipeDirect(persisted.id) }
+        val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(persisted, meal, rows)
+        assertEquals(25f, ingredients.first().quantityForMeal!!, 0.001f)
+        assertEquals(187, meal.calories)
+        assertEquals(1f, meal.servings, 0f)
     }
 
     @Test

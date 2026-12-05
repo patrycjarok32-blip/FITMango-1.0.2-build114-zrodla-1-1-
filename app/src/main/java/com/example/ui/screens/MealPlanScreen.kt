@@ -943,6 +943,12 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(meal.recipeTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                    val recipe = recipes.find { it.id == meal.recipeId }
+                        ?: recipes.find { it.title.equals(meal.recipeTitle, ignoreCase = true) }
+                    com.example.viewmodel.RecipePortionSupport.cookidooYield(recipe)?.takeIf { it > 1f }?.let { batch ->
+                        Text("Cały przepis: ${MealPlannerSupport.formatServingsLabel(batch)}. Wybierz 1, jeśli zjadłaś jedną porcję.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("0.5", "1", "1.5", "2", "3", "4")) { preset ->
                             FilterChip(
