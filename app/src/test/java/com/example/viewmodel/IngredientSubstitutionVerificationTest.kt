@@ -517,6 +517,13 @@ class IngredientSubstitutionVerificationTest {
         composeTestRule.onNodeWithText("Oryginał: Ryż biały — 80 g").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Zamiennik: Kasza bulgur — 80 g").performScrollTo().assertIsDisplayed()
 
+        // The full meal nutrition preview comes from a background calculation; it must not persist the swap.
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onAllNodesWithTag("swap_meal_nutrition_preview").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(dao.ingredientsForRecipeDirect(-wedMeal.id).isEmpty())
+
         // Confirm replacement
         composeTestRule.onNodeWithTag("confirm_swap_button").performClick()
         composeTestRule.waitForIdle()

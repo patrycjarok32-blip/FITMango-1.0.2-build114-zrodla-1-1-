@@ -32,10 +32,11 @@ class MealUndoStore(private val database: AppDatabase) {
     suspend fun edit(id: Long, label: String, mutation: suspend () -> Unit) = mutex.withLock {
         val change = database.withTransaction {
             val current = dao.mealPlanById(id) ?: error("Posiłek już nie istnieje.")
-            val before = state(id, current.recipeId)
+            val recipeId = dao.recipeForMeal(current)?.id ?: current.recipeId
+            val before = state(id, recipeId)
             mutation()
-            val after = state(id, current.recipeId)
-            if (before == after) null else Action.Edit(id, current.recipeId, before, after)
+            val after = state(id, recipeId)
+            if (before == after) null else Action.Edit(id, recipeId, before, after)
         }
         if (change != null) record(label, change)
     }

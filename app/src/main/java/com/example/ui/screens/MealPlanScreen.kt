@@ -72,6 +72,12 @@ import coil.compose.AsyncImage
 import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.viewmodel.MealConvenienceSupport
+import com.example.viewmodel.MealDetailPresentation
+import com.example.viewmodel.ScaledMealNutrition
+import com.example.viewmodel.SubstituteCandidate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.example.viewmodel.QuickUseSupport
 import com.example.data.RecipeIngredientEntity
 import com.example.ui.components.*
@@ -371,8 +377,12 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             }
 
             // Daily summary header + AI generate button
-            val dailyNutrition = remember(dayMeals, recipes, recipeIngredients) {
-                IngredientSubstitutionSupport.totalMealNutrition(dayMeals, recipes, recipeIngredients)
+            val dailyNutrition by key(selectedDayName) {
+                produceState<ScaledMealNutrition?>(null, dayMeals, recipes, recipeIngredients) {
+                    value = withContext(Dispatchers.Default) {
+                        IngredientSubstitutionSupport.totalMealNutrition(dayMeals, recipes, recipeIngredients)
+                    }
+                }
             }
 
 
@@ -414,7 +424,9 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                         modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                         color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
                     if (dayMeals.isNotEmpty()) {
-                        AnimatedMealNutrition(dailyNutrition, "daily_nutrition_summary", prefix = "W planie: ")
+                        dailyNutrition?.let { AnimatedMealNutrition(it, "daily_nutrition_summary", prefix = "W planie: ") }
+                            ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("daily_nutrition_summary"),
+                                style = MaterialTheme.typography.bodySmall)
                     } else Text("Wybierz przepisy z bazy lub wygeneruj plan na dzień.", modifier = Modifier.testTag("daily_nutrition_summary"),
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -555,7 +567,9 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                                     Text("Wszystkie zaplanowane posiłki zjedzone",
                                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 }
-                                AnimatedMealNutrition(dailyNutrition, "completed_day_nutrition", prefix = "Bilans dnia: ")
+                                dailyNutrition?.let { AnimatedMealNutrition(it, "completed_day_nutrition", prefix = "Bilans dnia: ") }
+                                    ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("completed_day_nutrition"),
+                                        style = MaterialTheme.typography.bodySmall)
                                 Text("Zjedzone posiłki: ${eatenMeals.size} • możesz dodać kolejny posiłek.",
                                     style = MaterialTheme.typography.bodySmall)
                                 TextButton(onClick = { showEatenHistory = true }, modifier = Modifier.testTag("show_eaten_history")) {
@@ -1054,11 +1068,33 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
     // 5. Ingredient Swap/Replacement Dialog (Connected to Open Food Facts, Barcode Scanner, Local DB & AI)
     val targetMealForSwap = mealForIngredientSwap?.let { m -> mealPlans.find { it.id == m.id } ?: m }
     if (showSwapDialog && targetMealForSwap != null) {
+        val originalSwapLine = ingredientToSwap
         val swapRecipe = recipes.find { it.id == targetMealForSwap.recipeId }
-        val missing = MealConvenienceSupport.missingIngredients(
-            IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(swapRecipe, targetMealForSwap, recipeIngredients),
-            recipeIngredients.filter { it.recipeId == swapRecipe?.id })
-        val targetKey = IngredientSubstitutionSupport.normalizeIngredientKey(ingredientToSwap)
+            ?: recipes.find { it.title.equals(targetMealForSwap.recipeTitle, ignoreCase = true) }
+        val swapNutrition = remember(targetMealForSwap, swapRecipe, recipeIngredients, originalSwapLine) {
+            mutableStateOf<Triple<Boolean, List<RecipeIngredientEntity>, ScaledMealNutrition>?>(null)
+        }
+        LaunchedEffect(swapNutrition) {
+            swapNutrition.value = withContext(Dispatchers.Default) {
+                val rows = recipeIngredients.filter { it.recipeId == swapRecipe?.id || it.recipeId == -targetMealForSwap.id }
+                val missing = MealConvenienceSupport.missingIngredients(
+                    IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(swapRecipe, targetMealForSwap, rows),
+                    rows.filter { it.recipeId == swapRecipe?.id })
+                val target = MealPlannerSupport.parseSingleIngredientLine(originalSwapLine).name.ifBlank { originalSwapLine }
+                val key = IngredientSubstitutionSupport.normalizeIngredientKey(target)
+                Triple(missing.any { IngredientSubstitutionSupport.normalizeIngredientKey(it.originalIngredientName) == key }, rows,
+                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(targetMealForSwap, swapRecipe, rows))
+            }
+        }
+        val snapshot = swapNutrition.value
+        val preview = remember(targetMealForSwap, swapRecipe, originalSwapLine, snapshot) {
+            snapshot?.let { (_, rows, before) ->
+                { candidate: SubstituteCandidate, amount: Float, unit: String ->
+                    com.example.viewmodel.MealChangePreview.line(before, com.example.viewmodel.MealChangePreview.calculate(
+                        targetMealForSwap, swapRecipe, rows, originalSwapLine, candidate, amount, unit))
+                }
+            }
+        }
         IngredientReplacementDialog(
             originalIngredientLine = ingredientToSwap,
             recipeTitle = targetMealForSwap.recipeTitle,
@@ -1066,13 +1102,12 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             viewModel = viewModel,
             onDismiss = { if (!swapSaving) showSwapDialog = false },
             saving = swapSaving,
+            preparingMeal = snapshot == null,
             saveError = swapError,
-            mealPreview = { candidate, amount, unit ->
-                val before = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(targetMealForSwap, swapRecipe, recipeIngredients)
-                com.example.viewmodel.MealChangePreview.line(before, com.example.viewmodel.MealChangePreview.calculate(targetMealForSwap, swapRecipe, recipeIngredients, ingredientToSwap, candidate, amount, unit))
-            },
-            isNutritionRepair = missing.any { IngredientSubstitutionSupport.normalizeIngredientKey(it.originalIngredientName) == targetKey },
+            mealPreview = preview,
+            isNutritionRepair = snapshot?.first == true,
             onConfirmReplacement = { candidate, enteredQuantity, enteredUnit, alsoSaveToOriginalRecipe ->
+                if (swapSaving || snapshot == null) return@IngredientReplacementDialog
                 swapSaving = true; swapError = null
                 viewModel.replaceIngredientInMealPlan(
                     meal = targetMealForSwap,
@@ -1289,25 +1324,21 @@ internal fun PlannedMealDetailCard(
     var copying by remember(meal.id) { mutableStateOf(false) }
     var batching by remember(meal.id) { mutableStateOf(false) }
     val quantityGuard = remember(meal.id) { com.example.ui.components.QuantityReviewGuard() }
-    val resolvedIngredients = remember(recipe, meal, recipeIngredients) {
-        IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(
-            recipe = recipe,
-            meal = meal,
-            allIngredientEntities = recipeIngredients
-        )
+    // A new Room emission invalidates the projection before any ingredient actions are shown.
+    // Using a fresh state per input tuple also prevents a late result from a previous meal winning.
+    val projection = remember(meal, recipe, recipeIngredients) { mutableStateOf<MealDetailPresentation?>(null) }
+    LaunchedEffect(projection) {
+        projection.value = withContext(Dispatchers.Default) {
+            MealDetailPresentation.build(meal, recipe, recipeIngredients)
+        }
     }
-    val nutrition = remember(meal, recipe, recipeIngredients) {
-        IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
-            meal = meal,
-            recipe = recipe,
-            allIngredientEntities = recipeIngredients
-        )
-    }
-    val missingIngredients = remember(resolvedIngredients, recipeIngredients, recipe) {
-        MealConvenienceSupport.missingIngredients(resolvedIngredients, recipeIngredients.filter { it.recipeId == recipe?.id })
-    }
+    val detail = projection.value
+    val resolvedIngredients = detail?.ingredients.orEmpty()
+    val nutrition = detail?.nutrition
+    val missingIngredients = detail?.missing.orEmpty()
+    val missingMacros = detail?.missingMacros.orEmpty()
     var repairIngredientName by rememberSaveable(meal.id) { mutableStateOf<String?>(null) }
-    val macroMissing = missingIngredients.count { MealConvenienceSupport.hasMissingNutrition(it, recipeIngredients.filter { row -> row.recipeId == recipe?.id }) }
+    val macroMissing = missingIngredients.count { it in missingMacros }
     val quantityOnlyMissing = missingIngredients.size - macroMissing
     var showMissing by rememberSaveable(meal.id) { mutableStateOf(false) }
     var repairQuantity by rememberSaveable(meal.id) { mutableStateOf("") }
@@ -1365,7 +1396,7 @@ internal fun PlannedMealDetailCard(
                     portionText = portionGramsText, eatenText = eatenGramsText,
                     onPortionChange = { portionGramsText = it; gramsError = null },
                     onEatenChange = { eatenGramsText = it; gramsError = null },
-                    caloriesPerServing = (nutrition.calories ?: meal.calories) / MealPlannerSupport.safeServings(meal.servings),
+                    caloriesPerServing = (nutrition?.calories ?: meal.calories) / MealPlannerSupport.safeServings(meal.servings),
                     saving = savingGrams, error = gramsError,
                     nutritionPreview = { servings ->
                         val next = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal.copy(servings = servings), recipe, recipeIngredients)
@@ -1405,23 +1436,32 @@ internal fun PlannedMealDetailCard(
         title = { Text(ingredient.ingredientName) }, text = { Column {
             OutlinedTextField(quantityText, { quantityText = it }, label = { Text("Ilość w tym posiłku (${if (ingredient.unit in listOf("ml", "l")) "ml" else "g"})") }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("meal_ingredient_quantity_input"))
             val amount = quantityText.replace(',', '.').toFloatOrNull()
-            val profile = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(ingredient.ingredientName, recipeIngredients.filter { it.recipeId == recipe?.id })
-            val sub = ingredient.substitution
-            val candidate = com.example.viewmodel.SubstituteCandidate(name = ingredient.ingredientName,
-                caloriesPer100g = sub?.caloriesPer100g ?: profile?.caloriesPer100g,
-                proteinPer100g = sub?.proteinPer100g ?: profile?.proteinPer100g,
-                carbsPer100g = sub?.carbsPer100g ?: profile?.carbsPer100g,
-                fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g)
-            if (amount != null && amount.isFinite() && amount > 0 && amount <= 100000) {
-                Text(com.example.viewmodel.MealChangePreview.line(nutrition,
-                    com.example.viewmodel.MealChangePreview.calculate(meal, recipe, recipeIngredients, ingredient.originalIngredientName, candidate, amount,
-                        if (ingredient.unit in listOf("ml", "l")) "ml" else "g")))
+                ?.takeIf { it.isFinite() && it > 0 && it <= 100000 }
+            val unit = if (ingredient.unit in listOf("ml", "l")) "ml" else "g"
+            val preview = remember(meal, recipe, detail, ingredient, amount, unit) { mutableStateOf<String?>(null) }
+            LaunchedEffect(preview) {
+                if (detail != null && amount != null) {
+                    delay(160)
+                    preview.value = withContext(Dispatchers.Default) {
+                        val profile = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(ingredient.ingredientName, detail.recipeRows)
+                        val sub = ingredient.substitution
+                        val candidate = com.example.viewmodel.SubstituteCandidate(name = ingredient.ingredientName,
+                            caloriesPer100g = sub?.caloriesPer100g ?: profile?.caloriesPer100g,
+                            proteinPer100g = sub?.proteinPer100g ?: profile?.proteinPer100g,
+                            carbsPer100g = sub?.carbsPer100g ?: profile?.carbsPer100g,
+                            fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g)
+                        com.example.viewmodel.MealChangePreview.line(detail.nutrition,
+                            com.example.viewmodel.MealChangePreview.calculate(meal, recipe, detail.scopedRows,
+                                ingredient.originalIngredientName, candidate, amount, unit))
+                    }
+                }
             }
+            preview.value?.let { Text(it) }
         } }, confirmButton = { TextButton(modifier = Modifier.testTag("save_meal_ingredient_quantity"), enabled = quantityText.replace(',', '.').toFloatOrNull()?.let { it.isFinite() && it > 0 && it <= 100000 } == true,
             onClick = {
                 val amount = quantityText.replace(',', '.').toFloat()
                 val unit = if (ingredient.unit in listOf("ml", "l")) "ml" else "g"
-                val oldAmount = ingredient.quantityForMeal?.let { IngredientSubstitutionSupport.quantityInGramsOrMl(ingredient.ingredientName, it, ingredient.unit, recipeIngredients.filter { row -> row.recipeId == recipe?.id }) }
+                val oldAmount = detail?.quantityInBaseUnit?.get(ingredient)
                 quantityGuard.run(com.example.viewmodel.SubstituteCandidate(ingredient.ingredientName), amount, unit, oldAmount) {
                     onIngredientQuantityChange?.invoke(ingredient, amount); quantityTarget = null
                 }
@@ -1524,15 +1564,17 @@ internal fun PlannedMealDetailCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    AnimatedMealNutrition(nutrition, "animated_meal_nutrition_${meal.id}")
+                    nutrition?.let { AnimatedMealNutrition(it, "animated_meal_nutrition_${meal.id}") }
+                        ?: Text("Przeliczam składniki…", style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("animated_meal_nutrition_${meal.id}"))
                 }
             }
 
-            if (expanded) MealConvenienceSupport.batchPortionWeight(meal.id, recipeIngredients)?.let { weight ->
+            if (expanded) detail?.batchWeight?.let { weight ->
                 Text("Gotowe danie: ${MealPlannerSupport.formatQuantityNumber(weight * MealPlannerSupport.safeServings(meal.servings))} g w tej porcji", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
-            if (expanded) nutrition.note?.let { Text(it, color = GoldAccent, fontSize = 12.sp) }
-            if (expanded || missingIngredients.isNotEmpty() || nutrition.isPartial) {
+            if (expanded) nutrition?.note?.let { Text(it, color = GoldAccent, fontSize = 12.sp) }
+            if (nutrition != null && (expanded || missingIngredients.isNotEmpty() || nutrition.isPartial)) {
                 NutritionStatusBadge(if (missingIngredients.isEmpty() && !nutrition.isPartial) NutritionStatus.COMPLETE else NutritionStatus.MISSING,
                     if (missingIngredients.isEmpty() && !nutrition.isPartial) "Pełne dane kalorii i makro" else if (missingIngredients.isNotEmpty()) listOfNotNull(if (macroMissing > 0) "Brak kalorii lub makro: $macroMissing" else null, if (quantityOnlyMissing > 0) "Brak ilości: $quantityOnlyMissing" else null).joinToString(" • ") else "Część wartości odżywczych jest szacowana",
                     Modifier.testTag("nutrition_completeness_${meal.id}"))
@@ -1542,12 +1584,12 @@ internal fun PlannedMealDetailCard(
                 TextButton(onClick = { showMissing = !showMissing; expanded = true }, modifier = Modifier.testTag("repair_nutrition_${meal.id}")) { Text(if (showMissing) "Zwiń brakujące dane" else "Sprawdź składniki (${missingIngredients.size})") }
                 if (showMissing) missingIngredients.forEach { item ->
                     Row(Modifier.fillMaxWidth()) {
-                        Text(item.ingredientName + if (MealConvenienceSupport.hasMissingNutrition(item, recipeIngredients.filter { it.recipeId == recipe?.id })) " • kalorie/makro" else " • ilość", Modifier.weight(1f).padding(top = 12.dp), fontSize = 12.sp)
+                        Text(item.ingredientName + if (item in missingMacros) " • kalorie/makro" else " • ilość", Modifier.weight(1f).padding(top = 12.dp), fontSize = 12.sp)
                         TextButton(onClick = { onSwapIngredientClick("${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}") }) { Text("Baza") }
                         if (viewModel != null) TextButton(onClick = {
                             repairIngredientName = item.originalIngredientName
                             repairError = null
-                            repairQuantity = item.quantityForMeal?.let { IngredientSubstitutionSupport.quantityInGramsOrMl(item.ingredientName, it, item.unit, recipeIngredients.filter { row -> row.recipeId == recipe?.id }) }?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
+                            repairQuantity = detail?.quantityInBaseUnit?.get(item)?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
                         }) { Text("Etykieta") }
                     }
                 }
@@ -1655,15 +1697,15 @@ internal fun PlannedMealDetailCard(
                                         Text("- $formattedLine", fontSize = 12.sp,
                                             color = if (ing.substitution != null) MangoYellow else Cream,
                                             fontWeight = if (ing.substitution != null) FontWeight.Bold else FontWeight.Normal)
-                                        Text(IngredientSubstitutionSupport.ingredientEnergyLabel(ing.ingredientName, ing.quantityForMeal, ing.unit,
-                                            recipeIngredients.filter { it.recipeId == recipe?.id }, ing.substitution),
-                                            fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                        detail?.energyLabels?.get(ing)?.let { label ->
+                                            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                        }
                                     }
                                     if (viewModel != null) IconButton(modifier = Modifier.testTag("remove_meal_ingredient_${meal.id}_${ing.originalIngredientName}"),
                                         onClick = { removingIngredient = ing; ingredientError = null }) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Usuń składnik ${ing.ingredientName}", tint = MaterialTheme.colorScheme.primary)
                                     }
-                                    if (onIngredientQuantityChange != null) IconButton(modifier = Modifier.testTag("edit_ingredient_quantity_${meal.id}_${ing.originalIngredientName}"), onClick = { quantityTarget = ing; quantityText = ing.quantityForMeal?.let { IngredientSubstitutionSupport.quantityInGramsOrMl(ing.ingredientName, it, ing.unit, recipeIngredients.filter { row -> row.recipeId == recipe?.id }) }?.toString().orEmpty() }) {
+                                    if (onIngredientQuantityChange != null) IconButton(modifier = Modifier.testTag("edit_ingredient_quantity_${meal.id}_${ing.originalIngredientName}"), onClick = { quantityTarget = ing; quantityText = detail?.quantityInBaseUnit?.get(ing)?.toString().orEmpty() }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = "Zmień gramaturę", tint = MaterialTheme.colorScheme.primary)
                                     }
                                     TextButton(

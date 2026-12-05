@@ -39,6 +39,11 @@ import com.example.data.RecipeIngredientEntity
 import com.example.ui.screens.BarcodeScannerScreen
 import com.example.ui.theme.*
 import com.example.viewmodel.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +58,7 @@ fun IngredientReplacementDialog(
     isNutritionRepair: Boolean = false,
     allowPartialNutritionRepair: Boolean = false,
     saving: Boolean = false,
+    preparingMeal: Boolean = false,
     saveError: String? = null,
     mealPreview: ((SubstituteCandidate, Float, String) -> String)? = null,
     onConfirmReplacement: (
@@ -121,21 +127,40 @@ fun IngredientReplacementDialog(
     val aiError by viewModel.aiSubstitutesError.collectAsState()
 
     val roomIngredients by viewModel.recipeIngredients.collectAsState()
-    val localIndex by produceState<List<SubstituteCandidate>>(emptyList(), roomIngredients, preferencesRevision) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            IngredientSubstitutionSupport.buildLocalDatabaseCandidates(roomIngredients)
+    val localMode = selectedMode == SubstituteOptionMode.LOCAL_DATABASE
+    val localCatalog by produceState<LocalProductIndex?>(null, localMode, roomIngredients, preferencesRevision) {
+        if (!localMode) return@produceState
+        val ingredients = roomIngredients
+        val revision = preferencesRevision
+        val cached = value
+        if (cached != null && cached.ingredients === ingredients && cached.revision == revision) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val context = currentCoroutineContext()
+            LocalProductIndex(ingredients, revision, IngredientSubstitutionSupport.buildLocalDatabaseCandidates(ingredients).map { candidate ->
+                context.ensureActive()
+                LocalProductIndexEntry(candidate, candidate.name.lowercase(localProductSearchLocale),
+                    candidate.brand.lowercase(localProductSearchLocale))
+            })
         }
     }
-    val localCandidates by produceState<List<SubstituteCandidate>>(emptyList(), localIndex, localSearchQuery) {
-        if (localSearchQuery.isNotBlank()) kotlinx.coroutines.delay(150)
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val query = localSearchQuery.trim().lowercase(java.util.Locale.forLanguageTag("pl-PL"))
-            if (query.isBlank()) localIndex else localIndex.filter {
-                it.name.lowercase(java.util.Locale.forLanguageTag("pl-PL")).contains(query) ||
-                    it.brand.lowercase(java.util.Locale.forLanguageTag("pl-PL")).contains(query)
+    val matchingCatalog = localCatalog?.takeIf { it.ingredients === roomIngredients && it.revision == preferencesRevision }
+    val localResult by produceState<LocalProductResult?>(null, localMode, matchingCatalog, localSearchQuery) {
+        val index = matchingCatalog ?: return@produceState
+        if (!localMode) return@produceState
+        val rawQuery = localSearchQuery
+        val query = rawQuery.trim().lowercase(localProductSearchLocale)
+        if (query.isNotBlank()) kotlinx.coroutines.delay(150)
+        value = withContext(Dispatchers.Default) {
+            val context = currentCoroutineContext()
+            val matches = index.entries.mapNotNull { entry ->
+                context.ensureActive()
+                entry.candidate.takeIf { query.isBlank() || entry.name.contains(query) || entry.brand.contains(query) }
             }
+            LocalProductResult(index, rawQuery, matches)
         }
     }
+    val currentLocalResult = localResult?.takeIf { it.index === matchingCatalog && it.query == localSearchQuery }
+    val localCandidates = currentLocalResult?.matches.orEmpty()
 
     LaunchedEffect(originalIngredientLine) {
         viewModel.resetSubstitutionTransientState()
@@ -211,7 +236,16 @@ fun IngredientReplacementDialog(
                     }
                     val amount = quantityInput.replace(',', '.').toFloatOrNull()
                     if (amount != null && amount.isFinite() && amount > 0 && amount <= 100000) {
-                        mealPreview?.let { preview -> Text(preview(repairedCandidate ?: product, amount, selectedUnit), style = MaterialTheme.typography.bodySmall) }
+                        mealPreview?.let { preview ->
+                            val previewCandidate = repairedCandidate ?: product
+                            val previewUnit = selectedUnit
+                            val line = remember(preview, previewCandidate, amount, previewUnit) { mutableStateOf<String?>(null) }
+                            LaunchedEffect(line) {
+                                kotlinx.coroutines.delay(150)
+                                line.value = withContext(Dispatchers.Default) { preview(previewCandidate, amount, previewUnit) }
+                            }
+                            line.value?.let { Text(it, modifier = Modifier.testTag("swap_meal_nutrition_preview"), style = MaterialTheme.typography.bodySmall) }
+                        }
                     }
                 }
                 if (isAddition) {
@@ -393,7 +427,10 @@ fun IngredientReplacementDialog(
                     SubstituteOptionMode.LOCAL_DATABASE -> {
                         OutlinedTextField(
                             value = localSearchQuery,
-                            onValueChange = { localSearchQuery = it },
+                            onValueChange = {
+                                if (localSearchQuery.trim() != it.trim()) selectedCandidate = null
+                                localSearchQuery = it
+                            },
                             trailingIcon = {
                                 ProductVoiceSearchButton(!saving, "local_voice_search_button") { query ->
                                     if (localSearchQuery.trim() != query) selectedCandidate = null
@@ -561,6 +598,11 @@ fun IngredientReplacementDialog(
                                     .testTag("local_results_list"),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                if (currentLocalResult == null) item {
+                                    Text("Szukam produktów…", style = MaterialTheme.typography.bodySmall)
+                                } else if (localCandidates.isEmpty()) item {
+                                    Text("Brak pasujących produktów.", style = MaterialTheme.typography.bodySmall)
+                                }
                                 itemsIndexed(localCandidates) { idx, item ->
                                     SubstituteProductCard(
                                         candidate = item,
@@ -760,8 +802,8 @@ fun IngredientReplacementDialog(
         confirmButton = {
             saveError?.let { Text(it) }
             MangoPrimaryButton(
-                text = if (saving) "Zapisywanie…" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else "Zatwierdź zamianę",
-                enabled = !saving && repairComplete && selectedCandidate != null && (quantityInput.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it <= 100000 } ?: 0f) > 0f,
+                text = if (saving) "Zapisywanie…" else if (preparingMeal) "Wczytywanie posiłku…" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else "Zatwierdź zamianę",
+                enabled = !saving && !preparingMeal && repairComplete && selectedCandidate != null && (quantityInput.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it <= 100000 } ?: 0f) > 0f,
                 modifier = Modifier.testTag("confirm_swap_button"),
                 onClick = {
                     val candidate = repairedCandidate ?: return@MangoPrimaryButton
@@ -944,3 +986,8 @@ private fun formatCandidateScaledNutritionLine(
     val fPart = nutrition.fat?.let { "${it}g" } ?: "Brak danych"
     return "Wartość dla $qtyStr $unit: $kcalPart | B: $pPart | W: $cPart | T: $fPart"
 }
+
+private val localProductSearchLocale = Locale.forLanguageTag("pl-PL")
+private class LocalProductIndexEntry(val candidate: SubstituteCandidate, val name: String, val brand: String)
+private class LocalProductIndex(val ingredients: List<RecipeIngredientEntity>, val revision: Int, val entries: List<LocalProductIndexEntry>)
+private class LocalProductResult(val index: LocalProductIndex, val query: String, val matches: List<SubstituteCandidate>)

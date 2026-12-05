@@ -20,9 +20,19 @@ import com.example.viewmodel.DietaViewModel
 import com.example.viewmodel.SubstituteCandidate
 import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.MealPlannerSupport
+import com.example.viewmodel.IngredientSubstitutionSupport.KnownMacroProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
-fun AddRecipeIngredientDialog(recipe: RecipeEntity?, viewModel: DietaViewModel, meal: MealPlanEntity? = null, onDismiss: () -> Unit) {
+fun AddRecipeIngredientDialog(
+    recipe: RecipeEntity?,
+    viewModel: DietaViewModel,
+    meal: MealPlanEntity? = null,
+    lookupNutrition: suspend (String) -> KnownMacroProfile? = { IngredientSubstitutionSupport.lookupKnownIngredientNutrition(it) },
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("g") }
@@ -34,13 +44,21 @@ fun AddRecipeIngredientDialog(recipe: RecipeEntity?, viewModel: DietaViewModel, 
     var saving by remember { mutableStateOf(false) }
     var pickingProduct by remember { mutableStateOf(false) }
     var pickedCandidate by remember { mutableStateOf<SubstituteCandidate?>(null) }
-    val known = remember(name) { IngredientSubstitutionSupport.lookupKnownIngredientNutrition(name) }
-    LaunchedEffect(name) {
-        known?.let {
-            if (kcal.isBlank()) kcal = it.caloriesPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
-            if (protein.isBlank()) protein = it.proteinPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
-            if (carbs.isBlank()) carbs = it.carbsPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
-            if (fat.isBlank()) fat = it.fatPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
+    var known by remember { mutableStateOf<KnownMacroProfile?>(null) }
+    var manuallyEdited by remember { mutableIntStateOf(0) }
+    val latestLookup by rememberUpdatedState(lookupNutrition)
+    LaunchedEffect(name, pickedCandidate, pickingProduct, saving) {
+        val requested = name.trim()
+        if (requested.isEmpty() || pickedCandidate != null || pickingProduct || saving) return@LaunchedEffect
+        delay(220)
+        val result = withContext(Dispatchers.Default) { latestLookup(requested) }
+        if (name.trim() != requested || pickedCandidate != null || pickingProduct || saving) return@LaunchedEffect
+        known = result
+        if (result != null) {
+            if ((manuallyEdited and 1) == 0 && kcal.isBlank()) kcal = MealPlannerSupport.formatQuantityNumber(result.caloriesPer100g)
+            if ((manuallyEdited and 2) == 0 && protein.isBlank()) protein = result.proteinPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
+            if ((manuallyEdited and 4) == 0 && carbs.isBlank()) carbs = result.carbsPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
+            if ((manuallyEdited and 8) == 0 && fat.isBlank()) fat = result.fatPer100g?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
         }
     }
     if (pickingProduct) {
@@ -48,6 +66,8 @@ fun AddRecipeIngredientDialog(recipe: RecipeEntity?, viewModel: DietaViewModel, 
             isForPlannedMeal = false, viewModel = viewModel, onDismiss = { pickingProduct = false }, isAddition = true,
             onConfirmReplacement = { candidate, quantity, selectedUnit, _ ->
                 pickedCandidate = candidate
+                manuallyEdited = 0
+                known = null
                 name = candidate.name
                 amount = MealPlannerSupport.formatQuantityNumber(quantity)
                 unit = selectedUnit
@@ -67,14 +87,23 @@ fun AddRecipeIngredientDialog(recipe: RecipeEntity?, viewModel: DietaViewModel, 
             Text("Wpisz własny produkt lub wybierz go z bazy albo skanera.", color = GoldAccent, style = MaterialTheme.typography.bodySmall)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickingProduct = true }, modifier = Modifier.fillMaxWidth().testTag("choose_extra_product")) { Text("Wybierz z bazy lub skanera") }
-                OutlinedTextField(name, { name = it.take(120); pickedCandidate = null; kcal = ""; protein = ""; carbs = ""; fat = "" }, singleLine = true, label = { Text("Nazwa składnika (dowolna)") }, modifier = Modifier.fillMaxWidth().testTag("extra_ingredient_name"))
+                OutlinedTextField(name, {
+                    val next = it.take(120)
+                    if (next.trim() != name.trim()) {
+                        pickedCandidate = null
+                        known = null
+                        manuallyEdited = 0
+                        kcal = ""; protein = ""; carbs = ""; fat = ""
+                    }
+                    name = next
+                }, singleLine = true, label = { Text("Nazwa składnika (dowolna)") }, modifier = Modifier.fillMaxWidth().testTag("extra_ingredient_name"))
                 OutlinedTextField(amount, { amount = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(if (meal != null) "Ilość w tym posiłku" else "Ilość na 1 porcję przepisu") }, modifier = Modifier.fillMaxWidth().testTag("extra_ingredient_amount"))
                 Row { listOf("g", "ml").forEach { option -> FilterChip(unit == option, { unit = option }, label = { Text(option) }) } }
                 Text("Kalorie są wymagane. Pobierz je z bazy lub wpisz z etykiety na 100 g lub 100 ml. Makro możesz uzupełnić poniżej.", color = GoldAccent)
-                OutlinedTextField(kcal, { kcal = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Kalorie / 100 $unit") }, modifier = Modifier.fillMaxWidth().testTag("extra_ingredient_kcal"))
-                OutlinedTextField(protein, { protein = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Białko / 100 $unit") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(carbs, { carbs = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Węglowodany / 100 $unit") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(fat, { fat = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Tłuszcz / 100 $unit") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(kcal, { manuallyEdited = manuallyEdited or 1; kcal = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Kalorie / 100 $unit") }, modifier = Modifier.fillMaxWidth().testTag("extra_ingredient_kcal"))
+                OutlinedTextField(protein, { manuallyEdited = manuallyEdited or 2; protein = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Białko / 100 $unit") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(carbs, { manuallyEdited = manuallyEdited or 4; carbs = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Węglowodany / 100 $unit") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(fat, { manuallyEdited = manuallyEdited or 8; fat = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("Tłuszcz / 100 $unit") }, modifier = Modifier.fillMaxWidth())
                 if (known != null && pickedCandidate == null) Text("Wartości z lokalnej tabeli są szacunkowe — porównaj je z etykietą produktu.", style = MaterialTheme.typography.bodySmall, color = GoldAccent)
                 val portionKcal = number(kcal)?.let { calories -> number(amount)?.let { calories * it / 100f } }
                 portionKcal?.let { Text("Dodana ilość: ${MealPlannerSupport.formatQuantityNumber(it)} kcal", color = LeafGreen) }

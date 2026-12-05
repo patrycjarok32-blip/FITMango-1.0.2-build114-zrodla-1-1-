@@ -1745,7 +1745,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 require(candidate.name.isNotBlank() && quantity.isFinite() && quantity > 0 && quantity <= 10000)
-                val known = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(candidate.name)
+                val known = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    IngredientSubstitutionSupport.lookupKnownIngredientNutrition(candidate.name)
+                }
                 val resolved = candidate.copy(caloriesPer100g = candidate.caloriesPer100g ?: known?.caloriesPer100g,
                     proteinPer100g = candidate.proteinPer100g ?: known?.proteinPer100g,
                     carbsPer100g = candidate.carbsPer100g ?: known?.carbsPer100g,
@@ -1808,15 +1810,22 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun editMealIngredientQuantity(meal: MealPlanEntity, ingredient: ResolvedMealIngredientItem, quantity: Float) {
         if (!quantity.isFinite() || quantity <= 0 || quantity > 100000) return
-        val profile = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(ingredient.ingredientName, recipeIngredients.value.filter { it.recipeId == meal.recipeId })
-        val sub = ingredient.substitution
-        val candidate = SubstituteCandidate(name = ingredient.ingredientName,
-            barcode = sub?.barcode.orEmpty(), brand = sub?.brand.orEmpty(), imageUrl = sub?.imageUrl.orEmpty(),
-            caloriesPer100g = sub?.caloriesPer100g ?: profile?.caloriesPer100g,
-            proteinPer100g = sub?.proteinPer100g ?: profile?.proteinPer100g,
-            carbsPer100g = sub?.carbsPer100g ?: profile?.carbsPer100g,
-            fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g)
-        replaceIngredientInMealPlan(meal, "${ingredient.originalIngredientName} — ${ingredient.originalBaseQuantity ?: 0f} ${ingredient.originalUnit}", candidate, quantity, if (ingredient.unit in listOf("ml", "l")) "ml" else "g")
+        viewModelScope.launch {
+            try {
+                val candidate = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val profile = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(ingredient.ingredientName, repository.ingredientsForRecipe(meal.recipeId))
+                    val sub = ingredient.substitution
+                    SubstituteCandidate(name = ingredient.ingredientName,
+                        barcode = sub?.barcode.orEmpty(), brand = sub?.brand.orEmpty(), imageUrl = sub?.imageUrl.orEmpty(),
+                        caloriesPer100g = sub?.caloriesPer100g ?: profile?.caloriesPer100g,
+                        proteinPer100g = sub?.proteinPer100g ?: profile?.proteinPer100g,
+                        carbsPer100g = sub?.carbsPer100g ?: profile?.carbsPer100g,
+                        fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g)
+                }
+                replaceIngredientInMealPlan(meal, "${ingredient.originalIngredientName} — ${ingredient.originalBaseQuantity ?: 0f} ${ingredient.originalUnit}", candidate, quantity, if (ingredient.unit in listOf("ml", "l")) "ml" else "g")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _mealUndoMessage.value = "Nie udało się przygotować zmiany ilości składnika." }
+        }
     }
 
     fun replaceIngredientInMealPlan(
@@ -1831,11 +1840,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = undoableMealEdit(meal.id, "Zmieniono składnik") {
                 require(enteredQuantity.isFinite() && enteredQuantity > 0 && enteredQuantity <= 100000) { "Podaj poprawną ilość składnika." }
-                val latestMeal = repository.allMealPlans.first().find { it.id == meal.id } ?: error("Posiłek już nie istnieje.")
-                val allRecipesList = repository.allRecipes.first()
-                val allIngredientsList = repository.allRecipeIngredients.first()
-                val recipe = allRecipesList.find { it.id == latestMeal.recipeId }
-                    ?: allRecipesList.find { it.title.equals(latestMeal.recipeTitle, ignoreCase = true) }
+                val latestMeal = repository.mealById(meal.id) ?: error("Posiłek już nie istnieje.")
+                val recipe = repository.recipeForMeal(latestMeal)
+                val mealOverrides = repository.ingredientsForRecipe(-latestMeal.id)
+                val recipeStructured = recipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
 
                 val servings = MealPlannerSupport.safeServings(latestMeal.servings)
                 val safeEnteredQty = enteredQuantity.coerceAtLeast(0.01f)
@@ -1844,16 +1852,11 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val parsedTarget = MealPlannerSupport.parseSingleIngredientLine(originalIngredientRaw)
                 val targetName = parsedTarget.name.ifBlank { originalIngredientRaw.trim() }
 
-                val existingSubs = IngredientSubstitutionSupport.getSubstitutionsForMeal(latestMeal.id, allIngredientsList)
+                val existingSubs = IngredientSubstitutionSupport.getSubstitutionsForMeal(latestMeal.id, mealOverrides)
                 val matchedExistingSub = existingSubs.find { sub ->
                     IngredientSubstitutionSupport.normalizeIngredientKey(sub.originalIngredientName) == IngredientSubstitutionSupport.normalizeIngredientKey(targetName)
                 } ?: existingSubs.find { sub -> !IngredientSubstitutionSupport.isExtra(sub) && IngredientSubstitutionSupport.ingredientNamesMatch(sub.originalIngredientName, targetName) }
 
-                val recipeStructured = if (recipe != null) {
-                    allIngredientsList.filter { it.recipeId == recipe.id }
-                } else {
-                    emptyList()
-                }
                 val baseRecipeIngredients = MealPlannerSupport.parseRecipeIngredients(
                     ingredientsText = recipe?.ingredients.orEmpty(),
                     fallbackEntities = recipeStructured
@@ -1887,7 +1890,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     baseQuantityPerServing = newBaseQuantityPerServing,
                     unit = normalizedUnit
                 )
-                repository.insertIngredient(subEntity)
+                val substitutionId = repository.insertIngredient(subEntity)
 
                 if (alsoSaveToOriginalRecipe && recipe != null) {
                     val updatedRecipe = IngredientSubstitutionSupport.replaceIngredientInRecipeEntity(
@@ -1907,17 +1910,14 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         caloriesPer100g = candidate.caloriesPer100g ?: -1f, proteinPer100g = candidate.proteinPer100g ?: -1f,
                         carbsPer100g = candidate.carbsPer100g ?: -1f, fatPer100g = candidate.fatPer100g ?: -1f))
                     // The recipe now contains the replacement name. Keep its meal override attached to that name.
-                    val inserted = repository.allRecipeIngredients.first().find { it.recipeId == -latestMeal.id && it.foodName == subEntity.foodName }
-                        ?: error("Nie udało się odczytać zapisanego składnika.")
-                    repository.insertIngredient(IngredientSubstitutionSupport.encodeMealSubstitutionEntity(existingId = inserted.id,
+                    repository.insertIngredient(IngredientSubstitutionSupport.encodeMealSubstitutionEntity(existingId = substitutionId,
                         mealPlanId = latestMeal.id, originalIngredientName = candidate.name.trim(), originalBaseQuantity = newBaseQuantityPerServing,
                         originalUnit = normalizedUnit, candidate = candidate, baseQuantityPerServing = newBaseQuantityPerServing, unit = normalizedUnit))
                 }
 
-                val refreshedIngredients = repository.allRecipeIngredients.first()
-                val refreshedRecipes = repository.allRecipes.first()
-                val refreshedRecipe = refreshedRecipes.find { it.id == latestMeal.recipeId }
-                    ?: refreshedRecipes.find { it.title.equals(latestMeal.recipeTitle, ignoreCase = true) }
+                val refreshedRecipe = if (alsoSaveToOriginalRecipe) repository.recipeForMeal(latestMeal) else recipe
+                val refreshedIngredients = repository.ingredientsForRecipe(-latestMeal.id) +
+                    (if (alsoSaveToOriginalRecipe) refreshedRecipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty() else recipeStructured)
 
                 val updatedNutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
                     meal = latestMeal,
@@ -1928,8 +1928,8 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     repository.updateMealPlan(latestMeal.copy(calories = updatedNutrition.calories))
                 }
             }
-            if (saved) usability.rememberProduct(candidate, enteredQuantity, enteredUnit)
             onResult(saved, if (saved) null else _mealUndoMessage.value)
+            if (saved) rememberMealProduct(candidate, enteredQuantity, enteredUnit)
         }
     }
 
@@ -2184,8 +2184,8 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         carbsPer100g = candidate.carbsPer100g ?: known?.carbsPer100g,
                         fatPer100g = candidate.fatPer100g ?: known?.fatPer100g)
                     require(resolved.caloriesPer100g?.let { it.isFinite() && it >= 0f } == true)
-                    val current = repository.allRecipes.first().first { it.id == recipe.id }
-                    val structured = repository.allRecipeIngredients.first().filter { it.recipeId == recipe.id }
+                    val current = repository.recipeById(recipe.id) ?: error("Przepis już nie istnieje.")
+                    val structured = repository.ingredientsForRecipe(recipe.id)
                     val line = "${candidate.name.trim()} — ${MealPlannerSupport.formatQuantityNumber(quantity)} $unit"
                     val updated = IngredientSubstitutionSupport.addIngredientNutrition(current, resolved, quantity).copy(
                         ingredients = listOf(current.ingredients.trim(), line).filter { it.isNotBlank() }.joinToString("\n"),

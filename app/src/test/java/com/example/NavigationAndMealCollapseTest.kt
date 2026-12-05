@@ -174,11 +174,42 @@ class NavigationAndMealCollapseTest {
             }
         }
         compose.onNodeWithTag("toggle_meal_details_321").performClick()
+        compose.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("edit_ingredient_quantity_321_Płatki owsiane").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("edit_ingredient_quantity_321_Płatki owsiane").performClick()
         compose.onNodeWithTag("meal_ingredient_quantity_input").performTextReplacement("75")
         compose.onNodeWithTag("save_meal_ingredient_quantity").performClick()
         org.junit.Assert.assertEquals(75f, quantity, 0f)
         org.junit.Assert.assertEquals(0, eatenClicks)
+    }
+
+    @Test fun delayedIngredientLookupDoesNotBlockTypingOrOverwriteManualCalories() {
+        val viewModel = DietaViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        compose.setContent {
+            com.example.ui.theme.MojaDietaAiTheme {
+                com.example.ui.components.AddRecipeIngredientDialog(null, viewModel, lookupNutrition = {
+                    started.complete(Unit)
+                    release.await()
+                    com.example.viewmodel.IngredientSubstitutionSupport.KnownMacroProfile(135f, 8f, 12f, 3f)
+                }) { }
+            }
+        }
+        compose.onNodeWithTag("extra_ingredient_name").performTextReplacement("Produkt testowy")
+        compose.waitUntil(5000) { started.isCompleted }
+        compose.onNodeWithTag("extra_ingredient_kcal").performScrollTo().performTextReplacement("245")
+        release.complete(Unit)
+        compose.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithText("Wartości z lokalnej tabeli są szacunkowe — porównaj je z etykietą produktu.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val editable = compose.onNodeWithTag("extra_ingredient_kcal").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText]
+        org.junit.Assert.assertEquals("245", editable.text)
     }
 
     @Test fun importedRecipeNameCanBeEditedBeforeRoomSave() {

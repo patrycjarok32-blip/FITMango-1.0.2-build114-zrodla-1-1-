@@ -35,6 +35,10 @@ class DietaRepository(private val dao: DietaDao) {
     val allBodyPhotos: Flow<List<BodyPhotoEntity>> = dao.getAllBodyPhotos()
     val healthConnectSync: Flow<HealthConnectSyncEntity?> = dao.getHealthConnectSync()
 
+    suspend fun mealById(id: Long) = dao.mealPlanById(id)
+    suspend fun recipeById(id: Long) = dao.recipeById(id)
+    suspend fun recipeForMeal(meal: MealPlanEntity) = dao.recipeForMeal(meal)
+    suspend fun ingredientsForRecipe(id: Long) = dao.ingredientsForRecipeDirect(id)
     suspend fun insertRecipe(recipe: RecipeEntity): Long = dao.insertRecipe(recipe)
     suspend fun saveImportedRecipe(recipe: RecipeEntity, ingredients: List<RecipeIngredientEntity>): Long =
         dao.saveImportedRecipe(recipe, ingredients)

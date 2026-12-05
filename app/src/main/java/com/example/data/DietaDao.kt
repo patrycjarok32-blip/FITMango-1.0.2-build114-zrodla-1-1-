@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 @Dao
@@ -86,6 +87,14 @@ interface DietaDao {
 
     @Query("SELECT * FROM recipes WHERE id = :id LIMIT 1")
     suspend fun recipeById(id: Long): RecipeEntity?
+
+    @Query("SELECT * FROM recipes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1")
+    suspend fun legacyRecipeByTitle(title: String): RecipeEntity?
+
+    // SQLite NOCASE does not fold accented Polish letters. Keep the old fallback for legacy rows.
+    suspend fun recipeForMeal(meal: MealPlanEntity): RecipeEntity? =
+        recipeById(meal.recipeId) ?: legacyRecipeByTitle(meal.recipeTitle)
+            ?: getAllRecipes().first().firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
 
     // Public sources can omit preparation; an empty instruction field is valid stored data.
     @Transaction
