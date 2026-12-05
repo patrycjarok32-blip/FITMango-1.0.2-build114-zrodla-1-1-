@@ -75,6 +75,7 @@ import com.example.viewmodel.MealConvenienceSupport
 import com.example.viewmodel.MealDetailPresentation
 import com.example.viewmodel.ScaledMealNutrition
 import com.example.viewmodel.SubstituteCandidate
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -1303,7 +1304,8 @@ internal fun PlannedMealDetailCard(
     viewModel: DietaViewModel? = null,
     dragController: MealDragController? = null,
     interactionsEnabled: Boolean = true,
-    isUpcoming: Boolean = false
+    isUpcoming: Boolean = false,
+    detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
     var expanded by remember(meal.id) { mutableStateOf(false) }
@@ -1323,7 +1325,7 @@ internal fun PlannedMealDetailCard(
     // Using a fresh state per input tuple also prevents a late result from a previous meal winning.
     val projection = remember(meal, recipe, recipeIngredients) { mutableStateOf<MealDetailPresentation?>(null) }
     LaunchedEffect(projection) {
-        projection.value = withContext(Dispatchers.Default) {
+        projection.value = withContext(detailDispatcher) {
             MealDetailPresentation.build(meal, recipe, recipeIngredients)
         }
     }

@@ -8,6 +8,7 @@ import com.example.ui.components.*
 import com.example.ui.screens.PlannedMealDetailCard
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.SubstituteCandidate
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +36,10 @@ class DailyConvenienceUiTest {
         var moved = false
         var eaten = false
         compose.setContent { MojaDietaAiTheme {
-            PlannedMealDetailCard(meal, recipe, emptyList(), "12:00", {}, {}, {}, {}, {}, {}, { moved = true }, {}, { eaten = true })
+            // This test exercises menu behavior, not dispatching. Run the pure meal
+            // projection inline so the Robolectric frame clock cannot resume on a worker.
+            PlannedMealDetailCard(meal, recipe, emptyList(), "12:00", {}, {}, {}, {}, {}, {},
+                { moved = true }, {}, { eaten = true }, detailDispatcher = Dispatchers.Unconfined)
         } }
         compose.onNodeWithTag("expand_meal_actions_728").performClick()
         compose.onNodeWithTag("toggle_eaten_728").assertIsDisplayed()
