@@ -73,6 +73,7 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.viewmodel.MealConvenienceSupport
 import com.example.viewmodel.MealDetailPresentation
+import com.example.viewmodel.PlateWeightSupport
 import com.example.viewmodel.ScaledMealNutrition
 import com.example.viewmodel.SubstituteCandidate
 import kotlinx.coroutines.CoroutineDispatcher
