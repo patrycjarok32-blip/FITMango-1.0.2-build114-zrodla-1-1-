@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.TodaySessionKind
 
-internal enum class SportGlyph { TODAY, PLAN, STRENGTH, PROGRESS, RUN, BIKE, MOBILITY, CARDIO, WALK, TREADMILL, OTHER, REST }
+internal enum class SportGlyph { TODAY, PLAN, STRENGTH, PROGRESS, RUN, BIKE, MOBILITY, CARDIO, WALK, TREADMILL, OTHER, REST, LEGS, PULL, PUSH, CORE }
 
 internal fun sportGlyph(kind: TodaySessionKind) = when (kind) {
     TodaySessionKind.STRENGTH -> SportGlyph.STRENGTH
@@ -114,6 +114,30 @@ internal fun SportBadge(glyph: SportGlyph, selected: Boolean = false, diameter: 
                         }
                         SportGlyph.CARDIO -> {
                             line(2.5f, 13f, 7f, 13f, 10f, 6f, 13f, 18f, 16f, 11f, 18f, 13f, 21.5f, 13f)
+                        }
+                        SportGlyph.LEGS -> {
+                            ring(13f, 4f, 1.5f)
+                            line(13f, 7f, 10f, 12f, 16f, 14f, 14.5f, 20f, 18.5f, 20f)
+                            line(10f, 12f, 7f, 15f, 6f, 20f, 9f, 20f)
+                            line(12f, 8f, 17f, 10f, 20f, 9f)
+                        }
+                        SportGlyph.PULL -> {
+                            line(4f, 4.5f, 20f, 4.5f)
+                            ring(12f, 10f, 1.6f)
+                            line(6f, 6f, 7.5f, 12.5f, 12f, 14f, 16.5f, 12.5f, 18f, 6f)
+                            line(12f, 14f, 12f, 17.5f, 9.5f, 21f)
+                            line(12f, 17.5f, 14.5f, 21f)
+                        }
+                        SportGlyph.PUSH -> {
+                            ring(7f, 15f, 1.5f)
+                            line(9.5f, 16.5f, 15f, 14.5f, 20f, 13f)
+                            line(12f, 15.5f, 10f, 20f, 6f, 20f)
+                            line(13.5f, 14.8f, 15f, 10f, 15f, 5f)
+                            line(11.5f, 5f, 18.5f, 5f); line(13f, 3.5f, 13f, 6.5f); line(17f, 3.5f, 17f, 6.5f)
+                        }
+                        SportGlyph.CORE -> {
+                            ring(12f, 12f, 8f); ring(12f, 12f, 4f)
+                            dot(12f, 12f)
                         }
                         SportGlyph.TREADMILL -> {
                             line(3f, 18f, 18f, 18f, 21f, 9f, 17.5f, 9f)

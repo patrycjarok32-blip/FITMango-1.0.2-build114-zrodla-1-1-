@@ -636,6 +636,10 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             FreshMangoSportSection("📈", "Twoje postępy",
                 "Rekordy, wykresy i porównania na podstawie zapisanych treningów")
         }
+        if (activitySection == "progress") {
+            item(key = "training_rhythm") { TrainingRhythmCard(data, workouts, today) }
+            item(key = "monthly_postcard") { MonthlySportPostcardCard(data, workouts, today) }
+        }
         if (activitySection == "recovery") item {
             FreshMangoSportSection("🌿", "Czas na regenerację",
                 "Sen i samopoczucie • informacje z dostępnych pomiarów")

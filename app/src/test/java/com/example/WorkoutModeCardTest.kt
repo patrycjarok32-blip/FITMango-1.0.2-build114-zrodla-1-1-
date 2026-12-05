@@ -55,11 +55,15 @@ class WorkoutModeCardTest {
                 }
             }
         }
+        compose.onNodeWithTag("workout_dot_0_open", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_dot_0_saved", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("workout_rest_timer").assertDoesNotExist()
         compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 0 z 2 serii")
         compose.runOnIdle { requireNotNull(commit).invoke() }
         compose.onNodeWithTag("workout_rest_timer").assertExists()
         compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 1 z 2 serii")
+        compose.onNodeWithTag("workout_dot_0_saved", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("workout_dot_1_open", useUnmergedTree = true).assertExists()
     }
 }

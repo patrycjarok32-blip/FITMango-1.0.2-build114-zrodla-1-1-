@@ -54,4 +54,21 @@ class SportTodayUiTest {
         compose.onNodeWithTag("sport_today_session_stretch").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("stretch", opened) }
     }
+
+    @Test fun plannedRestShowsLeafInsteadOfEmptyCompletion() {
+        val today = LocalDate.parse("2026-12-04")
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SportTodayDashboard(today, SportsData(plans = listOf(SportPlan(today.toString(), "Odpoczynek", true))),
+                        emptyList(), null, {}, {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("sport_rest_day_art").assertExists()
+        compose.onNodeWithText("Dziś regeneracja").assertExists()
+        compose.onNodeWithTag("sport_today_completion").assertDoesNotExist()
+        compose.onNodeWithText("Sesje z planu: 0 / 0").assertDoesNotExist()
+        compose.onNodeWithText("Zobacz plan").assertExists()
+    }
 }

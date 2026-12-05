@@ -35,6 +35,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     val recordedMinutes = ActivityRecoverySupport.dayMinutes(data, today)
     val active = summary.activeWorkout
     val next = summary.nextSession
+    val restOnly = summary.isRestDay && summary.sessions.isEmpty() && active == null
     var showRecorded by rememberSaveable { mutableStateOf(true) }
     var showMore by rememberSaveable { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
@@ -46,7 +47,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(when {
+                    if (restOnly) SportRestDayArt()
+                    else Text(when {
                         active != null -> "Trening w toku"
                         next != null -> "Następna sesja"
                         summary.sessions.isNotEmpty() -> "Plan na dziś zaliczony"
@@ -84,7 +86,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }
                 }
             }
-            Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}", style = MaterialTheme.typography.titleSmall)
+            if (!restOnly) Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}",
+                style = MaterialTheme.typography.titleSmall)
             if (summary.sessions.isNotEmpty()) {
                 val completed by animateFloatAsState(
                     targetValue = finishedPlans.toFloat() / summary.sessions.size,

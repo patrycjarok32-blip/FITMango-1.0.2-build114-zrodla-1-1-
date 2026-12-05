@@ -52,6 +52,9 @@ fun WorkoutModeCard(
     var restNow by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     var finishedHere by rememberSaveable { mutableStateOf<String?>(null) }
     var leafPlayedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var successPlayedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // A UI event, not persisted: reopening a session does not replay a save.
+    var committedSetIndex by remember(active?.id) { mutableIntStateOf(-1) }
     fun startRest(seconds: Int) {
         restNow = android.os.SystemClock.elapsedRealtime()
         restPaused = 0
@@ -78,15 +81,15 @@ fun WorkoutModeCard(
         }
         restNow = android.os.SystemClock.elapsedRealtime()
     }
-    val savedHere = finishedHere != null && workouts.any { it.id == finishedHere && it.ended > 0L }
+    val finishedSession = workouts.firstOrNull { it.id == finishedHere && it.ended > 0L }
+    val savedHere = finishedSession != null
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active == null) {
-            if (savedHere) {
-                WorkoutSavedLeaf(
-                    workoutId = finishedHere.orEmpty(),
-                    play = leafPlayedFor != finishedHere,
-                    onPlayed = { leafPlayedFor = finishedHere }
-                )
+            if (finishedSession != null) {
+                WorkoutSavedLeaf(finishedSession.id, play = leafPlayedFor != finishedSession.id,
+                    onPlayed = { leafPlayedFor = finishedSession.id })
+                WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
+                    onPlayed = { successPlayedFor = finishedSession.id })
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
                 Text("Wybierz trening", style = MaterialTheme.typography.titleLarge)
@@ -268,6 +271,9 @@ fun WorkoutModeCard(
             }
             LinearProgressIndicator(progress = { animatedCompletion },
                 modifier = Modifier.fillMaxWidth())
+            WorkoutSetPlaylist(active.id, active.entries, selected, committedSetIndex,
+                onCommitShown = { committedSetIndex = -1 },
+                onSelect = { exercise -> exerciseIndex = exercises.indexOf(exercise).coerceAtLeast(0) })
             val priorSets = remember(selected, sports.sets, active.date) {
                 selected?.let { SportsSupport.previous(sports, it, active.date) }.orEmpty()
             }
@@ -314,6 +320,7 @@ fun WorkoutModeCard(
                 Button(onClick = {
                     if (weight != null && count != null) {
                         onEntry(active.id, nextEntry, count, weight, true) {
+                            committedSetIndex = nextEntry
                             startRest(WorkoutSetSupport.restSeconds(sports, active, entry.exercise))
                         }
                     }
