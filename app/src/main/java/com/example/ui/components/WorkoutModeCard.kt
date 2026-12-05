@@ -92,7 +92,10 @@ fun WorkoutModeCard(
                     onPlayed = { successPlayedFor = finishedSession.id })
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
-                Text("Wybierz trening", style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportClaySticker(SportClayArt.DUMBBELL)
+                    Text("Wybierz trening", style = MaterialTheme.typography.titleLarge)
+                }
             }
         }
         var showExtras by rememberSaveable { mutableStateOf(false) }

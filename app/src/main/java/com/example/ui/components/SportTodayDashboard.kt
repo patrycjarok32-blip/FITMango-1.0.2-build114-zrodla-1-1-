@@ -57,8 +57,10 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }, style = MaterialTheme.typography.labelLarge)
                     if (active != null || next != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SportBadge(next?.takeIf { active == null }?.kind?.let(::sportGlyph) ?: SportGlyph.STRENGTH,
-                                selected = true, diameter = 44.dp)
+                            val glyph = next?.takeIf { active == null }?.kind?.let(::sportGlyph) ?: SportGlyph.STRENGTH
+                            val clay = sportClayFor(glyph)
+                            if (clay != null) SportClaySticker(clay, size = 52.dp)
+                            else SportBadge(glyph, selected = true, diameter = 44.dp)
                             Text(active?.title ?: next?.plan?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
                         }
                         if (active != null) Text("Zapisane serie i postęp czekają na Ciebie.", style = MaterialTheme.typography.bodySmall)

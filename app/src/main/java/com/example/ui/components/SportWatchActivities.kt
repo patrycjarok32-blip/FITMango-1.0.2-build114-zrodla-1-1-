@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -37,11 +38,16 @@ internal fun SportWatchActivities(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Aktywności z zegarka i dziennika", style = MaterialTheme.typography.titleSmall)
             val minutes = records.sumOf {
                 Duration.between(Instant.parse(it.start), Instant.parse(it.end)).toMinutes().coerceAtLeast(0)
             }
-            Text("${records.size} aktywności • $minutes min", style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SportClaySticker(SportClayArt.WATCH)
+                Column(Modifier.weight(1f)) {
+                    Text("Aktywności z zegarka i dziennika", style = MaterialTheme.typography.titleSmall)
+                    Text("${records.size} aktywności • $minutes min", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             records.forEachIndexed { index, record -> key(record.id) {
                 val plan = linked[record.id]
                 if (index > 0) HorizontalDivider()
