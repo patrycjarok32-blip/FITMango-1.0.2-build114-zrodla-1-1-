@@ -93,7 +93,7 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("toggle_meal_details_123").performClick()
         compose.onNodeWithTag("decrease_servings_123").assertExists()
     }
-    @Test fun gramsFormSavesConsumedNutritionAndSupportsUndo() {
+    @Test fun plateOnlyFormSavesConsumedNutritionAndSupportsUndo() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         com.example.viewmodel.RecipePhotoSettings(app).enabled = false
         val dao = com.example.data.AppDatabase.getDatabase(app).dietaDao()
@@ -107,7 +107,6 @@ class NavigationAndMealCollapseTest {
         var saveError: String? = null
         compose.setContent {
             val meals by vm.mealPlans.collectAsState()
-            var portionText by remember { mutableStateOf("") }
             var eatenText by remember { mutableStateOf("") }
             var saving by remember { mutableStateOf(false) }
             com.example.ui.theme.MojaDietaAiTheme {
@@ -115,11 +114,12 @@ class NavigationAndMealCollapseTest {
                     androidx.compose.foundation.layout.Column {
                         meals.firstOrNull { it.id == mealId }?.let { meal ->
                             com.example.ui.components.MealGramsContent(
-                                portionText, eatenText, { portionText = it }, { eatenText = it },
+                                "500", eatenText, {}, { eatenText = it },
                                 400f, saving, saveError,
+                                plateOnly = true, portionExplanation = "Szacunek z wagi składników.",
                                 onSave = { eaten, portion ->
                                     saving = true
-                                    vm.recordMealGrams(meal, eaten, portion) { success, error ->
+                                    vm.recordMealGrams(meal, eaten, portion, estimated = true) { success, error ->
                                         saving = false
                                         saveSucceeded = success
                                         saveError = error
@@ -134,10 +134,10 @@ class NavigationAndMealCollapseTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             vm.mealPlans.value.any { it.id == mealId }
         }
-        compose.onNodeWithTag("meal_portion_grams_input").assertIsDisplayed()
+        compose.onNodeWithTag("meal_portion_grams_input").assertDoesNotExist()
         compose.onNodeWithTag("meal_eaten_grams_input").assertIsDisplayed()
+        compose.onNodeWithTag("plate_weight_source").assertIsDisplayed()
         compose.onNodeWithTag("save_meal_grams").assertIsNotEnabled()
-        compose.onNodeWithTag("meal_portion_grams_input").performTextReplacement("500")
         compose.onNodeWithTag("meal_eaten_grams_input").performTextReplacement("50")
         compose.onNodeWithText("Po przeliczeniu: 40 kcal. Makro zmieni się proporcjonalnie.").assertExists()
         compose.onNodeWithTag("save_meal_grams").performScrollTo().assertIsEnabled().performClick()
@@ -150,6 +150,9 @@ class NavigationAndMealCollapseTest {
         org.junit.Assert.assertEquals(0.1f, saved.servings, 0.001f)
         org.junit.Assert.assertEquals(40, saved.calories)
         org.junit.Assert.assertNotNull(saved.completedDate)
+        val measured = runBlocking { dao.ingredientsByRecipeId(-mealId) }.single()
+        org.junit.Assert.assertEquals(50f, measured.grams, 0f)
+        org.junit.Assert.assertEquals("estimated", measured.unit)
         vm.undoLastMealChange()
         compose.waitUntil(10000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -158,6 +161,7 @@ class NavigationAndMealCollapseTest {
         val restored = runBlocking { dao.getAllMealPlans().first().first { it.id == mealId } }
         org.junit.Assert.assertEquals(400, restored.calories)
         org.junit.Assert.assertFalse(restored.isCompleted)
+        org.junit.Assert.assertTrue(runBlocking { dao.ingredientsByRecipeId(-mealId) }.isEmpty())
     }
 
     @Test fun changingIngredientQuantityDoesNotMarkMealAsEaten() {

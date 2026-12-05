@@ -1382,18 +1382,36 @@ internal fun PlannedMealDetailCard(
     var showGramsDialog by remember { mutableStateOf(false) }
     var showCookedWeight by remember { mutableStateOf(false) }
     var eatenGramsText by rememberSaveable(meal.id) { mutableStateOf("") }
-    var portionGramsText by rememberSaveable(meal.id, recipe?.id) { mutableStateOf("") }
     var gramsError by remember { mutableStateOf<String?>(null) }
     var savingGrams by remember { mutableStateOf(false) }
+    val plateEntry = detail?.let { PlateWeightSupport.entry(meal, it.scopedRows) }
+    fun openPlateWeight() {
+        eatenGramsText = plateEntry?.grams?.let(MealPlannerSupport::formatQuantityNumber).orEmpty()
+        gramsError = null
+        showGramsDialog = true
+    }
     if (showCookedWeight && recipe != null && viewModel != null) {
-        com.example.ui.components.CookedWeightDialog(recipe, viewModel, mealId = meal.id, onDismiss = { showCookedWeight = false }, onSaved = {
-            portionGramsText = MealPlannerSupport.formatQuantityNumber(it)
-            showCookedWeight = false
-        })
+        com.example.ui.components.CookedWeightDialog(recipe, viewModel, mealId = meal.id,
+            onDismiss = { showCookedWeight = false }, onSaved = { showCookedWeight = false })
     }
     if (showGramsDialog && viewModel != null) {
+        val reference = remember(meal, recipe, detail) { mutableStateOf<PlateWeightSupport.Reference?>(null) }
+        var checkingReference by remember(reference) { mutableStateOf(detail != null) }
+        LaunchedEffect(reference) {
+            if (detail != null) {
+                reference.value = withContext(Dispatchers.Default) {
+                    PlateWeightSupport.reference(meal, recipe, detail.ingredients, detail.scopedRows, detail.batchWeight)
+                }
+                checkingReference = false
+            }
+        }
+        var manualWeight by remember(meal.id) { mutableStateOf(false) }
+        var manualPortionText by remember(meal.id) { mutableStateOf("") }
+        val selectedReference = if (manualWeight) manualPortionText.replace(',', '.').toFloatOrNull()
+            ?.takeIf { it.isFinite() && it in 1f..100000f }?.let { PlateWeightSupport.Reference(it, false) }
+        else reference.value
         val eaten = eatenGramsText.replace(',', '.').toFloatOrNull()
-        val portion = portionGramsText.replace(',', '.').toFloatOrNull()
+        val portion = selectedReference?.gramsPerPortion
         val servings = if (eaten != null && portion != null) {
             runCatching { MealPlannerSupport.servingsFromGrams(eaten, portion) }.getOrNull()
         } else null
@@ -1410,18 +1428,30 @@ internal fun PlannedMealDetailCard(
             }
         }
         com.example.ui.components.MangoEditSheet(dismissEnabled = !savingGrams, onDismissRequest = { if (!savingGrams) showGramsDialog = false },
-            title = { Text("Ile zjedzono?") },
+            title = { Text("Zważ na talerzu") },
             text = {
                 com.example.ui.components.MealGramsContent(
-                    portionText = portionGramsText, eatenText = eatenGramsText,
-                    onPortionChange = { portionGramsText = it; gramsError = null },
+                    portionText = if (manualWeight) manualPortionText else portion?.toString().orEmpty(),
+                    eatenText = eatenGramsText,
+                    onPortionChange = { manualPortionText = it; gramsError = null },
+                    plateOnly = !manualWeight,
+                    onManualPortion = if (reference.value == null && detail != null && !checkingReference && !manualWeight) {
+                        { manualWeight = true }
+                    } else null,
+                    portionExplanation = when {
+                        manualWeight -> null
+                        detail == null || checkingReference -> "Sprawdzam dane przepisu…"
+                        selectedReference == null -> "Nie da się wiarygodnie przeliczyć tego przepisu z gramów. Możesz nadal podać liczbę porcji."
+                        selectedReference.estimated -> "Szacunek z wagi składników przed gotowaniem. Po gotowaniu rzeczywista waga, kalorie i makro tej porcji mogą się różnić."
+                        else -> "Przeliczono z zapisanej wagi gotowej porcji."
+                    },
                     onEatenChange = { eatenGramsText = it; gramsError = null },
                     caloriesPerServing = (nutrition?.calories ?: meal.calories) / MealPlannerSupport.safeServings(meal.servings),
                     saving = savingGrams, error = gramsError,
                     nutritionPreview = { gramsPreview.value ?: "Przeliczam wartości odżywcze…" },
                     onSave = { eaten, portion ->
                         savingGrams = true
-                        viewModel.recordMealGrams(meal, eaten, portion) { success, error ->
+                        viewModel.recordMealGrams(meal, eaten, portion, estimated = selectedReference?.estimated == true) { success, error ->
                             savingGrams = false
                             if (success) showGramsDialog = false else gramsError = error
                         }
@@ -1584,6 +1614,11 @@ internal fun PlannedMealDetailCard(
                     nutrition?.let { AnimatedMealNutrition(it, "animated_meal_nutrition_${meal.id}") }
                         ?: Text("Przeliczam składniki…", style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.testTag("animated_meal_nutrition_${meal.id}"))
+                    plateEntry?.let {
+                        Text("Zjedzono ${MealPlannerSupport.formatQuantityNumber(it.grams)} g" +
+                            if (it.estimated) " • wartości szacunkowe" else "",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
 
@@ -1790,6 +1825,8 @@ internal fun PlannedMealDetailCard(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (viewModel != null) TextButton(onClick = ::openPlateWeight, enabled = interactionsEnabled,
+                    modifier = Modifier.testTag("quick_weigh_plate_${meal.id}")) { Text("Zważ na talerzu", maxLines = 1) }
                 TextButton(onClick = onViewInstructionsClick, enabled = interactionsEnabled,
                     modifier = Modifier.testTag("quick_cook_recipe_${meal.id}")) { Text("Przepis") }
                 Box {
@@ -1799,15 +1836,8 @@ internal fun PlannedMealDetailCard(
                         DropdownMenuItem(text = { Text("Przepis / gotowanie") }, onClick = { actionsOpen = false; onViewInstructionsClick() }, modifier = Modifier.testTag("view_instructions_${meal.id}"))
                         if (viewModel != null) {
                             DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
-                            DropdownMenuItem(text = { Text("Zjedzone gramy") }, onClick = {
-                                actionsOpen = false
-                                if (portionGramsText.isBlank()) MealConvenienceSupport.batchPortionWeight(meal.id, recipeIngredients)?.let {
-                                    portionGramsText = MealPlannerSupport.formatQuantityNumber(it)
-                                }
-                                if (portionGramsText.isBlank()) recipe?.let { QuickUseSupport.cookedWeight(it) }?.let {
-                                    portionGramsText = MealPlannerSupport.formatQuantityNumber(QuickUseSupport.portionWeight(it.first, it.second))
-                                }
-                                showGramsDialog = true; gramsError = null
+                            DropdownMenuItem(text = { Text("Zważ na talerzu") }, onClick = {
+                                actionsOpen = false; openPlateWeight()
                             }, modifier = Modifier.testTag("enter_meal_grams_${meal.id}"))
                             if (recipe != null) DropdownMenuItem(text = { Text("Waga gotowego dania") }, onClick = { actionsOpen = false; showCookedWeight = true })
                             DropdownMenuItem(text = { Text("Kopiuj na inny dzień") }, onClick = { actionsOpen = false; copying = true }, modifier = Modifier.testTag("copy_meal_${meal.id}"))

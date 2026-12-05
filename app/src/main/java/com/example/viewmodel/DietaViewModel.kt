@@ -1417,16 +1417,21 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun recordMealGrams(meal: MealPlanEntity, eatenGrams: Float, portionGrams: Float,
-        onResult: (Boolean, String?) -> Unit) {
+        estimated: Boolean = false, onResult: (Boolean, String?) -> Unit) {
         val servings = try { MealPlannerSupport.servingsFromGrams(eatenGrams, portionGrams) }
             catch (e: IllegalArgumentException) { onResult(false, e.message); return }
         viewModelScope.launch {
             val saved = undoableMealEdit(meal.id, "Zapisano zjedzoną ilość w gramach") {
-                val latest = repository.allMealPlans.first().firstOrNull { it.id == meal.id }
-                    ?: error("Posiłek został usunięty.")
-                val recipe = repository.allRecipes.first().firstOrNull { it.id == latest.recipeId }
+                val latest = repository.mealById(meal.id) ?: error("Posiłek został usunięty.")
+                require(latest.recipeId == meal.recipeId) { "Przepis się zmienił. Otwórz gramaturę jeszcze raz." }
+                val recipe = repository.recipeForMeal(latest)
+                val mealRows = repository.ingredientsForRecipe(-latest.id)
+                val recipeRows = recipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
-                    latest.copy(servings = servings), recipe, repository.allRecipeIngredients.first())
+                    latest.copy(servings = servings), recipe, mealRows + recipeRows)
+                repository.insertIngredient(PlateWeightSupport.row(latest.id,
+                    mealRows.firstOrNull { it.foodName == PlateWeightSupport.RECORD }?.id ?: 0L,
+                    eatenGrams, PlateWeightSupport.Reference(portionGrams, estimated)))
                 val calories = nutrition.calories ?: (latest.calories / MealPlannerSupport.safeServings(latest.servings) * servings).roundToInt()
                 val date = MealPlannerSupport.dateForDay(latest.dayOfWeek)?.toString()
                     ?: error("Nieprawidłowy dzień posiłku.")

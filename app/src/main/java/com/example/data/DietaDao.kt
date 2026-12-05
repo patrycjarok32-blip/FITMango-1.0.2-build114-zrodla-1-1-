@@ -35,7 +35,8 @@ interface DietaDao {
         return ids.distinct().map { id ->
             val original = mealById(id) ?: error("Posiłek został usunięty.")
             val copiedId = insertMealPlan(com.example.viewmodel.QuickUseSupport.freshCopy(original, day, type ?: original.mealType))
-            ingredientsByRecipeId(-id).forEach { insertIngredient(it.copy(id = 0, recipeId = -copiedId)) }
+            ingredientsByRecipeId(-id).filterNot { it.foodName == com.example.viewmodel.PlateWeightSupport.RECORD }
+                .forEach { insertIngredient(it.copy(id = 0, recipeId = -copiedId)) }
             copiedId
         }
     }
@@ -46,7 +47,8 @@ interface DietaDao {
         val meal = entry.meal
         require(recipeById(meal.recipeId) != null) { "Przepis z zestawu został usunięty." }
         val id = insertMealPlan(com.example.viewmodel.QuickUseSupport.freshCopy(meal, day ?: meal.dayOfWeek, meal.mealType))
-        entry.overrides.forEach { insertIngredient(it.copy(id = 0, recipeId = -id)) }
+        entry.overrides.filterNot { it.foodName == com.example.viewmodel.PlateWeightSupport.RECORD }
+            .forEach { insertIngredient(it.copy(id = 0, recipeId = -id)) }
         id
         }
     }

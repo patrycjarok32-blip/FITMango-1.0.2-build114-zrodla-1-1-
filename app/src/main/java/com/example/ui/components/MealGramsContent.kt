@@ -20,24 +20,37 @@ fun MealGramsContent(
     onPortionChange: (String) -> Unit, onEatenChange: (String) -> Unit,
     caloriesPerServing: Float, saving: Boolean, error: String?,
     nutritionPreview: ((Float) -> String)? = null,
+    plateOnly: Boolean = false,
+    portionExplanation: String? = null,
+    onManualPortion: (() -> Unit)? = null,
     onSave: (eaten: Float, portion: Float) -> Unit
 ) {
     val eaten = eatenText.replace(',', '.').toFloatOrNull()
-    val portion = portionText.replace(',', '.').toFloatOrNull()
+    val portion = portionText.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in 1f..100000f }
     val factor = if (eaten != null && portion != null) runCatching {
         MealPlannerSupport.servingsFromGrams(eaten, portion)
     }.getOrNull() else null
     Column(Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Podaj wagę jednej gotowej porcji oraz zjedzoną ilość. Waga po gotowaniu może różnić się od sumy składników.")
-        OutlinedTextField(value = portionText, onValueChange = onPortionChange,
-            label = { Text("Waga 1 porcji (g)") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth().testTag("meal_portion_grams_input"))
+        if (plateOnly) {
+            Text("Wpisz wagę jedzenia bez talerza. Nie musisz ważyć całego dania.")
+        } else {
+            Text("Podaj wagę jednej gotowej porcji oraz zjedzoną ilość. Waga po gotowaniu może różnić się od sumy składników.")
+            OutlinedTextField(value = portionText, onValueChange = onPortionChange,
+                label = { Text("Waga 1 porcji (g)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth().testTag("meal_portion_grams_input"))
+        }
         OutlinedTextField(value = eatenText, onValueChange = onEatenChange,
-            label = { Text("Zjedzono (g)") }, singleLine = true,
+            label = { Text(if (plateOnly) "Waga na talerzu (g)" else "Zjedzono (g)") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth().testTag("meal_eaten_grams_input"))
+        portionExplanation?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("plate_weight_source"))
+        }
+        if (onManualPortion != null) TextButton(onClick = onManualPortion) { Text("Znam wagę jednej porcji") }
+        if (factor != null && plateOnly) Text("Odpowiada: ${MealPlannerSupport.formatServingsLabel(factor)}")
         if (factor != null) Text(nutritionPreview?.invoke(factor) ?: "Po przeliczeniu: ${(caloriesPerServing * factor).roundToInt()} kcal. Makro zmieni się proporcjonalnie.")
         Text("Zapis zastąpi ilość w tym posiłku i oznaczy go jako zjedzony. Możesz cofnąć zmianę.")
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
