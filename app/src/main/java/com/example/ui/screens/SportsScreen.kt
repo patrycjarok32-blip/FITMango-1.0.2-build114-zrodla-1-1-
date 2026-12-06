@@ -352,136 +352,35 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
             }
         }
-        if (activitySection == "achievements") item {
-            val finished = workouts.filter { it.ended > 0L }
-            val finishedCount = finished.size
-            val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
-            val weeklyCount = finished.count { session ->
-                runCatching { LocalDate.parse(session.date) }.getOrNull()
-                    ?.let { !it.isBefore(weekStart) && !it.isAfter(today) } == true
+        if (activitySection == "achievements") item(key = "mango_rewards") {
+            val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
+            val planMedals = remember(data, workouts, videoChallenges) {
+                PlanAchievementSupport.awards(data, workouts, videoChallenges)
             }
-            val planMedals = PlanAchievementSupport.awards(data, workouts, videoChallenges)
-            val strengthProgress = finished.flatMap { it.entries }
-                .filter { it.done && it.kg > 0.0 }
-                .groupBy { it.exercise.trim().lowercase() }
-                .any { (_, sets) -> sets.size > 1 &&
-                    sets.maxOf { it.kg } > sets.minOf { it.kg } }
-            val badges = listOf(
-                Triple("🌱", "Pierwszy trening", 1),
-                Triple("💪", "10 treningów", 10),
-                Triple("🏆", "20 treningów", 20),
-                Triple("⭐", "50 treningów", 50),
-                Triple("👑", "100 treningów", 100)
-            )
-            val earned = badges.count { finishedCount >= it.third } +
-                planMedals.size + (if (weeklyCount >= 3) 1 else 0) +
-                (if (strengthProgress) 1 else 0)
+            val legacyBadges = remember(finished, today) { MangoRewardProgress.legacyStrengthBadges(finished, today) }
+            val activityHighlights by produceState(emptyList<String>(), data, workouts, start, today) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    MangoRewardProgress.activityHighlights(CompletedSportFacts.rows(data, workouts, start, today, now = now))
+                }
+            }
             val context = LocalContext.current
             val medalColor = Color(0xFF43235E)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF2EAFB)),
-                    shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val points = MangoDailyTools.rewardPoints(finishedCount, planMedals.size)
-                        var rewardState by remember { mutableStateOf(MangoRewardShop.load(context)) }
-                        var rewardFeedback by remember { mutableStateOf("") }
-                        val rewardBalance = MangoRewardShop.balance(points, rewardState)
-                        val level = points / 100 + 1
-                        Text("🥭 Mango Rewards", style = MaterialTheme.typography.titleLarge,
-                            color = medalColor, fontWeight = FontWeight.Bold)
-                        Text("$points punktów • Poziom $level", color = medalColor)
-                        LinearProgressIndicator(
-                            progress = { (points % 100) / 100f },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Color(0xFF9B54C8))
-                        Text("10 punktów za ukończoną sesję siłową • 50 za ukończony plan.",
-                            color = Color(0xFF625573), style = MaterialTheme.typography.bodySmall)
-                        Text("Dostępne: $rewardBalance pkt • Wydane: ${MangoRewardShop.spent(rewardState)} pkt",
-                            color = medalColor)
-                        Text("Sklep z wyglądami Mango", style = MaterialTheme.typography.titleMedium,
-                            color = medalColor)
-                        MangoRewardShop.catalog.forEach { reward ->
-                            val owned = reward.id == "classic" || reward.id in rewardState.purchased
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(reward.icon + " " + reward.title +
-                                    if (reward.price > 0) " • ${reward.price} pkt" else "",
-                                    modifier = Modifier.weight(1f), color = medalColor,
-                                    style = MaterialTheme.typography.bodySmall)
-                                TextButton(
-                                    enabled = rewardState.equipped != reward.id &&
-                                        (owned || rewardBalance >= reward.price),
-                                    onClick = {
-                                        val updated = MangoRewardShop.purchase(rewardState, reward.id, points)
-                                        if (updated != null) {
-                                            rewardState = updated
-                                            MangoRewardShop.save(context, updated)
-                                            rewardFeedback = "Wybrano: ${reward.title}"
-                                            viewModel.usability.changed()
-                                        }
-                                    }) {
-                                    Text(when {
-                                        rewardState.equipped == reward.id -> "Wybrane"
-                                        owned -> "Załóż"
-                                        else -> "Kup"
-                                    })
-                                }
-                            }
-                        }
-                        if (rewardFeedback.isNotBlank()) Text(rewardFeedback,
-                            style = MaterialTheme.typography.bodySmall, color = medalColor)
-                        Text("Zakupy kosmetyczne zapisują się w kopii zapasowej. Punkty wynikają z historii treningów.",
-                            style = MaterialTheme.typography.bodySmall, color = medalColor)
-                    }
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE7C7)),
-                    shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("🥭 Moje osiągnięcia", style = MaterialTheme.typography.headlineSmall,
-                            color = medalColor, fontWeight = FontWeight.Bold)
-                        Text(when {
-                            earned >= 6 -> "👑 Mistrz Mango"
-                            earned >= 3 -> "🥭 Sportowe Mango"
-                            else -> "🌱 Młode Mango"
-                        }, style = MaterialTheme.typography.titleMedium, color = medalColor)
-                        Text("🏆 $earned zdobytych • $finishedCount ukończonych treningów",
-                            color = medalColor)
-                    }
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFAF4)),
-                    shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("🎯 Cel tygodniowy", style = MaterialTheme.typography.titleLarge,
-                            color = medalColor, fontWeight = FontWeight.Bold)
-                        Text("$weeklyCount / 3 ukończone treningi", color = medalColor)
-                        LinearProgressIndicator(
-                            progress = { (weeklyCount / 3f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            color = Color(0xFF9B54C8))
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = weeklyCount >= 3,
-                            enter = if (reducedMangoMotion) androidx.compose.animation.EnterTransition.None
-                                else androidx.compose.animation.fadeIn(
-                                    animationSpec = androidx.compose.animation.core.tween(500)) +
-                                    androidx.compose.animation.scaleIn(
-                                        initialScale = 0.65f,
-                                        animationSpec = androidx.compose.animation.core.spring(
-                                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy)),
-                            exit = androidx.compose.animation.ExitTransition.None
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("🏅", style = MaterialTheme.typography.displayMedium)
-                                Text("✨ Brawo! Cel tygodniowy osiągnięty!",
-                                    color = Color(0xFF9B54C8), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Text(if (weeklyCount >= 3) "🏅 Cel osiągnięty!" else
-                            "Jeszcze ${3 - weeklyCount} treningów do odznaki",
-                            color = Color(0xFF625573))
-                    }
-                }
+                MangoRewardsPanel(
+                    finishedCount = finished.size,
+                    planCount = planMedals.size,
+                    legacyBadges = legacyBadges,
+                    weeklyProgress = progress,
+                    weeklyUnit = ActivityRecoverySupport.unit(data),
+                    activityHighlights = activityHighlights,
+                    onGoal = {
+                        editGoal = true
+                        showReport = false
+                        showExtras = false
+                        activitySection = "progress"
+                    },
+                    onChanged = { viewModel.usability.changed() },
+                )
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFAF4)),
                     shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -527,33 +426,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                 }) { Text("Dyplom") }
                             }
                         }
-                    }
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFAF4)),
-                    shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("🏆 Kolekcja odznak", style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold, color = medalColor)
-                        badges.forEach { (emoji, name, threshold) ->
-                            val unlocked = finishedCount >= threshold
-                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (unlocked) emoji else "🔒",
-                                    style = MaterialTheme.typography.headlineMedium)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(name, fontWeight = FontWeight.SemiBold, color = medalColor)
-                                    LinearProgressIndicator(
-                                        progress = { (finishedCount.toFloat() / threshold).coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                                    Text(if (unlocked) "Zdobyta ✓" else "$finishedCount / $threshold",
-                                        color = Color(0xFF625573))
-                                }
-                            }
-                        }
-                        Text(if (strengthProgress) "🏋️ Progres siłowy — zdobyta ✓" else
-                            "🔒 Progres siłowy — zwiększ ciężar w zapisanych seriach",
-                            color = medalColor)
                     }
                 }
             }
