@@ -89,11 +89,18 @@ class RecipeImportSupportTest {
         assertEquals("", persisted.instructions)
         assertEquals(187, persisted.calories)
         assertTrue(persisted.description.contains("brak instrukcji"))
-        var planned: Boolean? = null
+        val planned = java.util.concurrent.atomic.AtomicReference<Pair<Boolean, String?>?>()
         val day = "2026-12-05"
-        composeTestRule.runOnIdle { vm.addMealPlan(day, "Obiad", persisted, 1f) { ok, _ -> planned = ok } }
-        composeTestRule.waitUntil(timeoutMillis = 10000) { planned != null }
-        assertEquals(true, planned)
+        composeTestRule.runOnIdle {
+            vm.addMealPlan(day, "Obiad", persisted, 1f) { ok, error -> planned.set(ok to error) }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 10000) {
+            // Room and the shopping-list refresh resume on Robolectric's paused main looper.
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            planned.get() != null
+        }
+        val (success, planError) = checkNotNull(planned.get())
+        assertTrue(planError ?: "Cookidoo meal was not saved", success)
         val dao = AppDatabase.getDatabase(context).dietaDao()
         val meal = runBlocking { dao.getAllMealPlans().first() }.first { it.recipeId == persisted.id }
         val rows = runBlocking { dao.ingredientsForRecipeDirect(persisted.id) }
