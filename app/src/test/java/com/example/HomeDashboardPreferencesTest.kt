@@ -1,0 +1,87 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.example.ui.screens.HomeDashboardVisibilitySettings
+import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.HomeDashboardLayout
+import com.example.viewmodel.HomeDashboardOption
+import com.example.viewmodel.HomeDashboardPreferences
+import com.example.viewmodel.UsabilityPreferences
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h800dp")
+class HomeDashboardPreferencesTest {
+    @get:Rule val compose = createComposeRule()
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+
+    @Before fun reset() {
+        assertTrue(context.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE).edit().clear().commit())
+    }
+
+    @Test fun layoutPreferencesReachDiskBeforeReturningAndKeepLegacyOrder() = runBlocking {
+        val old = context.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE)
+        assertTrue(old.edit().putString("order", "week,calories,water").putStringSet("hidden", setOf("ai")).commit())
+        val store = HomeDashboardPreferences(context)
+        assertTrue(store.read()[HomeDashboardOption.WATER])
+        assertFalse(store.read()[HomeDashboardOption.PROGRESS])
+        assertTrue(store.save(HomeDashboardOption.WATER, false))
+        assertTrue(store.save(HomeDashboardOption.PROGRESS, true))
+        assertTrue(store.save(HomeDashboardOption.CLASSIC, true))
+        val reloaded = HomeDashboardPreferences(context).read()
+        assertFalse(reloaded[HomeDashboardOption.WATER])
+        assertTrue(reloaded[HomeDashboardOption.PROGRESS])
+        assertTrue(reloaded[HomeDashboardOption.CLASSIC])
+        assertTrue(reloaded[HomeDashboardOption.MACROS])
+        assertEquals("week,calories,water", old.getString("order", null))
+        assertEquals(setOf("ai"), old.getStringSet("hidden", null))
+        val persisted = File(context.applicationInfo.dataDir, "shared_prefs/FITMangoUsability.xml").readText()
+        assertTrue(persisted.contains(HomeDashboardOption.WATER.key))
+        assertTrue(persisted.contains(HomeDashboardOption.CLASSIC.key))
+    }
+
+    @Test fun exportedLayoutRestoresIntoAnAlreadyCreatedStore() = runBlocking {
+        val store = HomeDashboardPreferences(context)
+        assertTrue(store.save(HomeDashboardOption.MASCOT, false))
+        assertTrue(store.save(HomeDashboardOption.CREATINE, true))
+        val backup = UsabilityPreferences.export(context)
+        assertTrue(context.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE).edit().clear().commit())
+        assertTrue(store.read()[HomeDashboardOption.MASCOT])
+        UsabilityPreferences.restore(context, backup)
+        val restored = withTimeout(2_000) { store.layouts.first() }
+        assertFalse(restored[HomeDashboardOption.MASCOT])
+        assertTrue(restored[HomeDashboardOption.CREATINE])
+        assertFalse(restored[HomeDashboardOption.CLASSIC])
+    }
+
+    @Test fun customizationCheckboxWritesTheActualNamedOptionWithoutChangingOthers() {
+        var changed: Pair<HomeDashboardOption, Boolean>? = null
+        val layout = mutableStateOf(HomeDashboardLayout())
+        compose.setContent {
+            MojaDietaAiTheme {
+                HomeDashboardVisibilitySettings(layout.value, { option, enabled ->
+                    changed = option to enabled
+                    layout.value = HomeDashboardLayout(mapOf(option to enabled))
+                }, {})
+            }
+        }
+        compose.onNodeWithTag("home3_layout_WATER").assertIsOn().performClick()
+        compose.onNodeWithTag("home3_layout_WATER").assertIsOff()
+        compose.onNodeWithTag("home3_layout_MACROS").assertIsOn()
+        compose.runOnIdle { assertEquals(HomeDashboardOption.WATER to false, changed) }
+    }
+}

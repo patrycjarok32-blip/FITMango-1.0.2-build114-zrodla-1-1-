@@ -29,7 +29,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-// Credentials, permission grants and AI response caches deliberately do not travel.
+// Credentials travel only in authenticated, password-encrypted exports.
+// Permission grants and AI response caches deliberately do not travel.
 data class BackupAsset(val name: String, val size: Long, val sha256: String)
 data class BackupArchive(
     val format: String, val version: Int, val schema: Int, val createdAt: String,
@@ -40,12 +41,25 @@ data class BackupArchive(
     val reminders: String = "",
     val usability: String = "",
     val geminiKey: String = "", val pixabayKey: String = "", val photoAiKey: String = ""
-)
-data class PreparedBackup(val archive: BackupArchive, val directory: File) {
+) {
+    // Avoid printing credentials or other personal data from preview/restore diagnostics.
+    override fun toString() = "BackupArchive(format=$format, version=$version, schema=$schema)"
+}
+class PreparedBackup internal constructor(
+    val archive: BackupArchive,
+    val directory: File,
+    internal val passwordAuthenticated: Boolean = false,
+) {
     fun dispose() { directory.deleteRecursively() }
 }
 
-class BackupService(private val context: Context, private val database: AppDatabase) {
+class BackupService internal constructor(
+    private val context: Context,
+    private val database: AppDatabase,
+    private val photoSettings: (Context) -> com.example.viewmodel.RecipePhotoSettings,
+) {
+    constructor(context: Context, database: AppDatabase) :
+        this(context, database, { com.example.viewmodel.RecipePhotoSettings(it) })
     private val adapter = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build().adapter(BackupArchive::class.java)
     val recoveryFile: File get() = File(context.filesDir, "fitmango-before-restore.zip")
 
@@ -192,11 +206,11 @@ class BackupService(private val context: Context, private val database: AppDatab
                     zip.closeEntry()
                 } finally { staged.delete() }
             }
+            val photoTokens = if (includeKeys) photoSettings(context) else null
             val archive = BackupArchive("FITMango", 1, 9, java.time.Instant.now().toString(), data,
                 context.getSharedPreferences("RecipePhotoSettings", Context.MODE_PRIVATE).getBoolean("enabled", true), assets, missing, HabitsDiary.export(context), com.example.viewmodel.MealConvenienceSupport.export(context), com.example.reminders.ReminderSupport.export(context), com.example.viewmodel.UsabilityPreferences.export(context),
                 if (includeKeys) com.example.ai.SecureKeyStorage.getKey().orEmpty() else "",
-                if (includeKeys) com.example.viewmodel.RecipePhotoSettings(context).token("pixabay") else "",
-                if (includeKeys) com.example.viewmodel.RecipePhotoSettings(context).token("hf") else "")
+                photoTokens?.token("pixabay").orEmpty(), photoTokens?.token("hf").orEmpty())
             validate(archive)
             val json = adapter.toJson(archive).toByteArray(Charsets.UTF_8)
             require(json.size <= MAX_MANIFEST && total + json.size <= MAX_TOTAL) { "Dane przekraczają limit kopii." }
@@ -216,6 +230,7 @@ class BackupService(private val context: Context, private val database: AppDatab
             val preparationContext = kotlin.coroutines.coroutineContext
             progress("Otwieranie pliku kopii…")
             val stagedZip = File(directory, "staged-backup.zip")
+            var passwordAuthenticated = false
             context.contentResolver.openInputStream(uri)?.buffered()?.use { source ->
                 val header = ByteArray(4)
                 var offset = 0
@@ -246,6 +261,7 @@ class BackupService(private val context: Context, private val database: AppDatab
                             val seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000
                             progress("Odszyfrowywanie: ${percent?.let { "$it% • " }.orEmpty()}${bytes / (1024 * 1024)} MB • ${seconds}s")
                         }
+                        passwordAuthenticated = true
                         progress("Hasło i integralność potwierdzone…")
                     }
                 } else {
@@ -274,7 +290,14 @@ class BackupService(private val context: Context, private val database: AppDatab
             val manifest = File(directory, "backup.json")
             require(manifest.isFile) { "Brak danych FITMango w pliku." }
             progress("Sprawdzanie danych kopii…")
-            val archive = manifest.source().buffer().use { adapter.fromJson(it) } ?: error("Nieprawidłowe dane kopii.")
+            val archive = try {
+                val parsed = manifest.source().buffer().use { adapter.fromJson(it) }
+                    ?: error("Nieprawidłowe dane kopii.")
+                if (passwordAuthenticated) parsed else parsed.copy(geminiKey = "", pixabayKey = "", photoAiKey = "")
+            } finally {
+                // Preview reads the manifest in memory; do not keep a second copy in cache.
+                manifest.delete()
+            }
             validate(archive)
             val declaredNames = archive.assets.values.map { it.name }
             require(declaredNames.distinct().size == declaredNames.size && names == declaredNames.toSet() + "backup.json") { "Niezgodna lista plików w kopii." }
@@ -284,7 +307,7 @@ class BackupService(private val context: Context, private val database: AppDatab
                 val file = File(directory, asset.name)
                 require(file.isFile && file.length() == asset.size && digest(file) == asset.sha256) { "Kopia jest uszkodzona. Obecne dane pozostają bez zmian." }
             }
-            PreparedBackup(archive, directory)
+            PreparedBackup(archive, directory, passwordAuthenticated)
         } catch (e: OutOfMemoryError) {
             directory.deleteRecursively()
             throw IllegalStateException("Kopia jest zbyt duża dla pamięci telefonu. Dane nie zostały zmienione.", e)
@@ -337,10 +360,10 @@ class BackupService(private val context: Context, private val database: AppDatab
                 HabitsDiary.restore(context, prepared.archive.habitsDiary)
                 com.example.viewmodel.MealConvenienceSupport.restore(context, prepared.archive.mealSets)
                 com.example.reminders.ReminderSupport.save(context, com.example.reminders.ReminderSupport.decode(prepared.archive.reminders))
-                if (prepared.archive.geminiKey.isNotBlank()) com.example.ai.SecureKeyStorage.saveKey(prepared.archive.geminiKey)
-                val photoSettings = com.example.viewmodel.RecipePhotoSettings(context)
-                if (prepared.archive.pixabayKey.isNotBlank()) photoSettings.saveToken("pixabay", prepared.archive.pixabayKey)
-                if (prepared.archive.photoAiKey.isNotBlank()) photoSettings.saveToken("hf", prepared.archive.photoAiKey)
+                if (prepared.passwordAuthenticated) {
+                    if (prepared.archive.geminiKey.isNotBlank()) com.example.ai.SecureKeyStorage.saveKey(prepared.archive.geminiKey)
+                    photoSettings(context).restoreTokens(prepared.archive.pixabayKey, prepared.archive.photoAiKey)
+                }
             }
             "Przywrócono dane, zdjęcia i klucze API zawarte w kopii. Health Connect połącz ponownie w Profilu."
         } finally {

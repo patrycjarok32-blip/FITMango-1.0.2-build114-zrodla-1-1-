@@ -18,13 +18,25 @@ fun RecipePhotoSettingsCard(viewModel: DietaViewModel) {
     val links = LocalUriHandler.current
     val settings = remember(context) { RecipePhotoSettings(context) }
     var enabled by remember { mutableStateOf(settings.enabled) }
-    var pixabay by remember { mutableStateOf(settings.token("pixabay")) }
-    var hf by remember { mutableStateOf(settings.token("hf")) }
+    var savedPixabay by remember(settings) { mutableStateOf(settings.token("pixabay")) }
+    var savedHf by remember(settings) { mutableStateOf(settings.token("hf")) }
+    var pixabay by remember(settings) { mutableStateOf(savedPixabay) }
+    var hf by remember(settings) { mutableStateOf(savedHf) }
     var notice by remember { mutableStateOf(settings.prefs.getString("status", "Zdjęcia są dobierane automatycznie po imporcie.").orEmpty()) }
     DisposableEffect(settings) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
             if (key == "status") notice = prefs.getString("status", "").orEmpty()
             if (key == "enabled") enabled = settings.enabled
+            if (key == "token_pixabay" || key == "iv_pixabay") {
+                val restored = settings.token("pixabay")
+                if (pixabay == savedPixabay) pixabay = restored
+                savedPixabay = restored
+            }
+            if (key == "token_hf" || key == "iv_hf") {
+                val restored = settings.token("hf")
+                if (hf == savedHf) hf = restored
+                savedHf = restored
+            }
         }
         settings.prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { settings.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -51,9 +63,13 @@ fun RecipePhotoSettingsCard(viewModel: DietaViewModel) {
                     // Saving unchanged credentials must not reset the provider's rate limit.
                     if (settings.token("pixabay") != pixabay.trim()) settings.saveToken("pixabay", pixabay)
                     if (settings.token("hf") != hf.trim()) settings.saveToken("hf", hf)
+                    savedPixabay = settings.token("pixabay")
+                    savedHf = settings.token("hf")
+                    pixabay = savedPixabay
+                    hf = savedHf
                     settings.enabled = enabled
                     if (enabled) viewModel.fillMissingRecipePhotos(context)
-                    settings.status("Zapisano ustawienia. Klucze są przechowywane tylko na telefonie.")
+                    settings.status("Zapisano ustawienia. Klucz Pixabay trafia tylko do kopii zabezpieczonej hasłem.")
                 } catch (_: Exception) { notice = "Nie udało się bezpiecznie zapisać klucza. Spróbuj ponownie." }
             }) { Text("Zapisz i uzupełnij zdjęcia") }
             Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

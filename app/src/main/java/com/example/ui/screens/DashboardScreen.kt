@@ -41,6 +41,12 @@ import com.example.viewmodel.HealthConnectSupport
 import com.example.viewmodel.MealPlannerSupport
 import com.example.viewmodel.IngredientSubstitutionSupport
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.example.viewmodel.HomeDashboardLayout
+import com.example.viewmodel.HomeDashboardOption
+import com.example.viewmodel.HomeDashboardPreferences
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,7 +148,29 @@ fun DashboardScreen(
     val compactDashboard = remember(usabilityRevision) { viewModel.usability.compactDashboard() }
     val showDashboardTips = remember(usabilityRevision) { viewModel.usability.showDashboardTips() }
     val appearanceContext = LocalContext.current
+    val homePreferences = remember(appearanceContext.applicationContext) {
+        HomeDashboardPreferences(appearanceContext.applicationContext)
+    }
+    val initialHomeLayout = remember(homePreferences) { homePreferences.read() }
+    val homeLayout by homePreferences.layouts.collectAsStateWithLifecycle(initialValue = initialHomeLayout)
+    val layoutSnackbar = remember { SnackbarHostState() }
+    val layoutUiScope = rememberCoroutineScope()
+    fun saveHomeOption(option: HomeDashboardOption, enabled: Boolean) {
+        viewModel.viewModelScope.launch {
+            val saved = try {
+                homePreferences.save(option, enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (!saved) layoutUiScope.launch {
+                layoutSnackbar.showSnackbar("Nie udało się zapisać układu Pulpitu.")
+            }
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(layoutSnackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -211,7 +239,7 @@ fun DashboardScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            var home3Classic by rememberSaveable { mutableStateOf(false) }
+            val home3Classic = homeLayout[HomeDashboardOption.CLASSIC]
             var home3Settings by rememberSaveable { mutableStateOf(false) }
             if (!home3Classic) {
                 Home3Dashboard(
@@ -232,7 +260,9 @@ fun DashboardScreen(
                     onRecipes = onNavigateToRecipes, onMeasurements = onNavigateToMeasurements,
                     onScan = onNavigateToBarcodeScanner,
                     onAddWater = { viewModel.addBeverage(250) },
-                    onClassic = { home3Classic = true },
+                    onClassic = { saveHomeOption(HomeDashboardOption.CLASSIC, true) },
+                    layout = homeLayout,
+                    onLayoutChange = ::saveHomeOption,
                     onSettings = { home3Settings = !home3Settings },
                     settingsExpanded = home3Settings,
                     onNutritionFix = onNavigateToNutritionFix,
@@ -243,7 +273,7 @@ fun DashboardScreen(
                     repeatMeal = { RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan) }
                 )
             } else {
-                TextButton(onClick = { home3Classic = false },
+                TextButton(onClick = { saveHomeOption(HomeDashboardOption.CLASSIC, false) },
                     modifier = Modifier.testTag("home3_back_to_new")) {
                     Text("← Wróć do nowego pulpitu")
                 }
@@ -1248,6 +1278,42 @@ private fun MangoHalfGauge(
 }
 
 /** Home 3.0 is a presentation-only layer; all writes still use the existing ViewModel. */
+
+@Composable
+internal fun HomeDashboardVisibilitySettings(
+    layout: HomeDashboardLayout,
+    onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
+    onClassic: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Widoczne na pulpicie", style = MaterialTheme.typography.titleMedium)
+            val options = listOf(
+                HomeDashboardOption.MACROS to "Makroskładniki",
+                HomeDashboardOption.WATER to "Woda",
+                HomeDashboardOption.ACTIVITY to "Aktywność",
+                HomeDashboardOption.NEXT_MEAL to "Następny posiłek",
+                HomeDashboardOption.AI to "Mango AI",
+                HomeDashboardOption.GOAL_REVIEW to "Mój cel",
+                HomeDashboardOption.PROGRESS to "Postępy",
+                HomeDashboardOption.MASCOT to "Maskotka",
+                HomeDashboardOption.CREATINE to "Kreatyna — szczegóły",
+            )
+            options.forEach { (option, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = layout[option],
+                        onCheckedChange = { onLayoutChange(option, it) },
+                        modifier = Modifier.testTag("home3_layout_${option.name}"),
+                    )
+                    Text(label)
+                }
+            }
+            TextButton(onClick = onClassic) { Text("Otwórz pełny pulpit i ustawienia") }
+        }
+    }
+}
+
 @Composable
 private fun Home3Dashboard(
     calories: Int, calorieGoal: Int, protein: Int, proteinGoal: Int,
@@ -1258,18 +1324,19 @@ private fun Home3Dashboard(
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
     onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
+    layout: HomeDashboardLayout, onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
     goalReview: @Composable () -> Unit,
     repeatMeal: @Composable () -> Unit
 ) {
-    var showWater by rememberSaveable { mutableStateOf(true) }
-    var showActivity by rememberSaveable { mutableStateOf(true) }
-    var showMacros by rememberSaveable { mutableStateOf(true) }
-    var showAi by rememberSaveable { mutableStateOf(true) }
-    var showMascot by rememberSaveable { mutableStateOf(true) }
-    var showNextMeal by rememberSaveable { mutableStateOf(true) }
-    var showGoalReview by rememberSaveable { mutableStateOf(true) }
-    var showProgress by rememberSaveable { mutableStateOf(false) }
-    var showCreatine by rememberSaveable { mutableStateOf(false) }
+    val showWater = layout[HomeDashboardOption.WATER]
+    val showActivity = layout[HomeDashboardOption.ACTIVITY]
+    val showMacros = layout[HomeDashboardOption.MACROS]
+    val showAi = layout[HomeDashboardOption.AI]
+    val showMascot = layout[HomeDashboardOption.MASCOT]
+    val showNextMeal = layout[HomeDashboardOption.NEXT_MEAL]
+    val showGoalReview = layout[HomeDashboardOption.GOAL_REVIEW]
+    val showProgress = layout[HomeDashboardOption.PROGRESS]
+    val showCreatine = layout[HomeDashboardOption.CREATINE]
     var showMore by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         FitMangoAssetIcon(com.example.R.drawable.fit_icon_home, modifier = Modifier.padding(end = 8.dp).size(36.dp))
@@ -1281,29 +1348,7 @@ private fun Home3Dashboard(
             Text("⚙ Dostosuj")
         }
     }
-    if (settingsExpanded) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Widoczne na pulpicie", style = MaterialTheme.typography.titleMedium)
-                @Composable fun option(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = change)
-                        Text(label)
-                    }
-                }
-                option("Makroskładniki", showMacros) { showMacros = it }
-                option("Woda", showWater) { showWater = it }
-                option("Aktywność", showActivity) { showActivity = it }
-                option("Następny posiłek", showNextMeal) { showNextMeal = it }
-                option("Mango AI", showAi) { showAi = it }
-                option("Mój cel", showGoalReview) { showGoalReview = it }
-                option("Postępy", showProgress) { showProgress = it }
-                option("Maskotka", showMascot) { showMascot = it }
-                option("Kreatyna — szczegóły", showCreatine) { showCreatine = it }
-                TextButton(onClick = onClassic) { Text("Otwórz pełny pulpit i ustawienia") }
-            }
-        }
-    }
+    if (settingsExpanded) HomeDashboardVisibilitySettings(layout, onLayoutChange, onClassic)
     Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
