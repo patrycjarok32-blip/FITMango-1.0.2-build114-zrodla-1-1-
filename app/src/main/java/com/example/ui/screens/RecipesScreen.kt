@@ -88,8 +88,9 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     val pendingSharedText by viewModel.pendingSharedRecipeText.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf("Wszystkie") }
+    var selectedSource by rememberSaveable { mutableStateOf(com.example.viewmodel.RecipeLibrarySource.ALL) }
     var showRecipeTools by rememberSaveable { mutableStateOf(false) }
     var calorieLimit by rememberSaveable { mutableStateOf("Dowolne kcal") }
     var proteinFilter by rememberSaveable { mutableStateOf(false) }
@@ -211,10 +212,10 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                 viewModel.usability.tag(it.id, "nocook"), viewModel.usability.tag(it.id, "work")) }
         }
     }
-    val searchResult by produceState("" to emptyList<RecipeEntity>(), recipeIndex, favoritesOnly, selectedCategory, searchQuery, preparationFilter) {
+    val searchResult by produceState("" to emptyList<RecipeEntity>(), recipeIndex, favoritesOnly, selectedCategory, searchQuery, preparationFilter, selectedSource) {
         if (searchQuery.isNotBlank()) kotlinx.coroutines.delay(150)
         value = searchQuery to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            com.example.viewmodel.RecipeFilterSupport.filter(recipeIndex, searchQuery, selectedCategory, preparationFilter, favoritesOnly)
+            com.example.viewmodel.RecipeFilterSupport.filter(recipeIndex, searchQuery, selectedCategory, preparationFilter, favoritesOnly, selectedSource)
         }
     }
     val filteredRecipes = searchResult.second.filter { recipe ->
@@ -286,24 +287,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         Text("Moja lodówka")
                     }
                 }
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("recipes_search_input"),
-                placeholder = { Text("Np. obiad do 30 min, do 500 kcal", color = Cream.copy(alpha = 0.5f)) },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MangoYellow) },
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JuicyOrange,
-                    unfocusedBorderColor = WarmBrown.copy(alpha = 0.5f),
-                    focusedContainerColor = MutedSurface1,
-                    unfocusedContainerColor = MutedSurface1,
-                    focusedTextColor = Cream,
-                    unfocusedTextColor = Cream
-                )
-            )
+            RecipeLibrarySearchField(query = searchQuery, onQueryChange = { searchQuery = it })
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
@@ -321,6 +305,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         }, modifier = Modifier.testTag("recipe_category_$category"))
                 }
             }
+            com.example.ui.components.RecipeLibrarySourceChips(selectedSource) { selectedSource = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { showRecipeTools = !showRecipeTools }) {
                     Icon(Icons.Outlined.Tune, contentDescription = null)
@@ -328,7 +313,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                     Text(if (showRecipeTools) "Ukryj narzędzia" else "Narzędzia i zdjęcia")
                 }
                 TextButton(onClick = {
-                    searchQuery = ""; selectedCategory = "Wszystkie"; preparationFilter = "Wszystkie czasy"
+                    searchQuery = ""; selectedCategory = "Wszystkie"; preparationFilter = "Wszystkie czasy"; selectedSource = com.example.viewmodel.RecipeLibrarySource.ALL
                     favoritesOnly = false; calorieLimit = "Dowolne kcal"; proteinFilter = false
                 }) { Text("Wyczyść filtry") }
             }
@@ -388,7 +373,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
 
             if (filteredRecipes.isEmpty()) {
                 MangoEmptyState("Brak przepisów pasujących do wybranych filtrów.", "Wyczyść filtry",
-                    onAction = { searchQuery = ""; selectedCategory = "Wszystkie"; preparationFilter = "Wszystkie czasy"; favoritesOnly = false; calorieLimit = "Dowolne kcal"; proteinFilter = false })
+                    onAction = { searchQuery = ""; selectedCategory = "Wszystkie"; preparationFilter = "Wszystkie czasy"; selectedSource = com.example.viewmodel.RecipeLibrarySource.ALL; favoritesOnly = false; calorieLimit = "Dowolne kcal"; proteinFilter = false })
             }
             }
             }
@@ -412,7 +397,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                                     else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                                 shape = RoundedCornerShape(26.dp)
                             )
-                            .mangoResultAppearance("$selectedCategory|$preparationFilter|${searchResult.first}|$favoritesOnly"),
+                            .mangoResultAppearance("$selectedCategory|$preparationFilter|${searchResult.first}|$favoritesOnly|${selectedSource.name}"),
                         preparationMinutes = viewModel.usability.minutes(recipe),
                         protein = recipe.protein,
                         photoNeedsReview = photoReview,

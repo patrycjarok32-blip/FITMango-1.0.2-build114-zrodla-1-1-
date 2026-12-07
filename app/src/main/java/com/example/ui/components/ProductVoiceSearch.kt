@@ -28,12 +28,34 @@ internal sealed interface ProductVoiceResult {
     data object Unrecognized : ProductVoiceResult
 }
 
-internal class ProductVoiceSearchContract : ActivityResultContract<Unit, ProductVoiceResult>() {
+internal enum class VoiceSearchTarget(
+    val prompt: String,
+    val description: String,
+    val notRecognized: String,
+    val unavailable: String,
+) {
+    PRODUCT(
+        "Powiedz nazwę produktu",
+        "Wyszukaj produkt głosowo",
+        "Nie rozpoznano nazwy produktu. Spróbuj ponownie lub wpisz ją ręcznie.",
+        "Wyszukiwanie głosowe jest niedostępne. Wpisz nazwę produktu.",
+    ),
+    RECIPE(
+        "Powiedz, jakiego przepisu szukasz",
+        "Wyszukaj przepis głosowo",
+        "Nie rozpoznano zapytania. Spróbuj ponownie lub wpisz je ręcznie.",
+        "Wyszukiwanie głosowe jest niedostępne. Wpisz zapytanie ręcznie.",
+    ),
+}
+
+internal class ProductVoiceSearchContract(
+    private val target: VoiceSearchTarget = VoiceSearchTarget.PRODUCT,
+) : ActivityResultContract<Unit, ProductVoiceResult>() {
     override fun createIntent(context: Context, input: Unit): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Powiedz nazwę produktu")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, target.prompt)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
 
     override fun parseResult(resultCode: Int, intent: Intent?): ProductVoiceResult {
@@ -58,16 +80,31 @@ internal fun ProductVoiceSearchButton(
     tag: String,
     onQuery: (String) -> Unit
 ) {
+    VoiceSearchButton(VoiceSearchTarget.PRODUCT, enabled, tag, onQuery)
+}
+
+@Composable
+internal fun RecipeVoiceSearchButton(onQuery: (String) -> Unit) {
+    VoiceSearchButton(VoiceSearchTarget.RECIPE, enabled = true, tag = "recipes_voice_search", onQuery = onQuery)
+}
+
+@Composable
+private fun VoiceSearchButton(
+    target: VoiceSearchTarget,
+    enabled: Boolean,
+    tag: String,
+    onQuery: (String) -> Unit,
+) {
     val context = LocalContext.current
     var listening by rememberSaveable { mutableStateOf(false) }
-    val contract = remember { ProductVoiceSearchContract() }
+    val contract = remember(target) { ProductVoiceSearchContract(target) }
     val launcher = rememberLauncherForActivityResult(contract) { result ->
         listening = false
         if (enabled) when (result) {
             is ProductVoiceResult.Query -> onQuery(result.text)
             ProductVoiceResult.Cancelled -> Unit
             ProductVoiceResult.Unrecognized -> Toast.makeText(context,
-                "Nie rozpoznano nazwy produktu. Spróbuj ponownie lub wpisz ją ręcznie.", Toast.LENGTH_SHORT).show()
+                target.notRecognized, Toast.LENGTH_SHORT).show()
         }
     }
     IconButton(
@@ -85,10 +122,10 @@ internal fun ProductVoiceSearchButton(
             }
             if (!launched) {
                 listening = false
-                Toast.makeText(context, "Wyszukiwanie głosowe jest niedostępne. Wpisz nazwę produktu.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, target.unavailable, Toast.LENGTH_SHORT).show()
             }
         }
     ) {
-        Icon(Icons.Default.Mic, contentDescription = "Wyszukaj produkt głosowo")
+        Icon(Icons.Default.Mic, contentDescription = target.description)
     }
 }
