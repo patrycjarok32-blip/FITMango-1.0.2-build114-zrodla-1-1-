@@ -52,7 +52,7 @@ fun DailyIntakeCard(viewModel: DietaViewModel) {
             }
             Text("Napoje dzisiaj • $total / $waterGoal ml", color = Cream)
             BeverageBalanceMeter(balance, waterGoal)
-            BeverageBreakdown(balance)
+            BeverageBreakdown(balance, waterGoalMl = waterGoal)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { viewModel.addSpecificBeverage("Woda", 250, reportError) },
                     modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MutedSurface2)) {

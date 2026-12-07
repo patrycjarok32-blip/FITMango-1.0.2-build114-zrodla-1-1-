@@ -226,6 +226,7 @@ fun DashboardScreen(
                     trainingMinutes = com.example.viewmodel.ActivityRecoverySupport.dayMinutes(sportsData, today),
                     plannedSessions = sportsData.plans.count { it.date == currentDate && !it.rest },
                     today = today.toString(),
+                    nextMeal = remember(mealPlans, currentDate) { nextDashboardMeal(mealPlans, currentDate) },
                     onMeal = onNavigateToMealPlan, onSport = onNavigateToSport,
                     onAi = onNavigateToAiCoach, onProgress = onNavigateToEffects,
                     onRecipes = onNavigateToRecipes, onMeasurements = onNavigateToMeasurements,
@@ -1265,7 +1266,7 @@ private fun Home3Dashboard(
     calories: Int, calorieGoal: Int, protein: Int, proteinGoal: Int,
     fat: Int, fatGoal: Int, carbs: Int, carbsGoal: Int,
     nutritionPartial: Boolean, water: Int, waterGoal: Int, steps: Long?, trainingMinutes: Long,
-    plannedSessions: Int, today: String,
+    plannedSessions: Int, today: String, nextMeal: com.example.data.MealPlanEntity?,
     onMeal: () -> Unit, onSport: () -> Unit, onAi: () -> Unit,
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
@@ -1371,16 +1372,18 @@ private fun Home3Dashboard(
             }
         }
     }
-    if (showNextMeal) Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MangoIllustratedTitle(sectionArtwork(if (plannedSessions > 0) "sport" else "calories")) {
-                Text(if (plannedSessions > 0) "Dzisiejszy trening" else "Kolejny posiłek",
-                    style = MaterialTheme.typography.titleMedium)
-            }
-            Text(if (plannedSessions > 0) "Zaplanowane sesje: $plannedSessions. Sprawdź plan treningowy."
-                else "Sprawdź kolejny posiłek w jadłospisie.", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = if (plannedSessions > 0) onSport else onMeal) {
-                Text(if (plannedSessions > 0) "Otwórz trening" else "Otwórz jadłospis")
+    if (showNextMeal) {
+        if (nextMeal != null || plannedSessions == 0) {
+            DashboardNextMealCard(nextMeal, onMeal)
+        }
+        if (plannedSessions > 0) Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MangoIllustratedTitle(sectionArtwork("sport")) {
+                    Text("Dzisiejszy trening", style = MaterialTheme.typography.titleMedium)
+                }
+                Text("Zaplanowane sesje: $plannedSessions. Sprawdź plan treningowy.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onSport) { Text("Otwórz trening") }
             }
         }
     }

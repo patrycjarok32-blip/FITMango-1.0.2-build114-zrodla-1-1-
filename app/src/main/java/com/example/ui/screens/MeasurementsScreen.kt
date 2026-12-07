@@ -5,27 +5,20 @@ import com.example.ui.components.FitMangoIcon as Icon
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalAccessibilityManager
-import android.provider.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,6 +27,9 @@ import com.example.ui.components.*
 import com.example.ui.theme.*
 import com.example.viewmodel.DietaViewModel
 import com.example.viewmodel.MeasurementHistorySupport
+import com.example.viewmodel.MeasurementHistoryRow
+import com.example.data.BodyMeasurementEntity
+import com.example.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -227,88 +223,7 @@ fun MeasurementsScreen(
                 saveErrorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
-            if (history.isEmpty()) {
-                item {
-                    Text("Brak zapisanych pomiarów.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 13.sp)
-                }
-            } else {
-                items(history, key = { it.measurement.id }) { row ->
-                    val m = row.measurement
-                    MangoCard(modifier = Modifier.padding(vertical = 4.dp).testTag("measurement_item_${m.id}")) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(row.displayDate, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    if (m.source == "HEALTH_CONNECT") {
-                                        Surface(
-                                            color = LeafGreen.copy(alpha = 0.2f),
-                                            shape = RoundedCornerShape(6.dp),
-                                            border = androidx.compose.foundation.BorderStroke(0.5.dp, LeafGreen)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Favorite,
-                                                    contentDescription = null,
-                                                    tint = LeafGreen,
-                                                    modifier = Modifier.size(10.dp)
-                                                )
-                                                Text(
-                                                    text = "Health Connect",
-                                                    fontSize = 10.sp,
-                                                    color = LeafGreen,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Surface(
-                                            color = MutedSurface2,
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Ręczny",
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                if (m.waistCm > 0 || m.hipsCm > 0 || m.chestCm > 0) {
-                                    Text(
-                                        text = "Talia: ${m.waistCm}cm | Biodra: ${m.hipsCm}cm | Klatka: ${m.chestCm}cm",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                    )
-                                }
-                                if (m.armsCm > 0 || m.thighsCm > 0) {
-                                    Text(
-                                        text = "Ramię: ${m.armsCm}cm | Udo: ${m.thighsCm}cm",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("${m.weightKg} kg", fontSize = 18.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
-                                TextButton(enabled = !deleting, onClick = { deletion = m }, modifier = Modifier.testTag("delete_measurement_${m.id}")) { Text("Usuń") }
-                            }
-                        }
-                    }
-                }
-            }
+            measurementDiary(history, deleting, onDelete = { deletion = it })
         }
     }
     deletion?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deletion = null },
@@ -320,6 +235,103 @@ fun MeasurementsScreen(
         }) { Text(if (deleting) "Usuwanie…" else "Usuń pomiar") } },
         dismissButton = { TextButton(enabled = !deleting, onClick = { deletion = null }) { Text("Anuluj") } }) }
 
+}
+
+internal fun LazyListScope.measurementDiary(
+    history: List<MeasurementHistoryRow>,
+    deleting: Boolean,
+    onDelete: (BodyMeasurementEntity) -> Unit,
+) {
+    if (history.isEmpty()) {
+        item {
+            Text("Brak zapisanych pomiarów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    val latest = history.first().takeIf { it.hasKnownDate }
+    if (latest != null) {
+        item(key = latest.measurement.id) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("measurement_latest"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                MeasurementDiaryEntry(latest, featured = true, deleting = deleting, onDelete = onDelete)
+            }
+        }
+        if (history.size > 1) {
+            item {
+                Text("Pozostałe pomiary", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    items(if (latest == null) history else history.drop(1), key = { it.measurement.id }) { row ->
+        Column {
+            MeasurementDiaryEntry(row, featured = false, deleting = deleting, onDelete = onDelete)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun MeasurementDiaryEntry(
+    row: MeasurementHistoryRow,
+    featured: Boolean,
+    deleting: Boolean,
+    onDelete: (BodyMeasurementEntity) -> Unit,
+) {
+    val m = row.measurement
+    var menuOpen by remember(m.id) { mutableStateOf(false) }
+    val details = listOf(
+        "Talia" to m.waistCm, "Biodra" to m.hipsCm, "Klatka" to m.chestCm,
+        "Ramię" to m.armsCm, "Udo" to m.thighsCm,
+    ).filter { it.second > 0 }.joinToString(" · ") { (label, cm) -> "$label: $cm cm" }
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("measurement_item_${m.id}")
+            .padding(horizontal = if (featured) 12.dp else 4.dp, vertical = if (featured) 14.dp else 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (featured) {
+            MangoSectionArt(R.drawable.fit_clay_measure, MaterialTheme.colorScheme.primary, size = 40.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (featured) {
+                Text("Najnowszy pomiar", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("${m.weightKg} kg",
+                style = if (featured) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(row.displayDate, style = MaterialTheme.typography.bodyMedium)
+            Text(if (m.source == "HEALTH_CONNECT") "Health Connect" else "Ręczny",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (details.isNotEmpty()) {
+                Text(details, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Box {
+            IconButton(
+                enabled = !deleting, onClick = { menuOpen = true },
+                modifier = Modifier.testTag("measurement_menu_${m.id}"),
+            ) {
+                androidx.compose.material3.Icon(
+                    Icons.Default.MoreVert, contentDescription = "Opcje pomiaru z ${row.displayDate}",
+                )
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Usuń") },
+                    enabled = !deleting,
+                    modifier = Modifier.testTag("delete_measurement_${m.id}"),
+                    onClick = { menuOpen = false; onDelete(m) },
+                )
+            }
+        }
+    }
 }
 
 @Composable

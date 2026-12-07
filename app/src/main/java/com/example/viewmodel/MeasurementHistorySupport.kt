@@ -8,6 +8,7 @@ import java.time.format.ResolverStyle
 internal data class MeasurementHistoryRow(
     val measurement: BodyMeasurementEntity,
     val displayDate: String,
+    val hasKnownDate: Boolean,
 )
 
 internal object MeasurementHistorySupport {
@@ -30,5 +31,5 @@ internal object MeasurementHistorySupport {
                     .thenByDescending { it.first.timestamp.takeIf { time -> time > 0L } }
                     .thenByDescending { it.first.id }
             )
-            .map { (row, day) -> MeasurementHistoryRow(row, day?.format(display) ?: row.date) }
+            .map { (row, day) -> MeasurementHistoryRow(row, day?.format(display) ?: row.date, hasKnownDate = day != null) }
 }

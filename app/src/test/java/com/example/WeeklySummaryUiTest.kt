@@ -45,7 +45,7 @@ class WeeklySummaryUiTest {
         compose.runOnIdle { assertEquals("2026-12-03", openedDate) }
     }
 
-    @Test fun drinkColorsHaveTextLabelsAndChartAccessibilityDescriptions() {
+    @Test fun drinkVesselsHaveTextLabelsAndChartAccessibilityDescriptions() {
         val start = LocalDate.parse("2026-12-01")
         val dates = (0L..6L).map(start::plusDays)
         val day = BeverageBalance(250, 150, 100)
@@ -58,6 +58,8 @@ class WeeklySummaryUiTest {
                 }
             }
         }
+        compose.onNodeWithTag("hydration_water_glass").assertExists()
+        compose.onNodeWithTag("hydration_other_mug").assertExists()
         compose.onNodeWithText("Woda: 250 ml").assertExists()
         compose.onNodeWithText("Inne napoje: 150 ml").assertExists()
         compose.onNodeWithText("Bez kategorii: 100 ml").assertExists()

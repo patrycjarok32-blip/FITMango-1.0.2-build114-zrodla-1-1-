@@ -1,11 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +23,6 @@ fun StudioHydrationCards(viewModel: DietaViewModel, details: @Composable () -> U
     val days by viewModel.habits.days.collectAsStateWithLifecycle()
     val logs by viewModel.beverageLogs.collectAsStateWithLifecycle()
     val balance = remember(logs) { BeverageBalanceSupport.current(logs) }
-    val water = balance.waterMl
     val intake = balance.totalMl
     val taken by viewModel.creatineTakenToday.collectAsStateWithLifecycle()
     val goal = days.find { it.date == date }?.waterGoal ?: 2500
@@ -54,30 +48,10 @@ fun StudioHydrationCards(viewModel: DietaViewModel, details: @Composable () -> U
                         Text("Nawodnienie", color = WaterAccent, style = MaterialTheme.typography.titleSmall)
                     }
                     Text("$intake / $goal ml łącznie", style = MaterialTheme.typography.bodyMedium)
-                    val fill = mangoFloat((water / goal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f))
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier.size(width = 34.dp, height = 48.dp)
-                                .clip(RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp, topStart = 3.dp, topEnd = 3.dp))
-                                .background(WaterAccent.copy(alpha = 0.12f))
-                                .testTag("hydration_animated_glass")
-                        ) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val waterHeight = size.height * fill
-                                drawRect(
-                                    color = WaterAccent.copy(alpha = 0.72f),
-                                    topLeft = Offset(0f, size.height - waterHeight),
-                                    size = androidx.compose.ui.geometry.Size(size.width, waterHeight)
-                                )
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            BeverageBalanceMeter(balance, goal)
-                            Text("${(intake / goal.coerceAtLeast(1).toDouble() * 100).toInt()}% celu",
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    BeverageBreakdown(balance)
+                    BeverageBalanceMeter(balance, goal)
+                    Text("${(intake / goal.coerceAtLeast(1).toDouble() * 100).toInt()}% celu",
+                        style = MaterialTheme.typography.labelSmall)
+                    BeverageBreakdown(balance, waterGoalMl = goal, waterVesselTag = "hydration_animated_glass")
                     Row {
                         TextButton(onClick = { viewModel.addSpecificBeverage("Woda", 250) { error = it } },
                             modifier = Modifier.weight(1f).testTag("compact_water_add"), contentPadding = PaddingValues(0.dp)) { Text("+250", color = WaterAccent) }
