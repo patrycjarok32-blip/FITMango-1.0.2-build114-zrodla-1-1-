@@ -50,6 +50,8 @@ class SportsControlsUiTest {
                 )
             }
         }
+        compose.onNodeWithTag("sport_watch_sync_status").assertExists()
+        compose.onNodeWithTag("sport_recorded_toggle").performClick()
         compose.onNodeWithText("Z zegarka").assertExists()
         compose.onNodeWithText("Niepowiązana z planem").assertExists()
         compose.onNodeWithText("Połącz z sesją").assertExists()
@@ -84,6 +86,34 @@ class SportsControlsUiTest {
         compose.onNodeWithTag("sport_watch_confirm").performClick()
         compose.onNodeWithText("Zaliczono: Long Run").assertExists()
         compose.onNodeWithTag("sport_watch_link_watch-run").assertDoesNotExist()
+    }
+
+    @Test fun compactSyncLinkRequiresExplicitSelectionAndDoesNotDuplicateHistory() {
+        val day = java.time.LocalDate.of(2025, 10, 19)
+        val start = day.atTime(18, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val record = com.example.viewmodel.SportSession("watch-run", "Bieganie", start.toString(),
+            start.plusSeconds(3600).toString(), "Health Connect", distanceKm = 10.0)
+        val data = androidx.compose.runtime.mutableStateOf(com.example.viewmodel.SportsData(
+            history = listOf(record), updated = start.plusSeconds(3700).toEpochMilli(),
+            plans = listOf(
+                com.example.viewmodel.SportPlan(day.toString(), "Long Run", false, category = "Cardio", sessionId = "long"),
+                com.example.viewmodel.SportPlan(day.toString(), "Easy Run", false, category = "Cardio", sessionId = "easy"),
+            ),
+        ))
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.SportWatchSyncStatus(data.value, emptyList(), false) { plan, activity ->
+                    data.value = data.value.copy(linkedActivities = mapOf(plan to activity))
+                }
+            }
+        }
+        compose.onNodeWithTag("sport_sync_link").performClick()
+        compose.onNodeWithTag("sport_watch_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("sport_watch_option_long").performClick()
+        compose.onNodeWithTag("sport_watch_confirm").performClick()
+        compose.onNodeWithText("Zaliczono: Long Run", substring = true).assertExists()
+        compose.onNodeWithTag("sport_sync_link").assertDoesNotExist()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(record), data.value.history) }
     }
 
     @get:Rule val compose = createComposeRule()

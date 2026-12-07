@@ -8,20 +8,22 @@ import com.example.data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.util.UUID
 
 /** Dated snapshots independent of the reusable weekly planner. No credentials. */
-class HabitsDiary(context: Context, repository: DietaRepository, date: StateFlow<String>, private val scope: CoroutineScope) {
+class HabitsDiary(context: Context, private val repository: DietaRepository, private val date: StateFlow<String>, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("FITMangoHabits", Context.MODE_PRIVATE)
+    private val daysLock = Any()
     private val revision = MutableStateFlow(0)
     private val _days = MutableStateFlow(readDays())
     val days: StateFlow<List<HabitDay>> = _days.asStateFlow()
     private data class Source(val meals: List<MealPlanEntity>, val recipes: List<RecipeEntity>, val ingredients: List<RecipeIngredientEntity>, val drinks: List<BeverageLogEntity>, val profile: UserProfileEntity?)
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == "days") scope.launch(Dispatchers.Default) { _days.value = readDays() }
+        if (key == null || key == "days") scope.launch(Dispatchers.Default) { synchronized(daysLock) { _days.value = readDays() } }
         if (key == null || key != "days") revision.value += 1
     }
     init {
@@ -38,18 +40,64 @@ class HabitsDiary(context: Context, repository: DietaRepository, date: StateFlow
                         grams = if (override.has("grams")) override.getDouble("grams").toFloat() * entry.portionScale / override.optDouble("portionScale", 1.0).toFloat() else entry.grams)
                 } + manual(today)
                 val nutrition = completed.map { meal -> IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, s.recipes.find { it.id == meal.recipeId }, s.ingredients) }
+                val portions = completed.zip(nutrition, HistoricalPortionSupport::captured)
                 val day = HabitDay(today, nutrition.sumOf { it.calories ?: 0 }, nutrition.sumOf { (it.protein ?: 0).toInt() },
                     nutrition.sumOf { (it.carbs ?: 0).toInt() }, nutrition.sumOf { (it.fat ?: 0).toInt() },
                     s.drinks.filter { it.date == today }.sumOf { it.amountMl }, s.profile?.targetCalories ?: 2000,
                     prefs.getInt("produceGoal", 400), prefs.getInt("waterGoal", 2500),
-                    completed.mapIndexed { i, meal -> "${meal.recipeTitle} • ${nutrition[i].calories ?: 0} kcal • ${MealPlannerSupport.formatServingsLabel(meal.servings)}${if (nutrition[i].isPartial) " • niepełne dane" else ""}" }, adjusted, nutritionComplete = nutrition.none { it.isPartial || it.calories == null })
-                val updated = (readDays().filter { it.date != today } + day).sortedByDescending { it.date }.take(730)
-                val json = encodeDays(updated)
-                if (prefs.getString("days", "") != json) prefs.edit().putString("days", json).apply()
-                _days.value = updated
+                    portions.map { it.label }, adjusted, nutritionComplete = nutrition.none { it.isPartial || it.calories == null }, historicPortions = portions)
+                synchronized(daysLock) {
+                    // Date can advance while a snapshot is being calculated.
+                    if (date.value == today) replaceLocked(readDays(), day, durable = false)
+                }
             }
         }
     }
+    /** Older backups have no individual nutrition. Use remaining completed rows only on an exact match. */
+    suspend fun editableHistoricalPortions(day: HabitDay): List<HistoricMealPortion> {
+        if (day.date >= date.value || day.meals.isEmpty()) return emptyList()
+        if (day.historicPortions.isNotEmpty()) return day.historicPortions
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val rows = repository.allMealPlans.first().filter { it.isCompleted && it.completedDate == day.date }
+            if (rows.isEmpty()) return@withContext emptyList()
+            val recipes = repository.allRecipes.first().associateBy { it.id }
+            val ingredients = repository.allRecipeIngredients.first()
+            val candidates = rows.map { row ->
+                HistoricalPortionSupport.captured(row,
+                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(row, recipes[row.recipeId], ingredients))
+            }
+            HistoricalPortionSupport.reliableLegacy(day, candidates)
+        }
+    }
+
+    /** The completed day's snapshot is authoritative for History and reports. No recipe/plan changes. */
+    suspend fun changeHistoricalPortion(original: HabitDay, mealId: Long, servings: Float): HabitDay? =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            com.example.data.PersonalDataGate.mutex.withLock {
+                val entries = editableHistoricalPortions(original)
+                val edited = HistoricalPortionSupport.adjust(original, entries, mealId, servings)
+                    ?: return@withLock null
+                synchronized(daysLock) {
+                    val latest = readDays()
+                    if (original.date >= date.value || latest.firstOrNull { it.date == original.date } != original) null
+                    else if (replaceLocked(latest, edited, durable = true)) edited else null
+                }
+            }
+        }
+
+    private fun replaceLocked(previous: List<HabitDay>, day: HabitDay, durable: Boolean): Boolean {
+        val updated = (previous.filter { it.date != day.date } + day).sortedByDescending { it.date }.take(730)
+        val json = encodeDays(updated)
+        if (prefs.getString("days", "") != json) {
+            val edit = prefs.edit().putString("days", json)
+            if (durable) {
+                if (!edit.commit()) return false
+            } else edit.apply()
+        }
+        _days.value = updated
+        return true
+    }
+
     fun setGoals(produce: Int, water: Int) {
         require(produce in 100..2000 && water in 250..10000)
         prefs.edit().putInt("produceGoal", produce).putInt("waterGoal", water).apply(); refresh()
@@ -68,7 +116,7 @@ class HabitsDiary(context: Context, repository: DietaRepository, date: StateFlow
         day.put(entry.key, value); all.put(date, day)
         prefs.edit().putString("overrides", trimDates(all).toString()).apply(); refresh()
     }
-    fun refresh() { _days.value = readDays(); revision.value += 1 }
+    fun refresh() { synchronized(daysLock) { _days.value = readDays() }; revision.value += 1 }
     private fun trimDates(root: JSONObject): JSONObject {
         root.keys().asSequence().toList().sortedDescending().drop(730).forEach { root.remove(it) }
         return root
@@ -91,13 +139,37 @@ class HabitsDiary(context: Context, repository: DietaRepository, date: StateFlow
         private fun encodeDays(days: List<HabitDay>): String = JSONArray().apply { days.forEach { d ->
             put(JSONObject().put("date", d.date).put("calories", d.calories).put("protein", d.protein).put("carbs", d.carbs).put("fat", d.fat)
                 .put("drinksMl", d.drinksMl).put("targetCalories", d.targetCalories).put("produceGoal", d.produceGoal).put("waterGoal", d.waterGoal)
-                .put("nutritionComplete", d.nutritionComplete).put("meals", JSONArray(d.meals)).put("produce", encodeEntries(d.produce)))
+                .put("nutritionComplete", d.nutritionComplete).put("meals", JSONArray(d.meals)).put("produce", encodeEntries(d.produce))
+                .apply { if (d.historicPortions.isNotEmpty()) put("historicPortions", encodePortions(d.historicPortions)) })
         } }.toString()
         private fun decodeDays(json: String): List<HabitDay> { val a = JSONArray(json); return (0 until a.length()).map { i ->
             val d = a.getJSONObject(i); val meals = d.getJSONArray("meals")
             HabitDay(d.getString("date"), d.getInt("calories"), d.getInt("protein"), d.getInt("carbs"), d.getInt("fat"), d.getInt("drinksMl"),
-                d.getInt("targetCalories"), d.getInt("produceGoal"), d.getInt("waterGoal"), (0 until meals.length()).map { meals.getString(it) }, decodeEntries(d.getJSONArray("produce")), d.optBoolean("nutritionComplete", true))
+                d.getInt("targetCalories"), d.getInt("produceGoal"), d.getInt("waterGoal"), (0 until meals.length()).map { meals.getString(it) }, decodeEntries(d.getJSONArray("produce")), d.optBoolean("nutritionComplete", true),
+                decodePortions(d.optJSONArray("historicPortions") ?: JSONArray()))
         } }
+        private fun encodePortions(rows: List<HistoricMealPortion>): JSONArray = JSONArray().apply {
+            rows.forEach { m ->
+                put(JSONArray().put(m.id).put(m.title).put(m.basisServings).put(m.servings)
+                    .put(m.kcal ?: JSONObject.NULL).put(m.protein ?: JSONObject.NULL)
+                    .put(m.carbs ?: JSONObject.NULL).put(m.fat ?: JSONObject.NULL).put(m.partial))
+            }
+        }
+
+        private fun decodePortions(a: JSONArray): List<HistoricMealPortion> {
+            require(a.length() <= 1000)
+            return (0 until a.length()).map {
+                val r = a.getJSONArray(it)
+                require(r.length() == 9)
+                fun n(index: Int): Int? = if (r.isNull(index)) null else r.getInt(index).also { value -> require(value >= 0) }
+                HistoricMealPortion(r.getLong(0), r.getString(1), r.getDouble(2).toFloat(), r.getDouble(3).toFloat(),
+                    n(4), n(5), n(6), n(7), r.getBoolean(8)).also { row ->
+                    require(row.id > 0 && row.basisServings.isFinite() && row.basisServings > 0 &&
+                        row.servings.isFinite() && row.servings > 0)
+                }
+            }
+        }
+
         fun export(context: Context): String {
             val p = context.getSharedPreferences("FITMangoHabits", Context.MODE_PRIVATE)
             return JSONObject().put("days", JSONArray(p.getString("days", "[]"))).put("manual", JSONObject(p.getString("manual", "{}")))
@@ -110,6 +182,7 @@ class HabitsDiary(context: Context, repository: DietaRepository, date: StateFlow
             require(days.map { it.date }.distinct().size == days.size)
             days.forEach { d -> LocalDate.parse(d.date); require(listOf(d.calories, d.protein, d.carbs, d.fat, d.drinksMl).all { it >= 0 })
                 require(d.produceGoal in 100..2000 && d.waterGoal in 250..10000 && d.meals.size <= 1000 && d.produce.size <= 10000)
+                if (d.historicPortions.isNotEmpty()) require(HistoricalPortionSupport.distinctAndConsistent(d, d.historicPortions))
                 d.produce.forEach { e -> require(e.category in listOf("fruit", "vegetable", "other") && e.name.length <= 500 && e.portionScale.isFinite() && e.portionScale > 0 && (e.grams == null || e.grams.isFinite() && e.grams in 0f..100000f)) }
             }
             require(root.getInt("produceGoal") in 100..2000 && root.getInt("waterGoal") in 250..10000)

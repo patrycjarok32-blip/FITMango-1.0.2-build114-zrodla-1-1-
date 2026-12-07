@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.hasAnyAncestor
@@ -522,6 +523,15 @@ class IngredientSubstitutionVerificationTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.onAllNodesWithTag("swap_meal_nutrition_preview").fetchSemanticsNodes().isNotEmpty()
         }
+        composeTestRule.onNodeWithTag("swap_delta_kcal").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("swap_delta_protein").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("swap_scope_this_meal").performScrollTo().assertIsSelected()
+        composeTestRule.onNodeWithTag("save_to_original_recipe_checkbox").performScrollTo().performClick().assertIsSelected()
+        composeTestRule.onNodeWithTag("swap_scope_this_meal").performScrollTo().performClick().assertIsSelected()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onAllNodesWithTag("swap_meal_nutrition_preview").fetchSemanticsNodes().isNotEmpty()
+        }
         assertTrue(dao.ingredientsForRecipeDirect(-wedMeal.id).isEmpty())
 
         // Confirm replacement
@@ -542,6 +552,7 @@ class IngredientSubstitutionVerificationTest {
         // Verify the replacement and original caption in the saved meal, not the preview.
         composeTestRule.onNode(replacementInMeal).assertIsDisplayed()
         composeTestRule.onNode(originalInMeal).assertIsDisplayed()
+        assertEquals(recipe.ingredients, dao.getAllRecipes().first().first { it.id == recipeId }.ingredients)
 
         // Verify shopping list contains "Kasza bulgur" (80 g) and NOT "Ryż biały"
         var shoppingItems = emptyList<com.example.data.ShoppingItemEntity>()

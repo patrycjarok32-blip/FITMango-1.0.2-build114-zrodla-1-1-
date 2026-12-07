@@ -88,4 +88,56 @@ class HabitsDiaryTest {
     @Test fun invalidBackupCannotReplaceDiary() {
         assertTrue(runCatching { HabitsDiary.validate("{\"days\":[]}") }.isFailure)
     }
+
+    @Test fun correctionSurvivesRecipeChangesAndBackupAndOnlyAffectedDateNeedsReapproval(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        HabitsDiary.restore(context, "")
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val repo = DietaRepository(db.dietaDao())
+            val recipeId = repo.insertRecipe(RecipeEntity(title = "Obiad", description = "", ingredients = "",
+                instructions = "", calories = 400, protein = 40, carbs = 40, fat = 10, category = "Obiad"))
+            val mealId = db.dietaDao().insertMealPlan(MealPlanEntity(dayOfWeek = "2026-10-07", mealType = "Obiad",
+                recipeId = recipeId, recipeTitle = "Obiad", servings = 1f, calories = 400,
+                isCompleted = true, completedDate = "2026-10-07"))
+            db.dietaDao().insertMealPlan(MealPlanEntity(dayOfWeek = "2026-10-08", mealType = "Obiad",
+                recipeId = recipeId, recipeTitle = "Obiad", servings = 1f, calories = 400,
+                isCompleted = true, completedDate = "2026-10-08"))
+            val date = MutableStateFlow("2026-10-07")
+            val diary = HabitsDiary(context, repo, date, scope)
+            suspend fun recorded(key: String): HabitDay = withTimeout(10000) {
+                diary.days.mapNotNull { list -> list.firstOrNull { it.date == key && it.historicPortions.isNotEmpty() } }.first()
+            }
+            val original = recorded(date.value)
+            date.value = "2026-10-08"
+            val unchanged = recorded(date.value)
+            date.value = "2026-10-09"
+            val closed = WeeklyEnergyDiary(context, scope)
+            val today = java.time.LocalDate.parse(date.value)
+            closed.confirmFood(original, today)
+            closed.confirmFood(unchanged, today)
+            // The historical correction still uses 400 kcal, even if the saved recipe now says 800.
+            val recipe = repo.allRecipes.first().single()
+            db.dietaDao().updateRecipe(recipe.copy(calories = 800))
+            val adjusted = requireNotNull(diary.changeHistoricalPortion(original, mealId, 0.5f))
+            assertEquals(200, adjusted.calories)
+            assertEquals(20, adjusted.protein)
+            assertEquals(unchanged, recorded(unchanged.date))
+            assertFalse(WeeklyEnergySupport.isFoodConfirmed(adjusted, closed.confirmations.value.first { it.date == original.date }))
+            assertTrue(WeeklyEnergySupport.isFoodConfirmed(unchanged, closed.confirmations.value.first { it.date == unchanged.date }))
+            assertEquals(1f, repo.allMealPlans.first().first { it.id == mealId }.servings, 0f)
+            assertNull(diary.changeHistoricalPortion(original, mealId, 0.25f))
+            val backup = HabitsDiary.export(context)
+            HabitsDiary.validate(backup)
+            scope.cancel()
+            HabitsDiary.restore(context, "")
+            HabitsDiary.restore(context, backup)
+            val restart = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val restored = HabitsDiary(context, repo, date, restart).days.value.first { it.date == original.date }
+                assertEquals(adjusted, restored)
+            } finally { restart.cancel() }
+        } finally { scope.cancel(); db.close(); HabitsDiary.restore(context, "") }
+    }
 }

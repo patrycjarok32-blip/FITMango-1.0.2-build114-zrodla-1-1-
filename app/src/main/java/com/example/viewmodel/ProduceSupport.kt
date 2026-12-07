@@ -6,7 +6,8 @@ import java.text.Normalizer
 data class ProduceEntry(val key: String, val name: String, val grams: Float?, val category: String, val automatic: Boolean, val portionScale: Float = 1f, val reviewed: Boolean = false)
 data class HabitDay(val date: String, val calories: Int, val protein: Int, val carbs: Int, val fat: Int,
     val drinksMl: Int, val targetCalories: Int, val produceGoal: Int, val waterGoal: Int,
-    val meals: List<String>, val produce: List<ProduceEntry>, val nutritionComplete: Boolean = true) {
+    val meals: List<String>, val produce: List<ProduceEntry>, val nutritionComplete: Boolean = true,
+    val historicPortions: List<HistoricMealPortion> = emptyList()) {
     val vegetableGrams get() = produce.filter { it.category == "vegetable" }.sumOf { (it.grams ?: 0f).toDouble() }.toInt()
     val fruitGrams get() = produce.filter { it.category == "fruit" }.sumOf { (it.grams ?: 0f).toDouble() }.toInt()
     val produceGrams get() = vegetableGrams + fruitGrams

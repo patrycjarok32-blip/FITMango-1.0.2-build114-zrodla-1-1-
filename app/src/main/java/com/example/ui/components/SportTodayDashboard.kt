@@ -36,7 +36,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     val active = summary.activeWorkout
     val next = summary.nextSession
     val restOnly = summary.isRestDay && summary.sessions.isEmpty() && active == null
-    var showRecorded by rememberSaveable { mutableStateOf(true) }
+    var showRecorded by rememberSaveable { mutableStateOf(false) }
     var showMore by rememberSaveable { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -44,6 +44,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 Text("Trening • Dzisiaj", style = MaterialTheme.typography.titleLarge)
             }
             Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))))
+            SportWatchSyncStatus(data, workouts, busy, onLinkActivity)
+
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("sport_today_next_session"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -142,7 +144,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
             }
             Text("Ikony pokazują typy zaplanowanych sesji. Dotknij dnia, aby zobaczyć szczegóły.", style = MaterialTheme.typography.labelSmall)
             if (recordedToday.isNotEmpty()) {
-                TextButton(onClick = { showRecorded = !showRecorded }) { Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})") }
+                TextButton(onClick = { showRecorded = !showRecorded }, modifier = Modifier.testTag("sport_recorded_toggle")) { Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})") }
             }
             if (recordedToday.isNotEmpty() && showRecorded) {
                 SportWatchActivities(recordedToday, data, workouts, busy, onLinkActivity)

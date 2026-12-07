@@ -29,7 +29,6 @@ internal fun SportWatchActivities(
 ) {
     if (records.isEmpty()) return
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var chosenId by rememberSaveable { mutableStateOf<String?>(null) }
     var newRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var newPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     val linked = remember(records, data) { records.associate { it.id to PlannedActivityMatching.planForRecord(it, data) } }
@@ -62,7 +61,7 @@ internal fun SportWatchActivities(
                         })
                 } else {
                     Text("Niepowiązana z planem", style = MaterialTheme.typography.labelMedium)
-                    TextButton(enabled = !busy, onClick = { pendingId = record.id; chosenId = null },
+                    TextButton(enabled = !busy, onClick = { pendingId = record.id },
                         modifier = Modifier.testTag("sport_watch_link_${record.id}")) {
                         Text("Połącz z sesją")
                     }
@@ -71,10 +70,26 @@ internal fun SportWatchActivities(
         }
     }
     val pending = records.firstOrNull { it.id == pendingId } ?: return
+    SportWatchLinkDialog(pending, data, workouts, busy, onClose = { pendingId = null }) { planId, recordId ->
+        newRecordId = recordId
+        newPlanId = planId
+        onLink(planId, recordId)
+    }
+}
+
+@Composable
+internal fun SportWatchLinkDialog(
+    pending: SportSession,
+    data: SportsData,
+    workouts: List<WorkoutSession>,
+    busy: Boolean,
+    onClose: () -> Unit,
+    onLink: (String, String) -> Unit,
+) {
+    var chosenId by rememberSaveable(pending.id) { mutableStateOf<String?>(null) }
     val options = remember(pending, data, workouts) { PlannedActivityMatching.linkOptions(pending, data, workouts) }
-    fun close() { pendingId = null; chosenId = null }
     AlertDialog(
-        onDismissRequest = ::close,
+        onDismissRequest = onClose,
         title = { Text("Połącz z sesją") },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
@@ -95,12 +110,10 @@ internal fun SportWatchActivities(
                 enabled = !busy && options.any { it.sessionId == chosenId },
                 onClick = {
                     val selected = options.firstOrNull { it.sessionId == chosenId } ?: return@TextButton
-                    newRecordId = pending.id
-                    newPlanId = selected.sessionId
                     onLink(selected.sessionId, pending.id)
-                    close()
+                    onClose()
                 }, modifier = Modifier.testTag("sport_watch_confirm")) { Text("Potwierdź") }
         },
-        dismissButton = { TextButton(onClick = ::close) { Text(if (options.isEmpty()) "Zamknij" else "Anuluj") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(if (options.isEmpty()) "Zamknij" else "Anuluj") } },
     )
 }

@@ -8,6 +8,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +51,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun IngredientReplacementDialog(
     originalIngredientLine: String,
@@ -60,7 +66,9 @@ fun IngredientReplacementDialog(
     saving: Boolean = false,
     preparingMeal: Boolean = false,
     saveError: String? = null,
-    mealPreview: ((SubstituteCandidate, Float, String) -> String)? = null,
+    mealPreview: ((SubstituteCandidate, Float, String, Boolean) -> IngredientSwapNutritionPreview)? = null,
+    plannedServingLabel: String? = null,
+    hasOriginalRecipe: Boolean = true,
     onConfirmReplacement: (
         candidate: SubstituteCandidate,
         enteredQuantity: Float,
@@ -109,7 +117,29 @@ fun IngredientReplacementDialog(
             repairCalories = ""; repairProtein = ""; repairCarbs = ""; repairFat = ""
         }
     }
-    var saveToOriginalRecipe by remember { mutableStateOf(false) }
+    var saveToOriginalRecipe by remember(originalIngredientLine) { mutableStateOf(false) }
+    val plannedSwap = isForPlannedMeal && !isAddition
+    val saveToRecipe = plannedSwap && hasOriginalRecipe && saveToOriginalRecipe
+    val enteredAmount = quantityInput.replace(',', '.').toFloatOrNull()?.takeIf {
+        it.isFinite() && it >= 0.01f && it <= 100000f
+    }
+    val draftCandidate = repairedCandidate
+    val mismatchedUnit = plannedSwap && !isNutritionRepair && draftCandidate != null &&
+        listOf(draftCandidate.caloriesPer100g, draftCandidate.proteinPer100g,
+            draftCandidate.carbsPer100g, draftCandidate.fatPer100g).any { it != null } &&
+        IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(draftCandidate.defaultUnit) != selectedUnit
+    val previewDraft = remember(mealPreview, draftCandidate, enteredAmount, selectedUnit, saveToRecipe, mismatchedUnit) {
+        mutableStateOf<IngredientSwapNutritionPreview?>(null)
+    }
+    LaunchedEffect(previewDraft) {
+        if (mealPreview != null && draftCandidate != null && enteredAmount != null && !mismatchedUnit) {
+            kotlinx.coroutines.delay(150)
+            previewDraft.value = withContext(Dispatchers.Default) {
+                mealPreview(draftCandidate, enteredAmount, selectedUnit, saveToRecipe)
+            }
+        }
+    }
+    val quantityEditor = remember { BringIntoViewRequester() }
 
     val preferencesRevision by viewModel.usability.revision.collectAsState()
     val recentProducts = remember(preferencesRevision) { viewModel.usability.recent() }
@@ -233,19 +263,6 @@ fun IngredientReplacementDialog(
                 selectedCandidate?.let { product ->
                     TextButton(onClick = { viewModel.usability.toggleFavorite(product) }) {
                         Text(if (viewModel.usability.isFavorite(product)) "★ Usuń z ulubionych produktów" else "☆ Ulubiony produkt")
-                    }
-                    val amount = quantityInput.replace(',', '.').toFloatOrNull()
-                    if (amount != null && amount.isFinite() && amount > 0 && amount <= 100000) {
-                        mealPreview?.let { preview ->
-                            val previewCandidate = repairedCandidate ?: product
-                            val previewUnit = selectedUnit
-                            val line = remember(preview, previewCandidate, amount, previewUnit) { mutableStateOf<String?>(null) }
-                            LaunchedEffect(line) {
-                                kotlinx.coroutines.delay(150)
-                                line.value = withContext(Dispatchers.Default) { preview(previewCandidate, amount, previewUnit) }
-                            }
-                            line.value?.let { Text(it, modifier = Modifier.testTag("swap_meal_nutrition_preview"), style = MaterialTheme.typography.bodySmall) }
-                        }
                     }
                 }
                 if (isAddition) {
@@ -681,7 +698,13 @@ fun IngredientReplacementDialog(
                 }
 
                 // 4. Quantity Editor (grams or millilitres) & Original vs Replacement Preview
-                val enteredQtyFloat = quantityInput.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: initialQty
+                val enteredQtyFloat = enteredAmount ?: 0f
+                LaunchedEffect(plannedSwap, selectedCandidate) {
+                    if (plannedSwap && selectedCandidate != null) {
+                        withFrameNanos { }
+                        quantityEditor.bringIntoView()
+                    }
+                }
                 Surface(
                     color = MutedSurface2,
                     shape = RoundedCornerShape(14.dp),
@@ -692,7 +715,7 @@ fun IngredientReplacementDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(quantityEditor),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -744,7 +767,7 @@ fun IngredientReplacementDialog(
                                 replacementQty = enteredQtyFloat,
                                 replacementUnit = selectedUnit
                             )
-                            val scaledMacros = candidate.nutritionForQuantity(enteredQtyFloat)
+                            val scaledMacros = (repairedCandidate ?: candidate).nutritionForQuantity(enteredQtyFloat)
 
                             Column(
                                 modifier = Modifier
@@ -758,12 +781,16 @@ fun IngredientReplacementDialog(
                                     color = Cream.copy(alpha = 0.75f)
                                 )
                                 Text(
-                                    text = if (isAddition) "Produkt: $repFormatted" else "Zamiennik: $repFormatted",
+                                    text = when {
+                                        enteredAmount == null -> candidate.name
+                                        isAddition -> "Produkt: $repFormatted"
+                                        else -> "Zamiennik: $repFormatted"
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MangoYellow
                                 )
-                                Text(
+                                if (enteredAmount != null && !mismatchedUnit) Text(
                                     text = formatCandidateScaledNutritionLine(scaledMacros, enteredQtyFloat, selectedUnit),
                                     fontSize = 11.sp,
                                     color = LeafGreen,
@@ -772,28 +799,21 @@ fun IngredientReplacementDialog(
                             }
                         }
 
-                        if (isForPlannedMeal && !isAddition) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { saveToOriginalRecipe = !saveToOriginalRecipe }
-                                    .testTag("save_to_original_recipe_checkbox")
-                            ) {
-                                Checkbox(
-                                    checked = saveToOriginalRecipe,
-                                    onCheckedChange = { saveToOriginalRecipe = it },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = JuicyOrange,
-                                        uncheckedColor = GoldAccent
-                                    )
+                        if (plannedSwap && selectedCandidate != null) {
+                            val change = previewDraft.value
+                            when {
+                                mismatchedUnit -> Text(
+                                    "Dane produktu są na 100 ${IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(draftCandidate?.defaultUnit.orEmpty())}. Wybierz tę samą jednostkę; nie przeliczamy gramów na mililitry.",
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
-                                Text(
-                                    text = "Zapisz zamiennik na stałe również w oryginalnym przepisie",
-                                    fontSize = 11.sp,
-                                    color = Cream.copy(alpha = 0.85f)
-                                )
+                                enteredAmount == null -> Text("Podaj poprawną ilość do przeliczenia.", style = MaterialTheme.typography.bodySmall)
+                                mealPreview != null || preparingMeal -> {
+                                    if (change == null) Text("Przeliczam porcję…", style = MaterialTheme.typography.bodySmall)
+                                    else IngredientSwapDifference(change, plannedServingLabel)
+                                }
                             }
+                            if (hasOriginalRecipe) SwapScopeOptions(saveToRecipe, !saving) { saveToOriginalRecipe = it }
+                            else Text("Zamiana dotyczy tylko tego posiłku.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -802,15 +822,16 @@ fun IngredientReplacementDialog(
         confirmButton = {
             saveError?.let { Text(it) }
             MangoPrimaryButton(
-                text = if (saving) "Zapisywanie…" else if (preparingMeal) "Wczytywanie posiłku…" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else "Zatwierdź zamianę",
-                enabled = !saving && !preparingMeal && repairComplete && selectedCandidate != null && (quantityInput.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it <= 100000 } ?: 0f) > 0f,
+                text = if (saving) "Zapisywanie…" else if (preparingMeal) "Wczytywanie posiłku…" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else if (saveToRecipe) "Zapisz w posiłku i przepisie" else if (plannedSwap) "Zapisz w posiłku" else "Zatwierdź zamianę",
+                enabled = !saving && !preparingMeal && repairComplete && draftCandidate != null && enteredAmount != null &&
+                    !mismatchedUnit && (mealPreview == null || previewDraft.value != null),
                 modifier = Modifier.testTag("confirm_swap_button"),
                 onClick = {
                     val candidate = repairedCandidate ?: return@MangoPrimaryButton
-                    val qty = quantityInput.replace(',', '.').toFloatOrNull() ?: return@MangoPrimaryButton
+                    val qty = enteredAmount ?: return@MangoPrimaryButton
                     val last = viewModel.usability.lastPortion(candidate)?.takeIf { it.second == selectedUnit }?.first
                     quantityGuard.run(candidate, qty, selectedUnit, last) {
-                        onConfirmReplacement(candidate, qty, selectedUnit, saveToOriginalRecipe)
+                        onConfirmReplacement(candidate, qty, selectedUnit, saveToRecipe)
                     }
                 }
             )
@@ -825,6 +846,56 @@ fun IngredientReplacementDialog(
         }
     )
     QuantityReviewPrompt(quantityGuard)
+}
+
+@Composable
+internal fun IngredientSwapDifference(change: IngredientSwapNutritionPreview, servingLabel: String?) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("swap_meal_nutrition_preview"),
+        shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (servingLabel == null) "Różnica dla tego posiłku" else "Różnica dla tego posiłku • $servingLabel",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text("Kalorie: ${change.deltaLabel(change.caloriesChange, "kcal")}",
+                modifier = Modifier.testTag("swap_delta_kcal"), fontWeight = FontWeight.Bold)
+            Text("Białko: ${change.deltaLabel(change.proteinChange, "g")}",
+                modifier = Modifier.testTag("swap_delta_protein"), fontWeight = FontWeight.Bold)
+            fun amount(value: Int?) = value?.toString() ?: "—"
+            Text("Cały posiłek: ${amount(change.before.calories)} → ${amount(change.after.calories)} kcal · " +
+                "Białko: ${amount(change.before.protein)} → ${amount(change.after.protein)} g",
+                style = MaterialTheme.typography.bodySmall)
+            if (change.hasIncompleteData) Text(
+                "Część danych jest niepełna. Pokazane sumy mogą być szacunkowe; nie liczymy braków jako zera.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SwapScopeOptions(saveToRecipe: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Gdzie zapisać zamianę?", style = MaterialTheme.typography.titleSmall)
+        listOf(false to "Tylko ten posiłek", true to "Zapisz też w przepisie").forEach { (recipe, label) ->
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .selectable(selected = saveToRecipe == recipe, enabled = enabled, role = Role.RadioButton,
+                        onClick = { onSelect(recipe) })
+                    .testTag(if (recipe) "save_to_original_recipe_checkbox" else "swap_scope_this_meal")
+                    .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(selected = saveToRecipe == recipe, onClick = null, enabled = enabled)
+                Text(label, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Text(if (saveToRecipe) "Zmieni też przepis bazowy i może wpłynąć na inne posiłki z tego przepisu."
+            else "Oryginalny przepis pozostanie bez zmian.", style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

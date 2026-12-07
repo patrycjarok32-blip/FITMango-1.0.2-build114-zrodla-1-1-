@@ -136,22 +136,89 @@ class UsabilityPreferences(context: Context) {
     fun setRecipe(id: Long, minutes: Int?, noCook: Boolean, work: Boolean) { prefs.edit().putInt("minutes_$id", minutes ?: -1).putBoolean("tag_${id}_nocook", noCook).putBoolean("tag_${id}_work", work).apply(); changed() }
 }
 
-object MealChangePreview {
-    fun calculate(meal: MealPlanEntity, recipe: RecipeEntity?, rows: List<RecipeIngredientEntity>, target: String, candidate: SubstituteCandidate, amount: Float, unit: String): ScaledMealNutrition {
-        val parsed = MealPlannerSupport.parseSingleIngredientLine(target)
-        val name = parsed.name.ifBlank { target }
-        val existing = IngredientSubstitutionSupport.getSubstitutionsForMeal(meal.id, rows)
-            .find { IngredientSubstitutionSupport.normalizeIngredientKey(it.originalIngredientName) == IngredientSubstitutionSupport.normalizeIngredientKey(name) }
-        val base = MealPlannerSupport.parseRecipeIngredients(recipe?.ingredients.orEmpty(), rows.filter { it.recipeId == recipe?.id })
-            .find { IngredientSubstitutionSupport.normalizeIngredientKey(it.name) == IngredientSubstitutionSupport.normalizeIngredientKey(name) }
-        val encoded = IngredientSubstitutionSupport.encodeMealSubstitutionEntity(existingId = existing?.entityId ?: 0L,
-            mealPlanId = meal.id, originalIngredientName = existing?.originalIngredientName ?: name,
-            originalBaseQuantity = base?.baseQuantity?.div(RecipePortionSupport.batchSize(recipe))
-                ?: existing?.originalBaseQuantity ?: (parsed.baseQuantity ?: amount) / MealPlannerSupport.safeServings(meal.servings),
-            originalUnit = existing?.originalUnit ?: base?.unit ?: unit, candidate = candidate,
-            baseQuantityPerServing = amount / MealPlannerSupport.safeServings(meal.servings), unit = unit)
-        return IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows.filterNot { existing != null && it.id == existing.entityId } + encoded)
+data class IngredientSwapNutritionPreview(
+    val before: ScaledMealNutrition,
+    val after: ScaledMealNutrition,
+) {
+    // Partial totals can be lower bounds. Subtracting them would present a false
+    // gain/loss if a nutrient is unavailable for one of the two meals.
+    private val comparable = !before.isPartial && !after.isPartial
+    private fun difference(a: Int?, b: Int?): Long? =
+        if (!comparable || a == null || b == null) null else b.toLong() - a.toLong()
+
+    val caloriesChange get() = difference(before.calories, after.calories)
+    val proteinChange get() = difference(before.protein, after.protein)
+    val hasIncompleteData get() = !comparable || caloriesChange == null || proteinChange == null
+
+    fun deltaLabel(value: Long?, unit: String): String = when {
+        value == null -> "brak pełnych danych"
+        value > 0 -> "+$value $unit"
+        value < 0 -> "−${-value} $unit"
+        else -> "0 $unit"
     }
+}
+
+object MealChangePreview {
+    fun calculate(
+        meal: MealPlanEntity, recipe: RecipeEntity?, rows: List<RecipeIngredientEntity>,
+        target: String, candidate: SubstituteCandidate, amount: Float, unit: String,
+        saveToRecipe: Boolean = false,
+    ): ScaledMealNutrition {
+        val parsed = MealPlannerSupport.parseSingleIngredientLine(target)
+        val name = parsed.name.ifBlank { target.trim() }
+        val structured = rows.filter { it.recipeId == recipe?.id }
+        val normalizedUnit = IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(unit)
+        val safeAmount = amount.coerceAtLeast(0.01f)
+        val servings = MealPlannerSupport.safeServings(meal.servings)
+        val batchSize = RecipePortionSupport.batchSize(recipe)
+        fun key(raw: String) = IngredientSubstitutionSupport.normalizeIngredientKey(raw)
+
+        val overrides = IngredientSubstitutionSupport.getSubstitutionsForMeal(meal.id, rows)
+        val existing = overrides.find { key(it.originalIngredientName) == key(name) }
+            ?: overrides.find { !IngredientSubstitutionSupport.isExtra(it) &&
+                IngredientSubstitutionSupport.ingredientNamesMatch(it.originalIngredientName, name) }
+        val originalName = existing?.originalIngredientName ?: name
+        val ingredients = MealPlannerSupport.parseRecipeIngredients(recipe?.ingredients.orEmpty(), structured)
+        val base = ingredients.find { key(it.name) == key(originalName) }
+            ?: ingredients.find { IngredientSubstitutionSupport.ingredientNamesMatch(it.name, originalName) }
+        val baseName = existing?.originalIngredientName ?: base?.name ?: name
+        val baseWeight = base?.baseQuantity?.div(batchSize)
+            ?: existing?.originalBaseQuantity ?: (parsed.baseQuantity ?: safeAmount) / servings
+        val baseUnit = existing?.originalUnit ?: base?.unit?.ifBlank { normalizedUnit } ?: normalizedUnit
+        val newAmountPerServing = safeAmount / servings
+        val otherRows = rows.filterNot { it.recipeId == -meal.id && existing != null && it.id == existing.entityId }
+
+        fun replacement(forName: String, baseAmount: Float, originalUnit: String) =
+            IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+                existingId = existing?.entityId ?: 0L, mealPlanId = meal.id,
+                originalIngredientName = forName, originalBaseQuantity = baseAmount,
+                originalUnit = originalUnit, candidate = candidate,
+                baseQuantityPerServing = newAmountPerServing, unit = normalizedUnit,
+            )
+
+        if (!saveToRecipe || recipe == null) {
+            return IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                meal, recipe, otherRows + replacement(baseName, baseWeight, baseUnit))
+        }
+
+        // Mirror the recipe save without writing anything: edit the full batch,
+        // replace the structured ingredient and attach this meal to its new name.
+        val batchAmount = newAmountPerServing * batchSize
+        val replacementName = candidate.name.trim()
+        val updated = IngredientSubstitutionSupport.replaceIngredientInRecipeEntity(
+            recipe, "$baseName — ${MealPlannerSupport.formatQuantityNumber(baseWeight * batchSize)} $baseUnit",
+            candidate, batchAmount, normalizedUnit, structured)
+        val updatedRows = otherRows.filterNot {
+            it.recipeId == recipe.id && key(it.foodName) in setOf(key(baseName), key(replacementName))
+        } + RecipeIngredientEntity(
+            recipeId = recipe.id, foodName = replacementName, quantity = batchAmount,
+            unit = normalizedUnit, grams = batchAmount, caloriesPer100g = candidate.caloriesPer100g ?: -1f,
+            proteinPer100g = candidate.proteinPer100g ?: -1f, carbsPer100g = candidate.carbsPer100g ?: -1f,
+            fatPer100g = candidate.fatPer100g ?: -1f,
+        ) + replacement(replacementName, newAmountPerServing, normalizedUnit)
+        return IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, updated, updatedRows)
+    }
+
     fun line(before: ScaledMealNutrition, after: ScaledMealNutrition): String {
         fun n(value: Int?) = value?.toString() ?: "?"
         return "Posiłek: ${n(before.calories)} → ${n(after.calories)} kcal\nB: ${n(before.protein)} → ${n(after.protein)} g • W: ${n(before.carbs)} → ${n(after.carbs)} g • T: ${n(before.fat)} → ${n(after.fat)} g" + if (after.isPartial) "\nSzacunek — część składników ma niepełne dane." else ""

@@ -1,0 +1,55 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.viewmodel.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+internal fun SportWatchSyncStatus(
+    data: SportsData,
+    workouts: List<WorkoutSession>,
+    busy: Boolean,
+    onLink: (String, String) -> Unit,
+) {
+    val sync = remember(data, workouts) { SportWatchSyncSupport.build(data, workouts) }
+    val zone = ZoneId.systemDefault()
+    val fmt = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm") }
+    var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val latest = sync.latest
+    val status = when {
+        latest != null -> {
+            val label = SportSessionPresentation.label(latest)
+            val day = Instant.parse(latest.start).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM"))
+            val plan = sync.matchedPlan
+            "$label ($day) · " + if (plan != null) "Zaliczono: ${plan.title}" else "Niepowiązana z planem"
+        }
+        sync.lastRead != null -> "Brak treningów w ostatnim odczycie."
+        else -> "Nie ma jeszcze odczytu treningów."
+    }
+    OutlinedCard(Modifier.fillMaxWidth().testTag("sport_watch_sync_status")) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(sync.lastRead?.let { "Health Connect · odczyt ${it.atZone(zone).format(fmt)}" } ?: "Health Connect",
+                    style = MaterialTheme.typography.titleSmall)
+                Text(status, style = MaterialTheme.typography.bodySmall)
+            }
+            if (sync.canLink && latest != null) {
+                TextButton(onClick = { pendingId = latest.id }, enabled = !busy,
+                    modifier = Modifier.testTag("sport_sync_link")) { Text("Połącz") }
+            }
+        }
+    }
+    if (latest != null && pendingId == latest.id) {
+        SportWatchLinkDialog(latest, data, workouts, busy, onClose = { pendingId = null }, onLink = onLink)
+    }
+}

@@ -1092,9 +1092,9 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
         val snapshot = swapNutrition.value
         val preview = remember(targetMealForSwap, swapRecipe, originalSwapLine, snapshot) {
             snapshot?.let { (_, rows, before) ->
-                { candidate: SubstituteCandidate, amount: Float, unit: String ->
-                    com.example.viewmodel.MealChangePreview.line(before, com.example.viewmodel.MealChangePreview.calculate(
-                        targetMealForSwap, swapRecipe, rows, originalSwapLine, candidate, amount, unit))
+                { candidate: SubstituteCandidate, amount: Float, unit: String, saveToRecipe: Boolean ->
+                    com.example.viewmodel.IngredientSwapNutritionPreview(before, com.example.viewmodel.MealChangePreview.calculate(
+                        targetMealForSwap, swapRecipe, rows, originalSwapLine, candidate, amount, unit, saveToRecipe))
                 }
             }
         }
@@ -1108,6 +1108,8 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             preparingMeal = snapshot == null,
             saveError = swapError,
             mealPreview = preview,
+            plannedServingLabel = MealPlannerSupport.formatServingsLabel(targetMealForSwap.servings),
+            hasOriginalRecipe = swapRecipe != null,
             isNutritionRepair = snapshot?.first == true,
             onConfirmReplacement = { candidate, enteredQuantity, enteredUnit, alsoSaveToOriginalRecipe ->
                 if (swapSaving || snapshot == null) return@IngredientReplacementDialog

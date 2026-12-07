@@ -22,6 +22,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.theme.*
 import com.example.viewmodel.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -172,6 +174,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
             Text("Warzywa: ${day.vegetableGrams} g • Owoce: ${day.fruitGrams} g")
             if (day.meals.isEmpty()) Text("Nie zapisano zjedzonych posiłków.")
             day.meals.forEach { entry -> Text("• " + if (approved) entry.removeSuffix(" • niepełne dane") else entry) }
+            if (selected < today && day.meals.isNotEmpty()) HistoricalPortionAction(viewModel.habits, day, approved)
             if (selected == today) Text("Dzisiaj • dzień w toku", style = MaterialTheme.typography.bodySmall)
             else if (approved) {
                 Text(if (day.nutritionComplete) "Posiłki zatwierdzone ✓" else "Posiłki zatwierdzone ✓ • wartości szacunkowe")
@@ -196,6 +199,87 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
             }) { Text("Zatwierdź") } },
             dismissButton = { TextButton(onClick = { confirmDate = null }) { Text("Anuluj") } })
     }
+}
+
+@Composable
+private fun HistoricalPortionAction(diary: HabitsDiary, day: HabitDay, approved: Boolean) {
+    val scope = rememberCoroutineScope()
+    var open by rememberSaveable(day.date) { mutableStateOf(false) }
+    var selectedId by rememberSaveable(day.date) { mutableStateOf<Long?>(null) }
+    var servingsText by rememberSaveable(day.date) { mutableStateOf("") }
+    var result by remember(day.date) { mutableStateOf<String?>(null) }
+    var saving by remember(day.date) { mutableStateOf(false) }
+    val entries by produceState<List<HistoricMealPortion>?>(null, day, open) {
+        value = if (!open) null else try {
+            diary.editableHistoricalPortions(day)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { emptyList() }
+    }
+    OutlinedButton(onClick = { selectedId = null; result = null; open = true },
+        modifier = Modifier.testTag("correct_historical_day")) { Text("Popraw ten dzień") }
+    result?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("historical_portion_result")) }
+    if (!open) return
+    val available = entries?.filter { it.kcal != null }
+    val meal = available?.firstOrNull { it.id == selectedId }
+    val preview = remember(day, entries, meal, servingsText) {
+        val servings = HistoricalPortionSupport.parseServings(servingsText)
+        if (meal != null && servings != null) HistoricalPortionSupport.adjust(day, entries.orEmpty(), meal.id, servings)
+        else null
+    }
+    AlertDialog(
+        onDismissRequest = { if (!saving) open = false },
+        title = { Text(if (meal == null) "Wybierz posiłek do poprawy" else "Popraw zjedzoną porcję") },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    available == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    available.isEmpty() -> Text("Brak wiarygodnego zapisu porcji i kalorii dla tego dnia. Nie zmieniamy historii na podstawie obecnego przepisu.")
+                    meal == null -> available.forEach { row ->
+                        OutlinedButton(onClick = { selectedId = row.id; servingsText = row.servings.toString().replace('.', ',') },
+                            modifier = Modifier.fillMaxWidth().testTag("historical_meal_${row.id}")) {
+                            Text(row.label)
+                        }
+                    }
+                    else -> {
+                        Text(meal.label)
+                        OutlinedTextField(servingsText, { servingsText = it },
+                            modifier = Modifier.testTag("historical_portion_input"),
+                            enabled = !saving, singleLine = true,
+                            label = { Text("Zjedzona liczba porcji") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        preview?.let {
+                            Text("Suma dnia: ${day.calories} → ${it.calories} kcal", Modifier.testTag("historical_portion_preview"))
+                            Text("Po zmianie: B ${it.protein} g • W ${it.carbs} g • T ${it.fat} g",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (approved && WeeklyEnergySupport.fingerprint(day) != WeeklyEnergySupport.fingerprint(it)) {
+                                Text("Po zapisaniu ponownie zatwierdzisz tylko ten dzień.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Text("Zmienia się tylko zapis w Historii dni, nie przepis ani plan.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (meal != null) TextButton(enabled = preview != null && !saving, onClick = {
+                val servings = HistoricalPortionSupport.parseServings(servingsText) ?: return@TextButton
+                saving = true
+                scope.launch {
+                    val saved = try {
+                        diary.changeHistoricalPortion(day, meal.id, servings)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    saving = false
+                    open = false
+                    result = if (saved == null) "Nie zapisano korekty. Sprawdź aktualny stan tego dnia."
+                        else "Zapisano porcję. Suma dnia: ${saved.calories} kcal."
+                }
+            }, modifier = Modifier.testTag("save_historical_portion")) { Text(if (saving) "Zapisywanie…" else "Zapisz porcję") }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = { open = false }) { Text("Anuluj") } },
+    )
 }
 
 @Composable
