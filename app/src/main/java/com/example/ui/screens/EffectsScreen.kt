@@ -263,6 +263,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 Text(if (aiBusy) "Przygotowywanie…" else "Wyjaśnij moje efekty")
             }
             if (aiBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            com.example.ui.components.WeeklyDiaryCoverageCard(viewModel)
             AnimatedVisibility(visible = aiText.isNotBlank(), enter = if (motion) fadeIn(tween(280)) else fadeIn(tween(0)), exit = fadeOut(tween(0))) { com.example.ui.components.DietitianReportContent(aiText) }
         } }
         item {

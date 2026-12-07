@@ -15,11 +15,12 @@ object ProgressEvidence {
         val cutoff = minOf(until, today.minusDays(1))
         fun numeric(v: Double?): Any = v?.takeIf { it.isFinite() } ?: JSONObject.NULL
         fun inside(d: String) = runCatching { LocalDate.parse(d) in from..cutoff }.getOrDefault(false)
-        val length = java.time.temporal.ChronoUnit.DAYS.between(from, cutoff).toInt() + 1
-        val food = days.filter { inside(it.date) && it.meals.isNotEmpty() }.distinctBy { it.date }
-        val approved = food.filter { WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }
+        val coverage = DiaryCoverageSupport.rows(from, cutoff, days, confirmations)
+        val length = coverage.size
+        val food = coverage.mapNotNull { it.day }
+        val approved = coverage.filter { it.status == DiaryCoverageStatus.APPROVED }.mapNotNull { it.day }
         val estimated = approved.count { !it.nutritionComplete }
-        val unapproved = food.count { !WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }
+        val unapproved = food.size - approved.size
         fun mean(selector: (HabitDay) -> Double) = approved.takeIf { it.isNotEmpty() }?.map(selector)?.average()
         val kcal = mean { it.calories.toDouble() }
         val protein = mean { it.protein.toDouble() }

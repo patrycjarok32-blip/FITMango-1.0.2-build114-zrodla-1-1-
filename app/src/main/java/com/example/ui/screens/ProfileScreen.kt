@@ -565,6 +565,7 @@ fun ProfileScreen(
                             Text("Raport obejmuje 7 zakończonych dni. Zatwierdzenie dnia nie oznacza, że wszystkie wartości odżywcze są dokładne. Aktywność i sen pochodzą z ostatniej synchronizacji Health Connect.", fontSize = 12.sp)
                             Text("Po uruchomieniu analizy dane zostaną wysłane do Gemini, chyba że tryb lokalny blokuje wysyłanie. AI nie diagnozuje, nie zmienia celów i nie zastępuje konsultacji dietetycznej. Po zmianie danych wygeneruj raport ponownie.", fontSize = 12.sp)
                         }
+                        WeeklyDiaryCoverageCard(viewModel)
                         com.example.ui.components.DietitianReportContent(weeklyAnalysis)
 
                         Button(

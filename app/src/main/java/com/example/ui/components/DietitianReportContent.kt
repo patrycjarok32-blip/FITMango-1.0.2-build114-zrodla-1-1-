@@ -65,8 +65,11 @@ private fun ConsultationDashboard(data: JSONObject) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Mango • Twoje postępy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Dane z raportu • zatwierdzone dni", style = MaterialTheme.typography.labelMedium)
-            n("zatwierdzone_dni")?.let { count -> Text("Dziennik: ${count.toInt()}/${n("dni_okresu")?.toInt() ?: "?"} dni") }
+            Text("Stan dziennika w chwili wygenerowania raportu", style = MaterialTheme.typography.labelMedium)
+            val dates = listOf(data.optString("od"), data.optString("do"))
+                .mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            if (dates.size == 2) Text("${dates.first()} – ${dates.last()}", style = MaterialTheme.typography.bodySmall)
+            n("zatwierdzone_dni")?.let { count -> Text("Uwzględniono w raporcie: ${count.toInt()}/${n("dni_okresu")?.toInt() ?: "?"} dni") }
             n("zatwierdzone_dni_z_wartosciami_szacunkowymi")?.takeIf { it > 0 }?.let { Text("Wartości przybliżone w ${it.toInt()} dniach", style = MaterialTheme.typography.bodySmall) }
             listOf(Triple("Kalorie", "srednie_kcal", "cel_jedzenia_kcal"), Triple("Białko", "srednie_bialko_g", "cel_bialka_g"), Triple("Węglowodany", "srednie_weglowodany_g", "cel_weglowodanow_g"), Triple("Tłuszcze", "srednie_tluszcze_g", "cel_tluszczu_g")).forEach { (label, key, goalKey) ->
                 val actual = n(key)

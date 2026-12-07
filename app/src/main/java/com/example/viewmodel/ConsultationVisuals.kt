@@ -8,7 +8,7 @@ object ConsultationVisuals {
         val root = JSONObject(raw).getJSONObject("raport_lokalny")
         val facts = root.getJSONObject("kontrola_danych_obliczenia_lokalne")
         val profile = root.optJSONObject("profil")
-        val out = JSONObject()
+        val out = JSONObject().put("od", root.optString("od")).put("do", root.optString("do"))
         listOf("srednie_kcal", "srednie_bialko_g", "srednie_weglowodany_g", "srednie_tluszcze_g", "zatwierdzone_dni", "dni_okresu", "zatwierdzone_dni_z_wartosciami_szacunkowymi").forEach { k -> out.put(k, facts.opt(k) ?: JSONObject.NULL) }
         listOf("cel_jedzenia_kcal","cel_bialka_g","cel_weglowodanow_g","cel_tluszczu_g").forEach { k -> out.put(k, profile?.opt(k) ?: JSONObject.NULL) }
         val points = root.optJSONObject("lokalna_analiza")?.optJSONArray("pomiary_wagi") ?: JSONArray()

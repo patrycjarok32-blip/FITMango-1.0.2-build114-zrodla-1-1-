@@ -2695,13 +2695,13 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val text = "$heading\nWygenerowano: $generated\n\n$answer\n\n## Dane szczegółowe (obliczenia lokalne)\n${prompt.second}"
                 val visual = com.example.viewmodel.ConsultationVisuals.snapshot(prompt.first, prompt.third)
                 val display = text + "\n" + com.example.viewmodel.ConsultationVisuals.MARKER + visual
-                _effectsAiResult.value = display; _weeklyAiAnalysis.value = display
+                if (range == 7) _weeklyAiAnalysis.value = display else _effectsAiResult.value = display
                 if (range == 7) _sportsWeeklyAi.value = WeeklyAiExplanation(today.minusDays(7).toString(), today.minusDays(1).toString(),
                     answer, text, System.currentTimeMillis(), result.isSuccess, frozenEvidence)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) {
                 val error = "Nie udało się przygotować wyjaśnienia. Raport lokalny nadal działa."
-                _effectsAiResult.value = error; _weeklyAiAnalysis.value = error
+                if (range == 7) _weeklyAiAnalysis.value = error else _effectsAiResult.value = error
                 if (range == 7) {
                     val date = java.time.LocalDate.now()
                     _sportsWeeklyAi.value = WeeklyAiExplanation(date.minusDays(7).toString(), date.minusDays(1).toString(), error, error, System.currentTimeMillis(), false)

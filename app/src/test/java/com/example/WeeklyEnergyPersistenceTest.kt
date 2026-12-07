@@ -62,4 +62,27 @@ class WeeklyEnergyPersistenceTest {
             assertEquals(1638.0, restored.energy.value.single().totalKcal!!, 0.001)
         } finally { scope.cancel() }
     }
+    @Test fun foodOnlyApprovalDoesNotBlockHabitsBackupAndSurvivesRestore() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("FITMangoHabits", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val day = HabitDay("2026-12-06", 1800, 100, 150, 50, 2000, 1800, 400, 2500,
+                listOf("Obiad"), emptyList(), nutritionComplete = false)
+            WeeklyEnergyDiary(context, scope).confirmFood(day, LocalDate.parse("2026-12-07"))
+            val saved = com.example.viewmodel.HabitsDiary.export(context)
+            com.example.viewmodel.HabitsDiary.validate(saved)
+            prefs.edit().clear().commit()
+            com.example.viewmodel.HabitsDiary.restore(context, saved)
+            val restored = WeeklyEnergyDiary(context, scope).confirmations.value.single()
+            assertEquals("food", restored.source)
+            assertEquals(0.0, restored.burnedKcal, 0.001)
+            assertTrue(WeeklyEnergySupport.isFoodConfirmed(day, restored))
+        } finally {
+            scope.cancel()
+            prefs.edit().clear().commit()
+        }
+    }
+
 }

@@ -117,7 +117,14 @@ class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
                 for (i in 0 until a.length()) {
                     val row = a.getJSONObject(i); val date = row.getString("date"); LocalDate.parse(date); require(dates.add(date))
                     if (key == "energy") { if (!row.isNull("totalKcal")) require(row.getDouble("totalKcal").let { it.isFinite() && it >= 0 }); row.getBoolean("fullDayWindow"); require(row.getLong("syncedAt") >= 0) }
-                    else { require(row.optString("source", "health") in listOf("health", "profile")); require(row.getDouble("burnedKcal").let { it.isFinite() && it > 0 }); require(row.getString("foodFingerprint").matches(Regex("[0-9a-f]{64}"))) }
+                    else {
+                        val source = row.optString("source", "health")
+                        val burned = row.getDouble("burnedKcal")
+                        // Food-only approval intentionally has no expenditure snapshot.
+                        require(source in setOf("health", "profile", "food"))
+                        require(burned.isFinite() && if (source == "food") burned == 0.0 else burned > 0.0)
+                        require(row.getString("foodFingerprint").matches(Regex("[0-9a-f]{64}")))
+                    }
                 }
             }
         }
