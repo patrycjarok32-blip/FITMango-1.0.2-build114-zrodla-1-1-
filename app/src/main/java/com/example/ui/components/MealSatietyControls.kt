@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.viewmodel.MealSatietyEstimate
 import com.example.viewmodel.SatietyBand
 import com.example.viewmodel.SatietySummary
 
@@ -76,5 +77,20 @@ internal fun MealSatietyHint(summary: SatietySummary, modifier: Modifier = Modif
         Text(line, style = MaterialTheme.typography.bodyMedium)
         Text("Twoje obserwacje: ${summary.count}. To nie prognoza.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            if (estimate != null) "Szacowana sytość: ${estimate.range}"
+            else "Czas sytości: za mało danych o porcji.",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (estimate != null) Text(
+            "Od końca posiłku. Szacunek z kalorii i białka; możesz zgłodnieć wcześniej lub później.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

@@ -13,6 +13,28 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * A deliberately broad UI heuristic, not a validated model or the Holt food index.
+ * Ranges overlap because composition alone does not tell when an individual will feel hungry.
+ */
+internal enum class MealSatietyEstimate(val range: String) {
+    LIGHT("½–2 godz."),
+    MIDDLE("1–3 godz."),
+    SUBSTANTIAL("2–4 godz."),
+}
+
+internal fun estimateMealSatiety(nutrition: ScaledMealNutrition): MealSatietyEstimate? {
+    val calories = nutrition.calories ?: return null
+    val protein = nutrition.protein ?: return null
+    if (nutrition.isPartial || calories <= 0 || protein < 0 || protein.toLong() * 4L > calories.toLong() + 4L)
+        return null
+    return when {
+        calories < 230 && protein < 12 -> MealSatietyEstimate.LIGHT
+        calories >= 420 && protein >= 23 -> MealSatietyEstimate.SUBSTANTIAL
+        else -> MealSatietyEstimate.MIDDLE
+    }
+}
+
 internal enum class SatietyBand(val label: String) {
     UNDER_ONE("Mniej niż godzinę"),
     ONE_TO_TWO("1–2 godz."),

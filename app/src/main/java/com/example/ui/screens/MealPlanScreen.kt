@@ -92,6 +92,8 @@ import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.ResolvedMealIngredientItem
 import com.example.viewmodel.MealCategorySpec
 import com.example.viewmodel.MealPlannerSupport
+import com.example.viewmodel.MealSatietyEstimate
+import com.example.viewmodel.estimateMealSatiety
 import com.example.viewmodel.MealSatietyJournal
 import com.example.viewmodel.MealSatietyNote
 import com.example.viewmodel.MealSatietySupport
@@ -177,6 +179,20 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
     var satietyMealId by rememberSaveable(selectedDayName) { mutableStateOf<Long?>(null) }
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
+    val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName == currentDate) {
+        mutableStateOf<Map<Long, MealSatietyEstimate?>>(emptyMap())
+    }
+    LaunchedEffect(eatenSatiety) {
+        if (!showEatenHistory || selectedDayName != currentDate) return@LaunchedEffect
+        eatenSatiety.value = withContext(Dispatchers.Default) {
+            eatenMeals.associate { meal ->
+                val recipe = recipes.firstOrNull { it.id == meal.recipeId }
+                val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
+                val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
+                meal.id to estimateMealSatiety(nutrition)
+            }
+        }
+    }
     val nextSatietyMeal = remainingMeals.firstOrNull()
     val nextSatietyState = remember(nextSatietyMeal, recipes, recipeIngredients, mealPlans, satietyNotes) {
         mutableStateOf(SatietySummary(0, null))
@@ -755,6 +771,9 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                         Text("${meal.mealType} • ${meal.recipeTitle}")
                         Text("${MealPlannerSupport.formatServingsLabel(meal.servings)} • ${meal.calories} kcal")
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
+                        if (eatenSatiety.value.containsKey(meal.id)) {
+                            MealSatietyEstimateLine(eatenSatiety.value[meal.id], Modifier.padding(top = 4.dp))
+                        }
                         val occurrence = remember(meal) { MealSatietySupport.occurrence(meal) }
                         if (occurrence != null && satietyNotes != null) {
                             val band = satietyNotes?.firstOrNull { it.occurrence == occurrence }?.band
@@ -1718,6 +1737,10 @@ internal fun PlannedMealDetailCard(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+
+            if (nutrition != null && (isUpcoming || expanded)) {
+                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp))
             }
 
             if (expanded) detail?.batchWeight?.let { weight ->

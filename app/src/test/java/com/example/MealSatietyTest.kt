@@ -8,7 +8,11 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 import com.example.ui.components.MealSatietyDialog
+import com.example.ui.components.MealSatietyEstimateLine
 import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.MealSatietyEstimate
+import com.example.viewmodel.ScaledMealNutrition
+import com.example.viewmodel.estimateMealSatiety
 import com.example.viewmodel.MealSatietyJournal
 import com.example.viewmodel.MealSatietyNote
 import com.example.viewmodel.MealSatietySupport
@@ -83,4 +87,25 @@ class MealSatietyTest {
         compose.onNodeWithTag("satiety_save").performClick()
         compose.runOnIdle { assertEquals(SatietyBand.TWO_TO_THREE, result) }
     }
+
+    @Test fun automaticEstimateUsesTheActualPortionAndDoesNotGuessMissingData() {
+        val small = ScaledMealNutrition(210, 10, 22, 9)
+        val larger = ScaledMealNutrition(480, 25, 52, 16)
+        assertEquals(MealSatietyEstimate.LIGHT, estimateMealSatiety(small))
+        assertEquals(MealSatietyEstimate.SUBSTANTIAL, estimateMealSatiety(larger))
+        assertEquals(MealSatietyEstimate.MIDDLE, estimateMealSatiety(larger.copy(protein = 8)))
+        assertNull(estimateMealSatiety(larger.copy(protein = null)))
+        assertNull(estimateMealSatiety(larger.copy(isPartial = true)))
+    }
+
+    @Test fun automaticTimeShowsWithoutAnyPriorObservations() {
+        compose.setContent {
+            MojaDietaAiTheme {
+                MealSatietyEstimateLine(estimateMealSatiety(ScaledMealNutrition(480, 25, 52, 16)))
+            }
+        }
+        compose.onNodeWithText("Szacowana sytość: 2–4 godz.").assertExists()
+        compose.onNodeWithText("Od końca posiłku.", substring = true).assertExists()
+    }
+
 }
