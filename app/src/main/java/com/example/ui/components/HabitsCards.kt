@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -121,21 +124,35 @@ fun ProduceDailyCard(viewModel: DietaViewModel) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HabitsHistoryCard(viewModel: DietaViewModel) {
+fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, openRequest: Int = 0) {
     val date by viewModel.currentDate.collectAsStateWithLifecycle()
     val days by viewModel.habits.days.collectAsStateWithLifecycle()
     val today = LocalDate.parse(date)
     var selectedText by rememberSaveable(date) { mutableStateOf(date) }
+    val diary = viewModel.healthConnect.weeklyEnergy
+    val confirmations by diary.confirmations.collectAsStateWithLifecycle()
+    val bringHistory = remember { BringIntoViewRequester() }
+    LaunchedEffect(openRequest, requestedDate) {
+        if (openRequest > 0 && requestedDate != null) {
+            selectedText = requestedDate
+            withFrameNanos { }
+            bringHistory.bringIntoView()
+        }
+    }
     val selected = LocalDate.parse(selectedText)
-    val day = days.find { it.date == selectedText }
-    CollapsibleMangoCard("Historia dni", "day_history") {
+    val day = days.firstOrNull { it.date == selectedText }
+    val approved = day != null && WeeklyEnergySupport.isFoodConfirmed(day, confirmations.firstOrNull { it.date == selectedText })
+    var confirmDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmError by remember(selectedText) { mutableStateOf<String?>(null) }
+    CollapsibleMangoCard("Historia dni", "day_history", Modifier.bringIntoViewRequester(bringHistory), openRequest) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { selectedText = selected.minusDays(1).toString() }, enabled = selected > today.minusDays(729)) { Text("‹") }
-            Text(selected.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")), Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Text(selected.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")), Modifier.weight(1f).testTag("history_selected_date"), fontWeight = FontWeight.Bold)
             TextButton(onClick = { selectedText = selected.plusDays(1).toString() }, enabled = selected < today) { Text("›") }
         }
-        TextButton(onClick = { selectedText = date }) { Text("Wróć do dzisiaj") }
+        if (selected != today) TextButton(onClick = { selectedText = date }) { Text("Wróć do dzisiaj") }
         if (day == null) Text("Brak zapisanych danych dla tego dnia. Historia zbiera dane od tej aktualizacji.")
         else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Zjedzone: ${day.calories} / ${day.targetCalories} kcal")
@@ -154,9 +171,30 @@ fun HabitsHistoryCard(viewModel: DietaViewModel) {
             }
             Text("Warzywa: ${day.vegetableGrams} g • Owoce: ${day.fruitGrams} g")
             if (day.meals.isEmpty()) Text("Nie zapisano zjedzonych posiłków.")
-            day.meals.forEach { Text("• $it") }
+            day.meals.forEach { entry -> Text("• " + if (approved) entry.removeSuffix(" • niepełne dane") else entry) }
+            if (selected == today) Text("Dzisiaj • dzień w toku", style = MaterialTheme.typography.bodySmall)
+            else if (approved) {
+                Text(if (day.nutritionComplete) "Posiłki zatwierdzone ✓" else "Posiłki zatwierdzone ✓ • wartości szacunkowe")
+                TextButton(onClick = { diary.reopen(selectedText) }) { Text("Cofnij zatwierdzenie") }
+            } else if (day.meals.isNotEmpty()) {
+                OutlinedButton(onClick = { confirmDate = selectedText }) { Text("Zatwierdź posiłki") }
+            }
+            confirmError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        Text("Podgląd nie zmienia dzisiejszego jadłospisu. Zachowujemy ostatnie 730 zapisanych dni.", style = MaterialTheme.typography.bodySmall)
+    }
+    val pending = confirmDate
+    if (pending != null && pending == selectedText && day != null) {
+        AlertDialog(onDismissRequest = { confirmDate = null }, title = { Text("Zatwierdzić posiłki?") },
+            text = { Text(if (day.nutritionComplete)
+                "Potwierdź, że zapisałaś wszystkie zjedzone posiłki i kaloryczne napoje. Dane o spalaniu nie są potrzebne do zatwierdzenia."
+                else "Potwierdź pełny zapis posiłków i kalorycznych napojów. Część wartości odżywczych jest szacunkowa.") },
+            confirmButton = { TextButton(onClick = {
+                val latest = viewModel.habits.days.value.firstOrNull { it.date == pending }
+                confirmError = if (latest != day) "Zapis się zmienił. Sprawdź dzień ponownie." else
+                    runCatching { diary.confirmFood(day, LocalDate.now()) }.exceptionOrNull()?.let { "Nie udało się zatwierdzić dnia." }
+                confirmDate = null
+            }) { Text("Zatwierdź") } },
+            dismissButton = { TextButton(onClick = { confirmDate = null }) { Text("Anuluj") } })
     }
 }
 

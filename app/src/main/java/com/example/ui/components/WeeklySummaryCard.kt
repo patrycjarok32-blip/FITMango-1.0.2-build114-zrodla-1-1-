@@ -6,8 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -29,7 +29,12 @@ private val WeeklyOrange = Color(0xFFFFA21B)
 private val WeeklyGreen = Color(0xFF00C99A)
 
 @Composable
-fun WeeklySummaryCard(viewModel: DietaViewModel) {
+fun WeeklySummaryCard(
+    viewModel: DietaViewModel,
+    onOpenDay: ((String) -> Unit)? = null,
+    onOpenProgress: (() -> Unit)? = null,
+    detailed: Boolean = false,
+) {
     val days by viewModel.habits.days.collectAsState()
     val date by viewModel.currentDate.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
@@ -40,47 +45,45 @@ fun WeeklySummaryCard(viewModel: DietaViewModel) {
     val loading by coordinator.weeklyEnergyLoading.collectAsState()
     val syncMessage by coordinator.weeklyEnergyMessage.collectAsState()
     val sync by coordinator.healthConnectSync.collectAsState()
-    var offset by remember { mutableIntStateOf(0) }
-    var metric by remember { mutableStateOf(WeeklyMetric.ENERGY) }
-    var selected by remember { mutableStateOf<String?>(null) }
-    var confirmOpen by remember { mutableStateOf(false) }
-    var fullData by remember { mutableStateOf(false) }
-    var confirmError by remember { mutableStateOf<String?>(null) }
+    val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var metric by rememberSaveable { mutableStateOf(WeeklyMetric.ENERGY) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var showOptions by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("FITMangoHabits", android.content.Context.MODE_PRIVATE) }
-    var profileEnergy by remember { mutableStateOf(preferences.getBoolean("weeklyUseMaintenance", true)) }
+    var profileEnergy by remember(preferences) { mutableStateOf(preferences.getBoolean("weeklyUseMaintenance", true)) }
+    DisposableEffect(preferences) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "weeklyUseMaintenance") profileEnergy = preferences.getBoolean("weeklyUseMaintenance", true)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val energyRevision by viewModel.usability.revision.collectAsState()
     val energySettings = remember(energyRevision) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() }
-    val maintenance = WeeklyEnergySupport.maintenanceCalories(profile, energySettings)
-    val today = LocalDate.parse(date)
-    val end = today.plusWeeks(offset.toLong())
-    val start = end.minusDays(6)
-    val dates = (0L..6L).map { start.plusDays(it) }
-    val analysisEnergy = if (profileEnergy) dates.map { d -> DailyEnergy(d.toString(), maintenance, d < today, 0L) } else energy
-    val analysis = WeeklyEnergySupport.analyze(days, analysisEnergy, confirmations, start, end, today, if (profileEnergy) "profile" else "health")
-    val expenditureLabel = if (profileEnergy) "Zapotrzebowanie szacowane" else "Spalone ogółem (Health Connect)"
-    CollapsibleMangoCard("Podsumowanie tygodnia", "weekly_summary") {
-        LaunchedEffect(start, end, sync?.lastSyncTimeMillis) { coordinator.loadWeeklyEnergy(start, end) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { offset--; selected = null }) { Text("← Wcześniej") }
-            TextButton(enabled = offset < 0, onClick = { offset++; selected = null }) { Text("Później →") }
-        }
-        val fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    val maintenance = remember(profile, energySettings) { WeeklyEnergySupport.maintenanceCalories(profile, energySettings) }
+    val today = remember(date) { LocalDate.parse(date) }
+    val dates = remember(today, offset) { WeeklyEnergySupport.completedWeek(today, offset) }
+    val start = dates.first()
+    val end = dates.last()
+    val analysisEnergy = remember(profileEnergy, dates, maintenance, energy) {
+        if (profileEnergy) dates.map { d -> DailyEnergy(d.toString(), maintenance, true, 0L) } else energy
+    }
+    val coverage = remember(days, analysisEnergy, confirmations, start, end, today, profileEnergy) {
+        WeeklyEnergySupport.coverage(days, analysisEnergy, confirmations, start, end, today,
+            if (profileEnergy) "profile" else "health")
+    }
+    val expenditureLabel = if (profileEnergy) "Szacowane zapotrzebowanie" else "Spalanie z Health Connect"
+    val section = if (detailed) "weekly_energy_details" else "weekly_summary"
+    CollapsibleMangoCard(if (detailed) "Bilans energii i trend wagi" else "Podsumowanie tygodnia", section) {
+        if (!profileEnergy) LaunchedEffect(start, end, sync?.lastSyncTimeMillis) { coordinator.loadWeeklyEnergy(start, end) }
         Text("${start.format(fmt)} – ${end.format(fmt)}", style = MaterialTheme.typography.titleMedium)
-        Text("Wybierz wskaźnik poniżej, aby porównać dni tygodnia. Brak wpisu nie oznacza zera.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("weekly_report_data_guidance"))
-        if (!profileEnergy) {
-            Text("Wydatkowanie energii pochodzi z Health Connect i zależy od dostępnych pomiarów.",
-                style = MaterialTheme.typography.bodySmall)
-        }
-        listOf(listOf(WeeklyMetric.ENERGY, WeeklyMetric.PROTEIN), listOf(WeeklyMetric.WATER, WeeklyMetric.PRODUCE)).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { m -> FilterChip(selected = metric == m, onClick = { metric = m },
-                    label = { Text(m.label) }, modifier = Modifier.weight(1f)) }
-            }
-        }
-        val foodValues = dates.map { d -> days.find { it.date == d.toString() }?.let { day ->
+        Text("7 zakończonych dni", style = MaterialTheme.typography.bodySmall)
+        WeeklyBalanceOverview(coverage, profileEnergy)
+        Text("Podstawa: $expenditureLabel", style = MaterialTheme.typography.bodySmall)
+
+        val foodValues = dates.map { d -> days.firstOrNull { it.date == d.toString() }?.let { day ->
             when (metric) {
                 WeeklyMetric.ENERGY -> day.calories.toFloat().takeIf { day.meals.isNotEmpty() }
                 WeeklyMetric.PROTEIN -> day.protein.toFloat().takeIf { day.meals.isNotEmpty() }
@@ -88,135 +91,123 @@ fun WeeklySummaryCard(viewModel: DietaViewModel) {
                 WeeklyMetric.PRODUCE -> day.produceGrams.toFloat().takeIf { day.produce.any { it.category in listOf("fruit", "vegetable") && it.grams != null } }
             }
         } }
+        val burned = if (metric == WeeklyMetric.ENERGY) dates.map { d ->
+            analysisEnergy.firstOrNull { it.date == d.toString() && it.fullDayWindow }
+                ?.totalKcal?.takeIf { it.isFinite() && it > 0 }?.toFloat()
+        } else List(7) { null }
+        val goal = when (metric) {
+            WeeklyMetric.ENERGY -> profile?.targetCalories?.toFloat()
+            WeeklyMetric.PROTEIN -> profile?.targetProtein?.toFloat()?.takeIf { it > 0 }
+            WeeklyMetric.WATER -> days.firstOrNull { it.date == date }?.waterGoal?.toFloat()
+            WeeklyMetric.PRODUCE -> days.firstOrNull { it.date == date }?.produceGoal?.toFloat()
+        }
+        val chartMax = (foodValues.filterNotNull() + burned.filterNotNull() + listOfNotNull(goal))
+            .maxOrNull()?.coerceAtLeast(1f)?.times(1.15f) ?: 1f
+        Text("${metric.label} • ${metric.unit}", style = MaterialTheme.typography.titleSmall)
+        WeeklyBars(dates, foodValues, burned, metric == WeeklyMetric.ENERGY, goal, chartMax, metric.unit, selected) {
+            selected = it
+            onOpenDay?.invoke(it)
+        }
+        val guidance = if (onOpenDay != null) "Dotknij dnia, aby otworzyć Historię dni." else "Dotknij dnia, aby sprawdzić bilans."
+        Text("— brak danych. $guidance", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("weekly_report_data_guidance"))
         if (metric == WeeklyMetric.ENERGY) {
-            Text("Podstawa bilansu", style = MaterialTheme.typography.titleSmall)
+            Text("🟠 Zjedzone   🟢 $expenditureLabel", style = MaterialTheme.typography.bodySmall)
+        }
+
+        if (detailed) {
+            val selectedDate = selected
+            if (selectedDate != null) {
+                val e = analysisEnergy.firstOrNull { it.date == selectedDate && it.fullDayWindow }
+                val dayFood = days.firstOrNull { it.date == selectedDate && it.meals.isNotEmpty() }
+                val value = e?.totalKcal?.takeIf { it.isFinite() && it > 0 }
+                val foodLabel = dayFood?.let { "${it.calories} kcal" } ?: "brak danych"
+                val energyLabel = value?.let { "${it.roundToInt()} kcal" } ?: "brak pełnego odczytu"
+                Text("${LocalDate.parse(selectedDate).format(fmt)} • zjedzone: $foodLabel • podstawa bilansu: $energyLabel",
+                    style = MaterialTheme.typography.bodySmall)
+                if (selectedDate !in coverage.analysis.includedDates) {
+                    Text("Tego dnia nie ujęto w bilansie.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            EnergyExplanationButton(viewModel, selectedDate ?: coverage.analysis.includedDates.lastOrNull() ?: end.toString(), profileEnergy)
+            val weightChange = remember(weights, start, end) { WeeklyEnergySupport.weightChange(weights, start, end) }
+            Text(if (weightChange == null) "Zmiana wagi: potrzeba pomiarów z dwóch różnych dni."
+                else "Zmiana wagi między pierwszym i ostatnim pomiarem: ${String.format(Locale.getDefault(), "%+.2f", weightChange)} kg.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = offset > -103, onClick = { offset--; selected = null }) { Text("← Wcześniej") }
+            if (offset < 0) TextButton(onClick = { offset++; selected = null }) { Text("Później →") }
+        }
+        TextButton(onClick = {
+            showOptions = !showOptions
+            if (!showOptions) metric = WeeklyMetric.ENERGY
+        }, modifier = Modifier.testTag("weekly_options")) {
+            Text(if (showOptions) "Ukryj ustawienia wykresu" else "Wskaźniki i źródło spalania")
+        }
+        if (showOptions) {
+            listOf(listOf(WeeklyMetric.ENERGY, WeeklyMetric.PROTEIN), listOf(WeeklyMetric.WATER, WeeklyMetric.PRODUCE)).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { m -> FilterChip(selected = metric == m, onClick = { metric = m },
+                        label = { Text(m.label) }, modifier = Modifier.weight(1f)) }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = profileEnergy, onClick = { profileEnergy = true; preferences.edit().putBoolean("weeklyUseMaintenance", true).apply() }, label = { Text("Zapotrzebowanie") }, modifier = Modifier.weight(1f))
                 FilterChip(selected = !profileEnergy, onClick = { profileEnergy = false; preferences.edit().putBoolean("weeklyUseMaintenance", false).apply() }, label = { Text("Health Connect") }, modifier = Modifier.weight(1f))
             }
-        }
-        val burned = if (metric == WeeklyMetric.ENERGY) dates.map { d -> analysisEnergy.find { it.date == d.toString() }?.totalKcal?.toFloat() } else List(7) { null }
-        val goal = when (metric) {
-            WeeklyMetric.ENERGY -> profile?.targetCalories?.toFloat()
-            WeeklyMetric.PROTEIN -> profile?.targetProtein?.toFloat()?.takeIf { it > 0 }
-            WeeklyMetric.WATER -> days.find { it.date == date }?.waterGoal?.toFloat()
-            WeeklyMetric.PRODUCE -> days.find { it.date == date }?.produceGoal?.toFloat()
-        }
-        val chartMax = (foodValues.filterNotNull() + burned.filterNotNull() + listOfNotNull(goal)).maxOrNull()?.coerceAtLeast(1f)?.times(1.15f) ?: 1f
-        Text("${metric.unit} • skala do ${chartMax.roundToInt()}", style = MaterialTheme.typography.bodySmall)
-        val reducedSummaryMotion = LocalReducedMangoMotion.current
-        val summaryEntrance = remember(start, end, metric) { androidx.compose.animation.core.Animatable(1f) }
-        LaunchedEffect(start, end, metric, reducedSummaryMotion) {
-            if (reducedSummaryMotion) summaryEntrance.snapTo(1f)
-            else {
-                summaryEntrance.snapTo(0f)
-                summaryEntrance.animateTo(1f, androidx.compose.animation.core.tween(340))
+            if (!profileEnergy) {
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                syncMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                TextButton(enabled = !loading, onClick = { coordinator.loadWeeklyEnergy(start, end) }) { Text("Odśwież spalanie") }
             }
-        }
-        Box(Modifier.graphicsLayer {
-            alpha = if (reducedSummaryMotion) 1f else 0.65f + 0.35f * summaryEntrance.value
-            translationY = if (reducedSummaryMotion) 0f else 10.dp.toPx() * (1f - summaryEntrance.value)
-        }) {
-            WeeklyBars(dates, foodValues, burned, metric == WeeklyMetric.ENERGY, goal, chartMax, metric.unit, selected) { selected = it }
-        }
-        if (metric == WeeklyMetric.ENERGY) Text("🟠 Zjedzone   🟢 $expenditureLabel", style = MaterialTheme.typography.bodySmall)
-        Text("— brak wpisu; 0 = zapisane zero. Linia: aktualny cel ${goal?.roundToInt()?.toString() ?: "nieustawiony"} ${if (goal != null) metric.unit else ""}. Cele mogły wcześniej być inne.", style = MaterialTheme.typography.bodySmall)
-        if (today >= start && today <= end) Text("Dziś w toku — nie uwzględniamy tego dnia w analizie.", style = MaterialTheme.typography.bodySmall)
-        val present = foodValues.filterNotNull()
-        if (present.isNotEmpty()) Text("Średnia z ${present.size} dni z wpisami (łącznie z dziś): ${(present.sum() / present.size).roundToInt()} ${metric.unit}", style = MaterialTheme.typography.titleSmall)
-        if (metric == WeeklyMetric.ENERGY) {
-            val completedDays = dates.filter { it < today }
-            val foodRecorded = completedDays.count { d ->
-                days.any { it.date == d.toString() && it.meals.isNotEmpty() }
-            }
-            val energyRecorded = completedDays.count { d ->
-                analysisEnergy.any { it.date == d.toString() && (it.totalKcal ?: 0.0) > 0.0 }
-            }
-            Surface(color = com.example.ui.theme.MutedSurface2,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Jakość danych tygodnia", style = MaterialTheme.typography.titleSmall,
-                        color = com.example.ui.theme.MangoMint)
-                    Text("Zakończone dni z wpisami posiłków: $foodRecorded / ${completedDays.size}",
+            if (detailed) {
+                Text(if (profileEnergy) "Zapotrzebowanie wyliczamy z aktualnego profilu, bez odejmowania celu redukcji."
+                    else "Health Connect może mieć niepełny odczyt. Brak odczytu nie oznacza zerowego wydatku.", style = MaterialTheme.typography.bodySmall)
+                val analysis = coverage.analysis
+                if (analysis.includedDates.isNotEmpty()) {
+                    Text("Zjedzone: ${analysis.eatenKcal} kcal • $expenditureLabel: ${analysis.burnedKcal.roundToInt()} kcal",
                         style = MaterialTheme.typography.bodySmall)
-                    Text(if (profileEnergy) "Dni z oszacowanym zapotrzebowaniem: $energyRecorded / ${completedDays.size}" else "Dni z całkowitym wydatkiem energii (Health Connect): $energyRecorded / ${completedDays.size}",
+                    Text("Teoretyczny odpowiednik energii: ${String.format(Locale.getDefault(), "%+.2f", analysis.energyEquivalentKg)} kg. To nie jest prognoza zmiany wagi.",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("Ten wykres pokazuje bilans energii, a nie liczbę treningów ani kroków. Aktywności z Health Connect sprawdzisz w Trening → Dziennik.", style = MaterialTheme.typography.bodySmall)
-                    Text("Bilans jest orientacyjny. Brak odczytu nie oznacza zera spalonych kalorii; bieżący dzień nie jest zakończony.",
+                    if (coverage.estimatedDays > 0) Text("Wartości odżywcze są szacunkowe w ${coverage.estimatedDays} dniach bilansu.",
                         style = MaterialTheme.typography.bodySmall)
-                    if (sync?.isConnected != true && !profileEnergy)
-                        Text("Połącz Health Connect, aby zobaczyć rzeczywiste odczyty wydatku energii.",
-                            style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        syncMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        TextButton(enabled = !loading, onClick = { coordinator.loadWeeklyEnergy(start, end) }) { Text("Odśwież spalanie z Health Connect") }
-        selected?.let { key ->
-            val day = days.find { it.date == key }
-            if (key == today.toString()) NutritionStatusBadge(NutritionStatus.IN_PROGRESS, "Dzień w toku")
-            val e = analysisEnergy.find { it.date == key }
-            val eligible = key in analysis.includedDates
-            val confirmation = confirmations.find { it.date == key }
-            val foodApproved = day != null && WeeklyEnergySupport.isFoodConfirmed(day, confirmation)
-            HorizontalDivider()
-            Text("${LocalDate.parse(key).format(fmt)}${if (key == date) " • w toku" else ""}", style = MaterialTheme.typography.titleMedium)
-            Text("Zjedzone: ${day?.calories?.toString()?.takeIf { day.meals.isNotEmpty() } ?: "brak wpisów"} ${if (day?.meals?.isNotEmpty() == true) "kcal" else ""}")
-            Text("$expenditureLabel: ${e?.totalKcal?.roundToInt()?.let { "$it kcal" } ?: "brak danych"}")
-            if (!profileEnergy) e?.let { Text("Odczyt: ${java.time.Instant.ofEpochMilli(it.syncedAt).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))}", style = MaterialTheme.typography.bodySmall) }
-            if (day != null) {
-                Text("B: ${day.protein} g • W: ${day.carbs} g • T: ${day.fat} g\nNapoje: ${day.drinksMl} ml • Warzywa i owoce: ${day.produceGrams} g")
-                day.meals.forEach { Text(if (foodApproved) it.removeSuffix(" • niepełne dane") else it, style = MaterialTheme.typography.bodySmall) }
-            }
-            if (foodApproved) TextButton(onClick = { coordinator.weeklyEnergy.reopen(key) }) { Text(if (day?.nutritionComplete == false) "Pełny dzień zatwierdzony ✓ • wartości szacunkowe • cofnij" else "Pełny dzień zatwierdzony ✓ • cofnij") }
-            if (foodApproved && !eligible) Text("Posiłki pozostają zatwierdzone. Bilans wymaga dostępnego zapotrzebowania lub spalania dla zakończonego dnia.", style = MaterialTheme.typography.bodySmall)
-            if (!foodApproved && LocalDate.parse(key) < today && day != null && day.meals.isNotEmpty() && e?.fullDayWindow == true && (e.totalKcal ?: 0.0) > 0) {
-                OutlinedButton(onClick = { fullData = false; confirmError = null; confirmOpen = true }) { Text(if (day.nutritionComplete) "Potwierdź pełne dane dnia" else "Potwierdź pełny zapis • wartości szacunkowe") }
-            } else if (!foodApproved && day?.nutritionComplete == false) Text("Niepełne kalorie składników. Dzień można zatwierdzić po jego zakończeniu; wynik będzie przybliżony.")
-            else if (!foodApproved) Text(if (profileEnergy) "Analiza wymaga zakończonego dnia, zapisanych posiłków i poprawnie uzupełnionego profilu." else "Analiza wymaga zakończonego dnia, zapisanych posiłków i całkowitego spalania.", style = MaterialTheme.typography.bodySmall)
+        onOpenProgress?.let { go ->
+            OutlinedButton(onClick = go, modifier = Modifier.testTag("weekly_full_analysis")) { Text("Pełna analiza w Postępach") }
         }
-        HorizontalDivider()
-        Text("Bilans energii i trend wagi", style = MaterialTheme.typography.titleMedium)
-        EnergyExplanationButton(viewModel, selected ?: analysis.includedDates.lastOrNull() ?: today.toString(), profileEnergy)
-        Text("Zatwierdzenie dotyczy posiłków. Zmiana podstawy bilansu lub odświeżenie spalania nie cofa zatwierdzenia; wynik korzysta z aktualnych wartości.", style = MaterialTheme.typography.bodySmall)
-        if (!profileEnergy && days.any { d -> d.date in analysis.includedDates && confirmations.find { it.date == d.date }?.let { c -> c.source != "health" || c.burnedKcal != analysisEnergy.find { it.date == d.date }?.totalKcal } == true })
-            Text("Spalanie z Health Connect różni się od wartości przy zatwierdzeniu lub nie było wtedy sprawdzane. Porównaj pełne dni z aplikacją źródłową; bilans jest przybliżony.", style = MaterialTheme.typography.bodySmall)
-        if (days.any { !it.nutritionComplete && it.date in analysis.includedDates }) Text("Analiza zawiera pełne, zatwierdzone dni z szacunkowymi wartościami składników. Kalorie i bilans są przybliżone; brakujące wartości mogą zmienić wynik deficytu lub nadwyżki.")
-        Text(if (profileEnergy) "Zapotrzebowanie przed deficytem: ${maintenance?.roundToInt()?.toString() ?: "uzupełnij profil"} kcal/dzień. Cel jedzenia: ${profile?.targetCalories ?: 0} kcal."
-            else "Bilans oparty na spalaniu ogółem z Health Connect, bez dodawania celu jedzenia ani BMR.", style = MaterialTheme.typography.bodySmall)
-        Text(if (profileEnergy) (EnergyCalculatorSupport.base(profile, energySettings)?.explanation ?: "Uzupełnij poprawny Profil.") + " Szacunek z aktualnych ustawień, także dla wcześniejszych dni."
-            else "Odczyt Health Connect może być niepełny. Potwierdź dane tylko po sprawdzeniu pełnego dnia w aplikacji źródłowej.", style = MaterialTheme.typography.bodySmall)
-        Text("Potwierdzone dni w analizie: ${analysis.includedDates.size}/7", modifier = Modifier.testTag("weekly_energy_coverage"))
-        if (analysis.includedDates.isEmpty()) Text(if (profileEnergy) "Dotknij zakończonego dnia na wykresie i potwierdź kompletność posiłków." else "Za mało danych. Dotknij dnia na wykresie i potwierdź kompletność posiłków oraz spalania.")
-        else {
-            val def = analysis.deficitKcal
-            Text("${if (def >= 0) "Deficyt" else "Nadwyżka"}: ${abs(def).roundToInt()} kcal łącznie (${(abs(def) / analysis.includedDates.size).roundToInt()} kcal/dzień).", modifier = Modifier.testTag("weekly_energy_balance"))
-            Text("Zjedzone: ${analysis.eatenKcal} kcal • $expenditureLabel: ${analysis.burnedKcal.roundToInt()} kcal", style = MaterialTheme.typography.bodySmall)
-            val eq = analysis.energyEquivalentKg
-            Text("Teoretyczny odpowiednik energii: ${String.format(Locale.getDefault(), "%+.2f", eq)} kg", style = MaterialTheme.typography.titleSmall)
-            Text("To przybliżenie bilansu (7700 kcal/kg), nie prognoza zmiany wagi. Masa zależy także od wody, metabolizmu i dokładności pomiarów. Nie przeliczamy brakujących dni na cały tydzień.", style = MaterialTheme.typography.bodySmall)
-        }
-        val weightChange = WeeklyEnergySupport.weightChange(weights, start, end)
-        Text(if (weightChange == null) "Rzeczywista zmiana wagi: potrzebne pomiary z co najmniej dwóch różnych dni tego tygodnia." else "Rzeczywista zmiana wagi: ${String.format(Locale.getDefault(), "%+.2f", weightChange)} kg (pierwszy → ostatni pomiar).", style = MaterialTheme.typography.bodySmall)
     }
-    if (confirmOpen) AlertDialog(onDismissRequest = { confirmOpen = false }, title = { Text("Zatwierdzenie dnia") }, text = {
-        Column {
-            Text(if (profileEnergy) "Potwierdź wszystkie posiłki i kaloryczne napoje. Bilans użyje szacowanego zapotrzebowania z aktualnego profilu, nie celu redukcji i nie spalania z zegarka."
-                else "Potwierdź, że zapisano wszystkie zjedzone posiłki i kaloryczne napoje, a całkowite spalanie w Health Connect obejmuje cały dzień. Sam koniec dnia nie potwierdza kompletności danych.")
-            Row { Checkbox(fullData, { fullData = it }); Text(if (days.find { it.date == selected }?.nutritionComplete == false) "Potwierdzam pełny zapis posiłków i kalorycznych napojów. Akceptuję szacunkowe wartości odżywcze i przybliżony bilans." else "Potwierdzam kompletność danych", Modifier.padding(top = 12.dp)) }
-            confirmError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-    }, confirmButton = { TextButton(enabled = fullData, onClick = {
-        val day = days.find { it.date == selected }
-        val result = runCatching { requireNotNull(day); coordinator.weeklyEnergy.confirm(day, today, if (profileEnergy) requireNotNull(maintenance) else null, acceptPartial = !day.nutritionComplete) }
-        if (result.isSuccess) confirmOpen = false else confirmError = "Dane zmieniły się lub są niepełne. Odśwież spalanie i spróbuj ponownie."
-    }) { Text("Uwzględnij w analizie") } }, dismissButton = { TextButton(onClick = { confirmOpen = false }) { Text("Anuluj") } })
 }
 
 @Composable
-private fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<Float?>, paired: Boolean, goal: Float?, max: Float, unit: String, selected: String?, onSelect: (String) -> Unit) {
+internal fun WeeklyBalanceOverview(coverage: WeeklyBalanceCoverage, profileEnergy: Boolean) {
+    val analysis = coverage.analysis
+    Text("Dni z zatwierdzonymi posiłkami: ${coverage.approvedDays}/${coverage.periodDays}",
+        modifier = Modifier.testTag("weekly_food_coverage"))
+    Text("Dni uwzględnione w bilansie: ${analysis.includedDates.size}/${coverage.periodDays}",
+        modifier = Modifier.testTag("weekly_energy_coverage"))
+    val reasons = listOfNotNull(
+        coverage.unapprovedDays.takeIf { it > 0 }?.let { "$it bez zatwierdzenia posiłków" },
+        coverage.missingEnergyDays.takeIf { it > 0 }?.let { if (profileEnergy) "$it bez szacowanego zapotrzebowania" else "$it bez pełnego odczytu spalania" },
+    )
+    if (analysis.includedDates.isEmpty()) Text("Brak danych do bilansu.", modifier = Modifier.testTag("weekly_energy_balance"))
+    else {
+        val def = analysis.deficitKcal
+        val kcal = abs(def).roundToInt()
+        val result = if (kcal == 0) "W przybliżeniu w równowadze" else
+            "${if (def > 0) "Deficyt" else "Nadwyżka"}: $kcal kcal łącznie"
+        Text(result, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("weekly_energy_balance"))
+    }
+    if (reasons.isNotEmpty()) Text("Poza bilansem: ${reasons.joinToString(" • ")}.", style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<Float?>, paired: Boolean, goal: Float?, max: Float, unit: String, selected: String?, onSelect: (String) -> Unit) {
+    val currentSelect by rememberUpdatedState(onSelect)
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
     // Finite transitions; follows the app's reduced-motion setting.
@@ -225,10 +216,13 @@ private fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<
     Canvas(Modifier.fillMaxWidth().height(180.dp).pointerInput(dates) {
         detectTapGestures { point ->
             val index = (point.x / (size.width / 7f)).toInt().coerceIn(0, 6)
-            onSelect(dates[index].toString())
+            currentSelect(dates[index].toString())
         }
     }.testTag("weekly_summary_chart").semantics {
-        contentDescription = dates.indices.joinToString("; ") { i -> "${dates[i]}: zapisane ${food[i]?.roundToInt() ?: "brak"} $unit, spalone ${burned[i]?.roundToInt() ?: "brak danych"}" }
+        contentDescription = dates.indices.joinToString("; ") { i ->
+            "${dates[i]}: zapisane ${food[i]?.roundToInt() ?: "brak"} $unit" +
+                if (paired) ", podstawa bilansu ${burned[i]?.roundToInt() ?: "brak danych"}" else ""
+        }
     }) {
         val base = size.height - 8.dp.toPx()
         val top = 12.dp.toPx()
@@ -254,7 +248,7 @@ private fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<
     Row(Modifier.fillMaxWidth()) {
         val names = listOf("Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Ndz")
         dates.forEach { d ->
-            TextButton(onClick = { onSelect(d.toString()) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+            TextButton(onClick = { onSelect(d.toString()) }, modifier = Modifier.weight(1f).testTag("weekly_day_$d"), contentPadding = PaddingValues(0.dp)) {
                 Text("${names[d.dayOfWeek.value - 1]}\n${d.dayOfMonth}", style = MaterialTheme.typography.labelSmall,
                     color = if (selected == d.toString()) WeeklyGreen else MaterialTheme.colorScheme.onSurface,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)

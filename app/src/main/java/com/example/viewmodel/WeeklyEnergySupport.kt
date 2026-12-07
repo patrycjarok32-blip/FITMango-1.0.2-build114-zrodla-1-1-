@@ -20,7 +20,31 @@ data class WeeklyEnergyAnalysis(val includedDates: List<String>, val eatenKcal: 
     // A static energy equivalent, explicitly not a dynamic prediction of scale weight.
     val energyEquivalentKg get() = -deficitKcal / 7700.0
 }
+internal data class WeeklyBalanceCoverage(
+    val periodDays: Int,
+    val approvedDays: Int,
+    val estimatedDays: Int,
+    val analysis: WeeklyEnergyAnalysis,
+) {
+    val unapprovedDays get() = periodDays - approvedDays
+    val missingEnergyDays get() = approvedDays - analysis.includedDates.size
+}
+
 object WeeklyEnergySupport {
+    internal fun completedWeek(today: LocalDate, offset: Int): List<LocalDate> {
+        val end = today.minusDays(1).plusWeeks(offset.coerceIn(-103, 0).toLong())
+        return (6L downTo 0L).map { end.minusDays(it) }
+    }
+
+    internal fun coverage(days: List<HabitDay>, energy: List<DailyEnergy>, confirmations: List<EnergyConfirmation>,
+        start: LocalDate, end: LocalDate, today: LocalDate, source: String): WeeklyBalanceCoverage {
+        val rows = DiaryCoverageSupport.rows(start, minOf(end, today.minusDays(1)), days, confirmations)
+        val approved = rows.filter { it.status == DiaryCoverageStatus.APPROVED }
+        val analysis = analyze(days, energy, confirmations, start, end, today, source)
+        val estimates = approved.count { it.date.toString() in analysis.includedDates && it.day?.nutritionComplete == false }
+        return WeeklyBalanceCoverage(rows.size, approved.size, estimates, analysis)
+    }
+
     /** Same maintenance equation and activity factors as Profile, before applying its goal adjustment. */
     fun maintenanceCalories(profile: UserProfileEntity?, settings: EnergyProfileSettings? = null): Double? =
         EnergyCalculatorSupport.base(profile, settings)?.maintenance

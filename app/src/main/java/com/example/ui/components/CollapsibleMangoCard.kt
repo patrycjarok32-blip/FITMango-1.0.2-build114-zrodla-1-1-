@@ -27,6 +27,15 @@ fun CollapsibleMangoCard(
     sectionId: String,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
+) = CollapsibleMangoCard(title, sectionId, modifier, 0, content)
+
+@Composable
+internal fun CollapsibleMangoCard(
+    title: String,
+    sectionId: String,
+    modifier: Modifier,
+    expandRequest: Int,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalStandaloneProfileSection.current) {
         MangoCard(modifier.fillMaxWidth()) {
@@ -40,6 +49,7 @@ fun CollapsibleMangoCard(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var expanded by rememberSaveable(sectionId) { mutableStateOf(false) }
+    LaunchedEffect(expandRequest) { if (expandRequest > 0) expanded = true }
     val duration = if (LocalReducedMangoMotion.current) 0 else 220
     MangoCard(modifier) {
         TextButton(

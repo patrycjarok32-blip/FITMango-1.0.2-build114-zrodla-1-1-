@@ -81,6 +81,8 @@ fun DashboardScreen(
 
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.parse(currentDate)
+    var historyDateRequest by remember { mutableStateOf<String?>(null) }
+    var historyOpenRequest by remember { mutableIntStateOf(0) }
     val targetCalories = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
     val consumed = nutritionSnapshot?.takeIf { it.date == currentDate }?.nutrition
         ?: com.example.viewmodel.ScaledMealNutrition(0, 0, 0, 0)
@@ -952,12 +954,15 @@ fun DashboardScreen(
                 },
                 "history" to {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HabitsHistoryCard(viewModel)
+            HabitsHistoryCard(viewModel, historyDateRequest, historyOpenRequest)
                     }
                 },
                 "week" to {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            WeeklySummaryCard(viewModel)
+            WeeklySummaryCard(viewModel, onOpenDay = { day ->
+                historyDateRequest = day
+                historyOpenRequest++
+            }, onOpenProgress = onNavigateToEffects)
                     }
                 },
                 "ai" to {
@@ -1077,7 +1082,9 @@ fun DashboardScreen(
                     }
                 }
             )
-            sectionOrder.filterNot { viewModel.usability.hidden(it) }.forEach { id ->
+            val visibleSections = sectionOrder.filterNot { viewModel.usability.hidden(it) }
+            val routedSections = if (historyOpenRequest > 0 && "history" !in visibleSections) visibleSections + "history" else visibleSections
+            routedSections.forEach { id ->
                 key(id) {
                     val section = sections[id]
                     if (section != null) {

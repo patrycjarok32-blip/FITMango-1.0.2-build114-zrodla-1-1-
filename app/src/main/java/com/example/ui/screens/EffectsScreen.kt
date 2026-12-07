@@ -253,6 +253,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 ProgressShortcut("Analiza AI", Icons.Outlined.AutoAwesome, onAi, Modifier.weight(1f), "progress_hub_ai")
             }
         }
+        item(key = "weekly_balance_readout") { WeeklySummaryCard(viewModel, detailed = true) }
         item { CollapsibleMangoCard("Wspólny raport AI • sylwetka, dieta i sport", "effects_ai") {
             Text("Jeden raport obejmuje pomiary sylwetki, daty zdjęć, dietę, treningi i dostępne dane Health Connect. Zdjęcia nie są wysyłane do AI ani oceniane wizualnie. Raport lokalny działa bez AI. Po nowych wpisach wygeneruj analizę ponownie.")
             TextButton(onClick = onProfile) { Text("Ustawienia AI w Profilu") }

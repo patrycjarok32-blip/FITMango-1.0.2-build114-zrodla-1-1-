@@ -74,4 +74,24 @@ class WeeklyEnergySupportTest {
         assertEquals(listOf(d.date), result(2200.0, "health").includedDates)
         assertEquals(500.0, result(2300.0, "profile").deficitKcal, 0.001)
     }
+
+    @Test fun weeklyCardCountsFoodApprovalIndependentlyFromFullDaySpending() {
+        val window = WeeklyEnergySupport.completedWeek(today, 0)
+        assertEquals(today.minusDays(7), window.first())
+        assertEquals(today.minusDays(1), window.last())
+        assertEquals(today.minusDays(8), WeeklyEnergySupport.completedWeek(today, -1).last())
+        val (included, withoutEnergy, partialEnergy, stillOpen) = window.takeLast(4).map { day(it.toString()) }
+        val todayLog = day(today.toString())
+        val c = WeeklyEnergySupport.coverage(listOf(included, withoutEnergy, partialEnergy, stillOpen, todayLog),
+            listOf(energy(included), energy(partialEnergy, full = false), energy(stillOpen), energy(todayLog)),
+            listOf(included, withoutEnergy, partialEnergy, todayLog).map {
+                confirmation(it).copy(source = "food", burnedKcal = 0.0)
+            }, window.first(), window.last(), today, "health")
+        assertEquals(7, c.periodDays)
+        assertEquals(3, c.approvedDays)
+        assertEquals(2, c.missingEnergyDays)
+        assertEquals(4, c.unapprovedDays)
+        assertEquals(listOf(included.date), c.analysis.includedDates)
+        assertEquals(400.0, c.analysis.deficitKcal, 0.001)
+    }
 }
