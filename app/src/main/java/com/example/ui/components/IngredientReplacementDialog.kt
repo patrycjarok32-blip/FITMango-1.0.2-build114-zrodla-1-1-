@@ -118,6 +118,8 @@ fun IngredientReplacementDialog(
         }
     }
     var saveToOriginalRecipe by remember(originalIngredientLine) { mutableStateOf(false) }
+    // Deliberately scoped to the dialog, not the quantity, ingredient or save scope.
+    val swapReveal = remember { FirstFoodReveal() }
     val plannedSwap = isForPlannedMeal && !isAddition
     val saveToRecipe = plannedSwap && hasOriginalRecipe && saveToOriginalRecipe
     val enteredAmount = quantityInput.replace(',', '.').toFloatOrNull()?.takeIf {
@@ -809,7 +811,7 @@ fun IngredientReplacementDialog(
                                 enteredAmount == null -> Text("Podaj poprawną ilość do przeliczenia.", style = MaterialTheme.typography.bodySmall)
                                 mealPreview != null || preparingMeal -> {
                                     if (change == null) Text("Przeliczam porcję…", style = MaterialTheme.typography.bodySmall)
-                                    else IngredientSwapDifference(change, plannedServingLabel)
+                                    else IngredientSwapDifference(change, plannedServingLabel, FirstFoodRevealModifier(swapReveal))
                                 }
                             }
                             if (hasOriginalRecipe) SwapScopeOptions(saveToRecipe, !saving) { saveToOriginalRecipe = it }
@@ -849,9 +851,9 @@ fun IngredientReplacementDialog(
 }
 
 @Composable
-internal fun IngredientSwapDifference(change: IngredientSwapNutritionPreview, servingLabel: String?) {
+internal fun IngredientSwapDifference(change: IngredientSwapNutritionPreview, servingLabel: String?, modifier: Modifier = Modifier) {
     Surface(
-        modifier = Modifier.fillMaxWidth().testTag("swap_meal_nutrition_preview"),
+        modifier = modifier.fillMaxWidth().testTag("swap_meal_nutrition_preview"),
         shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -148,6 +148,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
     val approved = day != null && WeeklyEnergySupport.isFoodConfirmed(day, confirmations.firstOrNull { it.date == selectedText })
     var confirmDate by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmError by remember(selectedText) { mutableStateOf<String?>(null) }
+    var portionSaved by remember(selectedText) { mutableIntStateOf(0) }
     CollapsibleMangoCard("Historia dni", "day_history", Modifier.bringIntoViewRequester(bringHistory), openRequest) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { selectedText = selected.minusDays(1).toString() }, enabled = selected > today.minusDays(729)) { Text("‹") }
@@ -157,7 +158,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
         if (selected != today) TextButton(onClick = { selectedText = date }) { Text("Wróć do dzisiaj") }
         if (day == null) Text("Brak zapisanych danych dla tego dnia. Historia zbiera dane od tej aktualizacji.")
         else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Zjedzone: ${day.calories} / ${day.targetCalories} kcal")
+            HistoricalTotalHighlight(day.calories, day.targetCalories, portionSaved)
             Text("B: ${day.protein} g • W: ${day.carbs} g • T: ${day.fat} g")
             Text("Napoje: ${day.drinksMl} / ${day.waterGoal} ml")
             // A water-level indicator follows real diary values and respects reduced motion.
@@ -174,7 +175,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
             Text("Warzywa: ${day.vegetableGrams} g • Owoce: ${day.fruitGrams} g")
             if (day.meals.isEmpty()) Text("Nie zapisano zjedzonych posiłków.")
             day.meals.forEach { entry -> Text("• " + if (approved) entry.removeSuffix(" • niepełne dane") else entry) }
-            if (selected < today && day.meals.isNotEmpty()) HistoricalPortionAction(viewModel.habits, day, approved)
+            if (selected < today && day.meals.isNotEmpty()) HistoricalPortionAction(viewModel.habits, day, approved) { portionSaved++ }
             if (selected == today) Text("Dzisiaj • dzień w toku", style = MaterialTheme.typography.bodySmall)
             else if (approved) {
                 Text(if (day.nutritionComplete) "Posiłki zatwierdzone ✓" else "Posiłki zatwierdzone ✓ • wartości szacunkowe")
@@ -202,7 +203,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
 }
 
 @Composable
-private fun HistoricalPortionAction(diary: HabitsDiary, day: HabitDay, approved: Boolean) {
+private fun HistoricalPortionAction(diary: HabitsDiary, day: HabitDay, approved: Boolean, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     var open by rememberSaveable(day.date) { mutableStateOf(false) }
     var selectedId by rememberSaveable(day.date) { mutableStateOf<Long?>(null) }
@@ -273,6 +274,7 @@ private fun HistoricalPortionAction(diary: HabitsDiary, day: HabitDay, approved:
                     catch (_: Exception) { null }
                     saving = false
                     open = false
+                    if (saved != null) onSaved()
                     result = if (saved == null) "Nie zapisano korekty. Sprawdź aktualny stan tego dnia."
                         else "Zapisano porcję. Suma dnia: ${saved.calories} kcal."
                 }

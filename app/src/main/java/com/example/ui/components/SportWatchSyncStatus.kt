@@ -25,12 +25,21 @@ internal fun SportWatchSyncStatus(
     val fmt = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm") }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
     val latest = sync.latest
+    // A tap is only a request. Play once when the exact association is in the saved data.
+    var requestedLink by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val match = sync.matchedPlan
+    val playSavedLink = latest != null && match != null &&
+        requestedLink == (match.sessionId to latest.id) &&
+        data.linkedActivities[match.sessionId] == latest.id
+    LaunchedEffect(busy, data.linkedActivities) {
+        if (!busy && !playSavedLink) requestedLink = null
+    }
     val status = when {
         latest != null -> {
             val label = SportSessionPresentation.label(latest)
             val day = Instant.parse(latest.start).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM"))
             val plan = sync.matchedPlan
-            "$label ($day) · " + if (plan != null) "Zaliczono: ${plan.title}" else "Niepowiązana z planem"
+            "$label ($day)" + if (plan == null) " · Niepowiązana z planem" else ""
         }
         sync.lastRead != null -> "Brak treningów w ostatnim odczycie."
         else -> "Nie ma jeszcze odczytu treningów."
@@ -42,6 +51,10 @@ internal fun SportWatchSyncStatus(
                 Text(sync.lastRead?.let { "Health Connect · odczyt ${it.atZone(zone).format(fmt)}" } ?: "Health Connect",
                     style = MaterialTheme.typography.titleSmall)
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                if (latest != null && match != null) {
+                    SportPlanConfirmation(latest.id, match.title, play = playSavedLink,
+                        onPlayed = { requestedLink = null })
+                }
             }
             if (sync.canLink && latest != null) {
                 TextButton(onClick = { pendingId = latest.id }, enabled = !busy,
@@ -50,6 +63,9 @@ internal fun SportWatchSyncStatus(
         }
     }
     if (latest != null && pendingId == latest.id) {
-        SportWatchLinkDialog(latest, data, workouts, busy, onClose = { pendingId = null }, onLink = onLink)
+        SportWatchLinkDialog(latest, data, workouts, busy, onClose = { pendingId = null }) { planId, recordId ->
+            requestedLink = planId to recordId
+            onLink(planId, recordId)
+        }
     }
 }

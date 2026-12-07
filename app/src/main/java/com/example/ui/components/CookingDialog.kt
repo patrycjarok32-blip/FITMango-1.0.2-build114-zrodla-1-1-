@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
@@ -38,6 +39,14 @@ fun CookingDialog(recipe: RecipeEntity,
     var step by rememberSaveable(sessionKey) { mutableIntStateOf(0) }
     var checkedIds by rememberSaveable(sessionKey, ingredients) { mutableStateOf("") }
     var showAll by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMangoMotion.current
+    var pageTurn by remember(sessionKey, recipe.instructions) { mutableStateOf<Pair<Int, Int>?>(null) }
+    fun goToStep(target: Int) {
+        if (target in steps.indices && target != step) {
+            pageTurn = step to target
+            step = target
+        }
+    }
     val checked = checkedIds.split('|').filter { it.isNotEmpty() }.toSet()
     val view = LocalView.current
     DisposableEffect(view) { val old = view.keepScreenOn; view.keepScreenOn = true; onDispose { view.keepScreenOn = old } }
@@ -88,7 +97,8 @@ fun CookingDialog(recipe: RecipeEntity,
 
                 if (steps.isEmpty()) Text("Ten przepis nie ma zapisanych kroków. Uzupełnij instrukcję w szczegółach przepisu.")
                 else {
-                    Text("Krok ${step + 1} z ${steps.size}", color = MangoYellow)
+                    Text("Krok ${step + 1}/${steps.size}", color = MangoYellow,
+                        modifier = Modifier.testTag("cooking_step_count"))
                     val remainingSteps = steps.size - step - 1
                     Text(if (remainingSteps == 0) "Ostatni krok — po zakończeniu wybierz Gotowe"
                         else "Pozostało kroków: $remainingSteps",
@@ -98,12 +108,18 @@ fun CookingDialog(recipe: RecipeEntity,
                         Text(if (showAll) "Ukryj pełną listę składników" else "🧺 Wszystkie składniki")
                     }
                     MangoProgressBar((step + 1f) / steps.size, color = ActivityAccent, modifier = Modifier.testTag("cooking_step_progress"))
-                    val duration = if (LocalReducedMangoMotion.current) 0 else 200
-                    AnimatedContent(targetState = step, modifier = Modifier.weight(1f), label = "cooking_step_transition",
+                    AnimatedContent(targetState = step,
+                        modifier = Modifier.weight(1f).clipToBounds(),
+                        label = "cooking_step_transition",
                         transitionSpec = {
-                            val direction = if (targetState >= initialState) 1 else -1
-                            (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { direction * it / 12 }) togetherWith
-                                (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { -direction * it / 12 })
+                            if (reducedMotion || pageTurn != (initialState to targetState)) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                val direction = if (targetState > initialState) 1 else -1
+                                (fadeIn(tween(220), initialAlpha = 0.72f) +
+                                    slideInHorizontally(tween(220)) { direction * it / 5 }) togetherWith
+                                    (fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { -direction * it / 8 })
+                            }
                         }) { displayedStep ->
                     val stepScroll = rememberScrollState()
                     val instruction = steps[displayedStep.coerceIn(0, steps.lastIndex)]
@@ -134,7 +150,7 @@ fun CookingDialog(recipe: RecipeEntity,
                                         }
                                         fun saveQuantity() {
                                             val value = quantityInput.replace(',', '.').toFloatOrNull()
-                                            if (value != null && value.isFinite() && value > 0f && value <= 100000f) {
+                                            if (displayedStep == step && value != null && value.isFinite() && value > 0f && value <= 100000f) {
                                                 onIngredientQuantityChange(ingredient.id, value)
                                                 editing = false
                                             }
@@ -144,6 +160,7 @@ fun CookingDialog(recipe: RecipeEntity,
                                             onValueChange = { quantityInput = it.take(10); editing = true },
                                             label = { Text("Ilość (" + ingredient.unit + ")") },
                                             singleLine = true,
+                                            enabled = displayedStep == step,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                             keyboardActions = KeyboardActions(onDone = { saveQuantity() }),
                                             trailingIcon = { TextButton(onClick = { saveQuantity() }) { Text("Zapisz") } },
@@ -163,8 +180,8 @@ fun CookingDialog(recipe: RecipeEntity,
                     }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = step > 0, onClick = { step-- }, modifier = Modifier.weight(1f).pressScaleEffect().testTag("cooking_previous")) { Text("Wstecz") }
-                        Button(enabled = servings != null, onClick = { if (step < steps.lastIndex) step++ else finished = true }, modifier = Modifier.weight(1f).pressScaleEffect().testTag("cooking_next")) { Text(if (step < steps.lastIndex) "Następny" else "Gotowe") }
+                        OutlinedButton(enabled = step > 0, onClick = { goToStep(step - 1) }, modifier = Modifier.weight(1f).pressScaleEffect().testTag("cooking_previous")) { Text("Wstecz") }
+                        Button(enabled = servings != null, onClick = { if (step < steps.lastIndex) goToStep(step + 1) else finished = true }, modifier = Modifier.weight(1f).pressScaleEffect().testTag("cooking_next")) { Text(if (step < steps.lastIndex) "Następny" else "Gotowe") }
                     }
                 }
                 }

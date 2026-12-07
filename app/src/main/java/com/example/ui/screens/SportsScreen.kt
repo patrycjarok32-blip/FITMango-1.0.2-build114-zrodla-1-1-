@@ -41,6 +41,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     val data by sports.data.collectAsStateWithLifecycle()
     val workouts by sports.workouts.collectAsStateWithLifecycle()
     val videoChallenges by sports.videoChallenges.collectAsStateWithLifecycle()
+    val badgeCelebration by sports.badgeCelebration.collectAsStateWithLifecycle()
     val date by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = LocalDate.parse(date)
     val health by viewModel.healthConnect.healthConnectSync.collectAsStateWithLifecycle()
@@ -380,6 +381,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         activitySection = "progress"
                     },
                     onChanged = { viewModel.usability.changed() },
+                    celebration = badgeCelebration,
+                    claimCelebration = sports::claimBadgeCelebration,
                 )
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFAF4)),
                     shape = RoundedCornerShape(24.dp)) {

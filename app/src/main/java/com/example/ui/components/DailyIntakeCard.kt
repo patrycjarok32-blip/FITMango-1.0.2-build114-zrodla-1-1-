@@ -12,13 +12,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.*
+import com.example.viewmodel.BeverageBalanceSupport
 import com.example.viewmodel.DietaViewModel
 
 private fun beverageIcon(type: String): Int = when (type) {
@@ -35,7 +35,8 @@ fun DailyIntakeCard(viewModel: DietaViewModel) {
     val habitDays by viewModel.habits.days.collectAsStateWithLifecycle()
     val date by viewModel.currentDate.collectAsStateWithLifecycle()
     val waterGoal = habitDays.find { it.date == date }?.waterGoal ?: 2500
-    val total by viewModel.waterDrankMl.collectAsStateWithLifecycle()
+    val balance = remember(logs) { BeverageBalanceSupport.current(logs) }
+    val total = balance.totalMl
     val taken by viewModel.creatineTakenToday.collectAsStateWithLifecycle()
     val creatineHistory by viewModel.creatineLogs.collectAsStateWithLifecycle()
     var showDrinks by rememberSaveable { mutableStateOf(false) }
@@ -46,11 +47,12 @@ fun DailyIntakeCard(viewModel: DietaViewModel) {
     Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MutedSurface1)) {
         Column(Modifier.fillMaxWidth().mangoExpand().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MangoIncreaseMotion(total, drop = true) { FitMangoAssetIcon(com.example.R.drawable.fit_icon_water, modifier = Modifier.size(32.dp)) }
+                FitMangoAssetIcon(com.example.R.drawable.fit_icon_water, modifier = Modifier.size(32.dp))
                 Text("Nawodnienie", color = MangoYellow, style = MaterialTheme.typography.titleMedium)
             }
             Text("Napoje dzisiaj • $total / $waterGoal ml", color = Cream)
-            MangoProgressBar(progress = (total / waterGoal.toFloat()).coerceIn(0f, 1f), color = Color(0xFF42B8F5))
+            BeverageBalanceMeter(balance, waterGoal)
+            BeverageBreakdown(balance)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { viewModel.addSpecificBeverage("Woda", 250, reportError) },
                     modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MutedSurface2)) {

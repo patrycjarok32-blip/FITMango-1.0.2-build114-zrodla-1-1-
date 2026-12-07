@@ -100,10 +100,11 @@ class SportsControlsUiTest {
                 com.example.viewmodel.SportPlan(day.toString(), "Easy Run", false, category = "Cardio", sessionId = "easy"),
             ),
         ))
+        var requestedLink: Pair<String, String>? = null
         compose.setContent {
             MojaDietaAiTheme {
                 com.example.ui.components.SportWatchSyncStatus(data.value, emptyList(), false) { plan, activity ->
-                    data.value = data.value.copy(linkedActivities = mapOf(plan to activity))
+                    requestedLink = plan to activity
                 }
             }
         }
@@ -111,7 +112,13 @@ class SportsControlsUiTest {
         compose.onNodeWithTag("sport_watch_confirm").assertIsNotEnabled()
         compose.onNodeWithTag("sport_watch_option_long").performClick()
         compose.onNodeWithTag("sport_watch_confirm").performClick()
-        compose.onNodeWithText("Zaliczono: Long Run", substring = true).assertExists()
+        compose.onNodeWithTag("sport_watch_linked_watch-run").assertDoesNotExist()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals("long" to record.id, requestedLink)
+            data.value = data.value.copy(linkedActivities = mapOf(requireNotNull(requestedLink)))
+        }
+        compose.onNodeWithTag("sport_watch_linked_watch-run").assertExists()
+        compose.onNodeWithText("Zaliczono: Long Run").assertExists()
         compose.onNodeWithTag("sport_sync_link").assertDoesNotExist()
         compose.runOnIdle { org.junit.Assert.assertEquals(listOf(record), data.value.history) }
     }

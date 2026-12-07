@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,6 +38,8 @@ internal fun MangoRewardsPanel(
     activityHighlights: List<String>,
     onGoal: () -> Unit,
     onChanged: () -> Unit,
+    celebration: MangoBadgeCelebration? = null,
+    claimCelebration: (Long) -> Boolean = { false },
 ) {
     val context = LocalContext.current
     var state by remember(context) { mutableStateOf(MangoRewardShop.load(context)) }
@@ -64,13 +71,43 @@ internal fun MangoRewardsPanel(
         onChanged()
     }
 
+    val reduceMotion = LocalReducedMangoMotion.current
+    val hop = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var announcement by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(celebration?.id) {
+        val event = celebration ?: return@LaunchedEffect
+        if (claimCelebration(event.id)) {
+            // Claim before playing to avoid replay if the panel is closed during the animation.
+            scope.launch {
+                announcement = event.titles
+                if (!reduceMotion) {
+                    hop.snapTo(0f)
+                    hop.animateTo(1f, tween(160))
+                    hop.animateTo(0f, tween(220))
+                }
+                delay(1100)
+                announcement = emptyList()
+            }
+        }
+    }
     RewardCard(Color(0xFFF2EAFB)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FitMangoAssetIcon(R.drawable.fit_mango_medal_mascot, modifier = Modifier.size(52.dp))
+            FitMangoAssetIcon(R.drawable.fit_mango_medal_mascot,
+                modifier = Modifier.size(52.dp).graphicsLayer {
+                    val amount = if (reduceMotion) 0f else hop.value
+                    translationY = -7.dp.toPx() * amount
+                    scaleX = 1f + amount * .08f
+                    scaleY = scaleX
+                })
             Column {
                 RewardTitle("Nagrody Mango")
                 Text("Poziom ${points / 100 + 1} • $points pkt zdobytych", color = RewardInk)
             }
+        }
+        if (announcement.isNotEmpty()) {
+            Text("Nowa odznaka: " + announcement.joinToString(" · "), color = RewardInk,
+                modifier = Modifier.testTag("mango_badge_celebration").semantics { liveRegion = LiveRegionMode.Polite })
         }
         RewardMeter((points % 100) / 100f)
         Text("Do następnego poziomu: ${MangoRewardProgress.pointsToNextLevel(points)} pkt", color = RewardMuted)

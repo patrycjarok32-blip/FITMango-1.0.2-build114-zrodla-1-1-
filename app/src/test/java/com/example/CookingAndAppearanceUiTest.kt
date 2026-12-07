@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -26,8 +27,24 @@ class CookingAndAppearanceUiTest {
     @Test fun cookingShowsLargeStepsAndNextPreviousControls() {
         val recipe = RecipeEntity(id = 4, title = "Zupa", description = "", ingredients = "Marchew", instructions = "1. Pokrój marchew.\n2. Ugotuj zupę.", calories = 200, protein = 5, carbs = 30, fat = 4, category = "Obiad")
         compose.setContent { MojaDietaAiTheme { CookingDialog(recipe) {} } }
+        compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 1/2")
         compose.onNodeWithTag("cooking_step").assertTextEquals("Pokrój marchew.")
         compose.onNodeWithTag("cooking_next").performClick()
+        compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 2/2")
+        compose.onNodeWithTag("cooking_step").assertTextEquals("Ugotuj zupę.")
+        compose.onNodeWithTag("cooking_previous").performClick()
+        compose.onNodeWithTag("cooking_step").assertTextEquals("Pokrój marchew.")
+    }
+    @Test fun cookingControlsWorkWithoutMotion() {
+        val recipe = RecipeEntity(id = 4, title = "Zupa", description = "", ingredients = "Marchew", instructions = "1. Pokrój marchew.\n2. Ugotuj zupę.", calories = 200, protein = 5, carbs = 30, fat = 4, category = "Obiad")
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) { CookingDialog(recipe) {} }
+            }
+        }
+        compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 1/2")
+        compose.onNodeWithTag("cooking_next").performClick()
+        compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 2/2")
         compose.onNodeWithTag("cooking_step").assertTextEquals("Ugotuj zupę.")
         compose.onNodeWithTag("cooking_previous").performClick()
         compose.onNodeWithTag("cooking_step").assertTextEquals("Pokrój marchew.")

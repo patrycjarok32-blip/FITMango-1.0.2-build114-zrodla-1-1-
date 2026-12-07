@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.WaterAccent
 import com.example.viewmodel.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -36,6 +37,7 @@ fun WeeklySummaryCard(
     detailed: Boolean = false,
 ) {
     val days by viewModel.habits.days.collectAsState()
+    val drinkLogs by viewModel.datedBeverageLogs.collectAsState(initial = emptyList())
     val date by viewModel.currentDate.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
     val weights by viewModel.weightLogs.collectAsState()
@@ -67,6 +69,16 @@ fun WeeklySummaryCard(
     val dates = remember(today, offset) { WeeklyEnergySupport.completedWeek(today, offset) }
     val start = dates.first()
     val end = dates.last()
+    val drinks = remember(dates, days, drinkLogs, metric) {
+        if (metric != WeeklyMetric.WATER) null else {
+            val logsByDay = drinkLogs.groupBy { it.date }
+            val totals = days.associate { it.date to it.drinksMl }
+            dates.map { day ->
+                val key = day.toString()
+                totals[key]?.takeIf { it > 0 }?.let { BeverageBalanceSupport.archived(it, logsByDay[key].orEmpty()) }
+            }
+        }
+    }
     val analysisEnergy = remember(profileEnergy, dates, maintenance, energy) {
         if (profileEnergy) dates.map { d -> DailyEnergy(d.toString(), maintenance, true, 0L) } else energy
     }
@@ -104,7 +116,7 @@ fun WeeklySummaryCard(
         val chartMax = (foodValues.filterNotNull() + burned.filterNotNull() + listOfNotNull(goal))
             .maxOrNull()?.coerceAtLeast(1f)?.times(1.15f) ?: 1f
         Text("${metric.label} • ${metric.unit}", style = MaterialTheme.typography.titleSmall)
-        WeeklyBars(dates, foodValues, burned, metric == WeeklyMetric.ENERGY, goal, chartMax, metric.unit, selected) {
+        WeeklyBars(dates, foodValues, burned, metric == WeeklyMetric.ENERGY, goal, chartMax, metric.unit, selected, drinks = drinks) {
             selected = it
             onOpenDay?.invoke(it)
         }
@@ -114,10 +126,19 @@ fun WeeklySummaryCard(
         if (metric == WeeklyMetric.ENERGY) {
             Text("🟠 Zjedzone   🟢 $expenditureLabel", style = MaterialTheme.typography.bodySmall)
         }
+        drinks?.let { points ->
+            BeverageLabel("Woda", WaterAccent)
+            BeverageLabel("Inne napoje", OtherBeverageColor)
+            if (points.any { (it?.unknownMl ?: 0) > 0 }) {
+                BeverageLabel("Bez kategorii (brak pewnego podziału)", MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val selectedDrink = dates.indexOfFirst { it.toString() == selected }.takeIf { it >= 0 }?.let(points::get)
+            selectedDrink?.let { BeverageBreakdown(it) }
+        }
 
         if (detailed) {
             val selectedDate = selected
-            if (selectedDate != null) {
+            if (selectedDate != null && metric == WeeklyMetric.ENERGY) {
                 val e = analysisEnergy.firstOrNull { it.date == selectedDate && it.fullDayWindow }
                 val dayFood = days.firstOrNull { it.date == selectedDate && it.meals.isNotEmpty() }
                 val value = e?.totalKcal?.takeIf { it.isFinite() && it > 0 }
@@ -206,13 +227,19 @@ internal fun WeeklyBalanceOverview(coverage: WeeklyBalanceCoverage, profileEnerg
 }
 
 @Composable
-internal fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<Float?>, paired: Boolean, goal: Float?, max: Float, unit: String, selected: String?, onSelect: (String) -> Unit) {
+internal fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List<Float?>, paired: Boolean, goal: Float?, max: Float, unit: String, selected: String?, drinks: List<BeverageBalance?>? = null, onSelect: (String) -> Unit) {
     val currentSelect by rememberUpdatedState(onSelect)
     val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
     // Finite transitions; follows the app's reduced-motion setting.
     val animatedFood = food.map { mangoFloat(it ?: 0f) }
     val animatedBurned = burned.map { mangoFloat(it ?: 0f) }
+    val animatedDrinks = drinks?.map { parts ->
+        val w = mangoFloat(parts?.waterMl?.toFloat() ?: 0f)
+        val known = mangoFloat(parts?.let { (it.waterMl + it.otherMl).toFloat() } ?: 0f)
+        val all = mangoFloat(parts?.totalMl?.toFloat() ?: 0f)
+        Triple(w, known, all)
+    }
     Canvas(Modifier.fillMaxWidth().height(180.dp).pointerInput(dates) {
         detectTapGestures { point ->
             val index = (point.x / (size.width / 7f)).toInt().coerceIn(0, 6)
@@ -220,7 +247,10 @@ internal fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List
         }
     }.testTag("weekly_summary_chart").semantics {
         contentDescription = dates.indices.joinToString("; ") { i ->
-            "${dates[i]}: zapisane ${food[i]?.roundToInt() ?: "brak"} $unit" +
+            val part = drinks?.getOrNull(i)
+            if (part != null) "${dates[i]}: łącznie ${part.totalMl} ml, woda ${part.waterMl} ml, " +
+                "inne napoje ${part.otherMl} ml" + if (part.unknownMl > 0) ", bez kategorii ${part.unknownMl} ml" else ""
+            else "${dates[i]}: zapisane ${food[i]?.roundToInt() ?: "brak"} $unit" +
                 if (paired) ", podstawa bilansu ${burned[i]?.roundToInt() ?: "brak danych"}" else ""
         }
     }) {
@@ -241,8 +271,22 @@ internal fun WeeklyBars(dates: List<LocalDate>, food: List<Float?>, burned: List
                     drawRoundRect(color, Offset(left, base - height), Size(bw, height), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
                 }
             }
-            mark(food[i], animatedFood[i], x, WeeklyOrange)
-            if (paired) mark(burned[i], animatedBurned[i], x + cell * 0.34f, WeeklyGreen)
+            if (animatedDrinks != null && drinks?.getOrNull(i) != null) {
+                val (water, known, total) = animatedDrinks[i]
+                val end = total.coerceIn(0f, max)
+                val first = water.coerceIn(0f, end)
+                val second = known.coerceIn(first, end)
+                fun segment(lower: Float, upper: Float, color: Color) {
+                    val height = h * (upper - lower) / max
+                    if (height > 0f) drawRect(color, Offset(x, base - h * upper / max), Size(bw, height))
+                }
+                segment(0f, first, WaterAccent)
+                segment(first, second, OtherBeverageColor)
+                segment(second, end, neutral)
+            } else {
+                mark(food[i], animatedFood[i], x, WeeklyOrange)
+                if (paired) mark(burned[i], animatedBurned[i], x + cell * 0.34f, WeeklyGreen)
+            }
         }
     }
     Row(Modifier.fillMaxWidth()) {

@@ -10,7 +10,24 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 
+internal data class MangoBadgeCelebration(val id: Long, val titles: List<String>)
+
 class SportsViewModel(app: Application) : AndroidViewModel(app) {
+    // Ephemeral feedback from a successful user save; never produced from history loading.
+    private val _badgeCelebration = MutableStateFlow<MangoBadgeCelebration?>(null)
+    internal val badgeCelebration = _badgeCelebration.asStateFlow()
+    private var lastBadgeCelebrationId = 0L
+
+    internal fun claimBadgeCelebration(id: Long): Boolean {
+        val current = _badgeCelebration.value ?: return false
+        return current.id == id && _badgeCelebration.compareAndSet(current, null)
+    }
+
+    private fun celebrateNewBadges(before: Map<String, String>, after: Map<String, String>) {
+        val earned = MangoRewardProgress.newBadgeTitles(before, after)
+        if (earned.isNotEmpty()) _badgeCelebration.value = MangoBadgeCelebration(++lastBadgeCelebrationId, earned)
+    }
+
     private val _data = MutableStateFlow(SportsData())
     val data = _data.asStateFlow()
     private val _busy = MutableStateFlow(false); val busy = _busy.asStateFlow()
@@ -36,15 +53,25 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess { _videoChallenges.value = it }
             .onFailure { _message.value = "Nie udało się odczytać wyzwań wideo." }
     } }
-    private fun editVideoChallenges(change: (List<VideoChallenge>) -> List<VideoChallenge>, onSaved: () -> Unit = {}) {
+    private fun editVideoChallenges(change: (List<VideoChallenge>) -> List<VideoChallenge>, onSaved: () -> Unit = {}, celebrateCompletion: Boolean = false) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { PersonalDataGate.mutex.withLock {
-                    val next = change(VideoChallengeStore.read(getApplication<Application>()))
-                    VideoChallengeStore.write(getApplication<Application>(), next)
+                    val context = getApplication<Application>()
+                    val current = VideoChallengeStore.read(context)
+                    val next = change(current)
+                    VideoChallengeStore.write(context, next)
                     _videoChallenges.value = next
+                    if (celebrateCompletion) runCatching {
+                        val sports = SportsSupport.read(context)
+                        val workouts = WorkoutSessionStore.read(context)
+                        val today = java.time.LocalDate.now()
+                        celebrateNewBadges(MangoRewardProgress.badgeTitles(sports, workouts, current, today),
+                            MangoRewardProgress.badgeTitles(sports, workouts, next, today))
+                    }
+                    Unit
                 } }
                 onSaved()
             } catch (e: CancellationException) { throw e }
@@ -70,7 +97,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             if (c.id != challengeId) c else c.copy(workouts = c.workouts.map { w ->
                 if (w.id != workoutId) w else w.copy(completedAt = if (w.completedAt == 0L) System.currentTimeMillis() else 0)
             })
-        } }, done)
+        } }, done, celebrateCompletion = true)
     fun deleteVideoWorkout(challengeId: String, workoutId: String, done: () -> Unit = {}) =
         editVideoChallenges({ items -> items.map { c ->
             if (c.id != challengeId) c else c.copy(workouts = c.workouts.filterNot { it.id == workoutId })
@@ -166,6 +193,12 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     WorkoutSessionStore.write(context, finished)
                     _workouts.value = finished
                     _data.value = SportsSupport.read(context)
+                    runCatching {
+                        val challenges = VideoChallengeStore.read(context)
+                        val today = java.time.LocalDate.now()
+                        celebrateNewBadges(MangoRewardProgress.badgeTitles(sports, sessions, challenges, today),
+                            MangoRewardProgress.badgeTitles(sports, finished, challenges, today))
+                    }
                 } }
                 onSaved()
             } catch (e: CancellationException) { throw e }

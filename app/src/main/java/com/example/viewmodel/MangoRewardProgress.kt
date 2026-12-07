@@ -14,6 +14,23 @@ internal object MangoRewardProgress {
         MangoRewardMilestone("👑", "100 treningów", 100),
     )
 
+    /**
+     * Compare actual earned badge identities, not counters changing during screen load,
+     * imports, or wardrobe selection.
+     */
+    fun badgeTitles(data: SportsData, workouts: List<WorkoutSession>, challenges: List<VideoChallenge>,
+        today: LocalDate): Map<String, String> = buildMap {
+        val finished = workouts.filter { it.ended > 0L }
+        milestones.filter { it.sessions <= finished.size }.forEach { put("workouts:${it.sessions}", it.title) }
+        PlanAchievementSupport.awards(data, workouts, challenges).forEach { put(it.id, it.title) }
+        val legacy = legacyStrengthBadges(finished, today)
+        if (legacy.regularity) put("legacy:regularity", "Regularność")
+        if (legacy.strength) put("legacy:strength", "Progres siłowy")
+    }
+
+    fun newBadgeTitles(before: Map<String, String>, after: Map<String, String>): List<String> =
+        after.filterKeys { it !in before }.values.toList()
+
     fun pointsToNextLevel(points: Int): Int = 100 - points.coerceAtLeast(0) % 100
 
     fun nextOutfit(state: MangoRewardState): MangoReward? =

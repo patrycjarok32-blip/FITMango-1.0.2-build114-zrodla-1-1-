@@ -2063,7 +2063,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val habits = HabitsDiary(application, repository, currentDate, viewModelScope)
     fun refreshCurrentDate() { diaryDate.value = java.time.LocalDate.now().toString() }
-    val beverageLogs = kotlinx.coroutines.flow.combine(repository.beverageLogs, diaryDate) { logs, date ->
+    internal val datedBeverageLogs = repository.beverageLogs
+    private val _beverageSaved = kotlinx.coroutines.flow.MutableSharedFlow<BeverageSaveFeedback>(extraBufferCapacity = 4)
+    internal val beverageSaved = _beverageSaved.asSharedFlow()
+    val beverageLogs = kotlinx.coroutines.flow.combine(datedBeverageLogs, diaryDate) { logs, date ->
         logs.filter { it.date == date }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val waterDrankMl = beverageLogs.map { logs -> logs.sumOf { it.amountMl } }
@@ -2088,9 +2091,13 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 diaryDate.value = java.time.LocalDate.now().toString()
-                repository.insertBeverageLog(com.example.data.BeverageLogEntity(
-                    date = diaryDate.value, type = type.trim(), amountMl = amount))
-            } catch (_: Exception) { onError("Nie udało się zapisać napoju. Podaj 1–10000 ml i nazwę do 40 znaków.") }
+                val day = diaryDate.value
+                val log = com.example.data.BeverageLogEntity(date = day, type = type.trim(), amountMl = amount)
+                val id = repository.insertBeverageLog(log)
+                check(id > 0)
+                _beverageSaved.emit(BeverageSaveFeedback(day, amount))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { onError("Nie udało się zapisać napoju. Podaj 1–10000 ml i nazwę do 40 znaków.") }
         }
     }
 

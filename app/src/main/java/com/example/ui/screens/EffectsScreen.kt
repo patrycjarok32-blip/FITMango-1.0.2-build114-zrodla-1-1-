@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +16,7 @@ import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +39,7 @@ import com.example.ui.components.*
 import com.example.ui.theme.*
 import com.example.viewmodel.*
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 /** Honors Android's animator scale and touch-exploration accessibility preference. */
@@ -51,7 +54,9 @@ internal fun progressMotionEnabled(): Boolean {
 
 @Composable
 fun WeightTrendChart(points: List<WeightPoint>) {
-    var selected by remember(points) { mutableStateOf<WeightPoint?>(null) }
+    var selection by remember(points) { mutableIntStateOf(-1) }
+    val selected = points.getOrNull(selection)
+    val days = remember(points) { points.map { LocalDate.parse(it.date).toEpochDay() } }
     if (points.size < 2) { Text("Dodaj pomiary z co najmniej dwóch dat, aby zobaczyć wykres."); return }
     val smooth = remember(points) { EffectsSupport.smoothed(points) }
     val motion = progressMotionEnabled() && !LocalReducedMangoMotion.current
@@ -105,33 +110,78 @@ fun WeightTrendChart(points: List<WeightPoint>) {
     }
     Text("Liczba pomiarów: ${points.size} • zakres: ${points.first().date} – ${points.last().date}",
         style = MaterialTheme.typography.labelSmall)
-    Canvas(Modifier.fillMaxWidth().height(170.dp).padding(8.dp)
-        .semantics { contentDescription = "Wykres wagi: ${points.size} pomiarów. Średnia ${String.format(java.util.Locale.getDefault(), "%.1f", averageWeight)} kilogramów. Zmiana $changeLabel. Zakres ${points.first().date} do ${points.last().date}." }
-        .testTag("effects_weight_chart").pointerInput(points) {
-        detectTapGestures { tap ->
-            selected = points.minByOrNull { abs((LocalDate.parse(it.date).toEpochDay() - from).toFloat() / (to - from).coerceAtLeast(1) * size.width - tap.x) }
-        }
-    }) {
-        fun position(p: WeightPoint) = Offset(((LocalDate.parse(p.date).toEpochDay() - from).toDouble() / (to - from).coerceAtLeast(1) * size.width).toFloat(), ((hi - p.kg) / (hi - lo) * size.height).toFloat())
-        drawLine(axis, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
-        fun animatedSegment(a: WeightPoint, b: WeightPoint, color: androidx.compose.ui.graphics.Color, thickness: Float) {
-            val aX = position(a).x
-            val bX = position(b).x
-            val revealX = size.width * drawFraction
-            if (aX <= revealX) {
-                val fraction = if (bX <= aX) 1f else ((revealX - aX) / (bX - aX)).coerceIn(0f, 1f)
-                val start = position(a)
-                val end = position(b)
-                drawLine(color, start, Offset(start.x + (end.x - start.x) * fraction, start.y + (end.y - start.y) * fraction), thickness)
+    val selectedFraction = days.getOrNull(selection)?.let { WeightChartCursorSupport.fraction(it, from, to) }
+    Column(Modifier.padding(horizontal = 8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+            val lane = maxWidth
+            val labelWidth = lane.coerceAtMost(140.dp)
+            val firstX = (lane * (selectedFraction ?: 0f) - labelWidth / 2).coerceIn(0.dp, lane - labelWidth)
+            val labelX by animateDpAsState(firstX, tween(if (motion) 110 else 0), label = "weight_cursor_label")
+            selected?.let { point ->
+                val dateFmt = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
+                Surface(Modifier.offset(x = labelX).width(labelWidth), color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                    Text(
+                        "${LocalDate.parse(point.date).format(dateFmt)} • " +
+                            String.format(java.util.Locale.getDefault(), "%.2f kg", point.kg),
+                        modifier = Modifier.padding(7.dp).testTag("effects_weight_cursor_label"),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
-        points.zipWithNext().forEach { (a, b) -> animatedSegment(a, b, rawColor.copy(alpha = .4f), 1.dp.toPx()) }
-        points.filter { position(it).x <= size.width * drawFraction }.forEach { drawCircle(rawColor, 3.dp.toPx(), position(it)) }
-        smooth.zipWithNext().forEach { (a, b) -> animatedSegment(a, b, trendColor, 3.dp.toPx()) }
+        Canvas(Modifier.fillMaxWidth().height(170.dp)
+            .semantics { contentDescription = "Wykres wagi: ${points.size} pomiarów. Średnia ${String.format(java.util.Locale.getDefault(), "%.1f", averageWeight)} kilogramów. Zmiana $changeLabel. Zakres ${points.first().date} do ${points.last().date}." }
+            .testTag("effects_weight_chart")
+            .pointerInput(days) {
+                detectTapGestures { tap ->
+                    selection = WeightChartCursorSupport.nearest(days, tap.x / size.width.coerceAtLeast(1)) ?: -1
+                }
+            }
+            .pointerInput(days) {
+                detectHorizontalDragGestures(onDragStart = { pos ->
+                    selection = WeightChartCursorSupport.nearest(days, pos.x / size.width.coerceAtLeast(1)) ?: -1
+                }) { change, _ ->
+                    selection = WeightChartCursorSupport.nearest(days, change.position.x / size.width.coerceAtLeast(1)) ?: -1
+                    change.consume()
+                }
+            }) {
+            fun position(p: WeightPoint) = Offset(WeightChartCursorSupport.fraction(
+                LocalDate.parse(p.date).toEpochDay(), from, to) * size.width,
+                ((hi - p.kg) / (hi - lo) * size.height).toFloat())
+            drawLine(axis, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            fun animatedSegment(a: WeightPoint, b: WeightPoint, color: androidx.compose.ui.graphics.Color, thickness: Float) {
+                val aX = position(a).x
+                val bX = position(b).x
+                val revealX = size.width * drawFraction
+                if (aX <= revealX) {
+                    val fraction = if (bX <= aX) 1f else ((revealX - aX) / (bX - aX)).coerceIn(0f, 1f)
+                    val begin = position(a)
+                    val end = position(b)
+                    drawLine(color, begin, Offset(begin.x + (end.x - begin.x) * fraction, begin.y + (end.y - begin.y) * fraction), thickness)
+                }
+            }
+            points.zipWithNext().forEach { (a, b) -> animatedSegment(a, b, rawColor.copy(alpha = .4f), 1.dp.toPx()) }
+            points.filter { position(it).x <= size.width * drawFraction }.forEach { drawCircle(rawColor, 3.dp.toPx(), position(it)) }
+            smooth.zipWithNext().forEach { (a, b) -> animatedSegment(a, b, trendColor, 3.dp.toPx()) }
+            selected?.let { point ->
+                val p = position(point)
+                drawLine(axis.copy(alpha = .7f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
+                drawCircle(trendColor, 6.dp.toPx(), p, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(points.first().date, style = MaterialTheme.typography.bodySmall); Text(points.last().date, style = MaterialTheme.typography.bodySmall) }
-    Text("● pomiar • zielona linia: średnia dostępnych pomiarów z ostatnich 7 dni (min. 2). Dotknij punktu.", style = MaterialTheme.typography.bodySmall)
-    selected?.let { Text("${it.date}: ${String.format(java.util.Locale.getDefault(), "%.2f", it.kg)} kg", color = LeafGreen, style = MaterialTheme.typography.titleSmall) }
+    Text("Punkty: pomiary. Linia: średnia z 7 dni (min. 2 pomiary). Dotknij lub przesuń palcem po wykresie.",
+        style = MaterialTheme.typography.bodySmall)
+    if (selected != null) points.getOrNull(selection - 1)?.let { previous ->
+        Text("Od poprzedniego pomiaru: " + String.format(java.util.Locale.getDefault(), "%+.2f kg", selected.kg - previous.kg),
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("effects_weight_cursor_delta"))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(enabled = selection > 0, onClick = { selection-- }) { Text("‹ Poprzedni") }
+        TextButton(enabled = selection < points.lastIndex, onClick = { selection++ }) { Text("Następny ›") }
+    }
 }
 
 @Composable
