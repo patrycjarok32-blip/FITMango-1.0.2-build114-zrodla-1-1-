@@ -1160,27 +1160,32 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addMealPlan(dayOfWeek: String, mealType: String, recipe: RecipeEntity, servings: Float, onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
         viewModelScope.launch {
-            try {
-            require(servings.isFinite() && servings > 0 && servings <= 1000)
-            val safeServings = servings.coerceAtLeast(0.25f)
-            val normalizedDay = MealPlannerSupport.normalizeDayOfWeek(dayOfWeek)
-            val normalizedMealType = MealPlannerSupport.normalizeMealType(mealType)
-            val scaledCalories = if (recipe.calories > 0) (recipe.calories * safeServings).roundToInt() else 0
-            val insertedId = repository.insertMealPlan(MealPlanEntity(
-                dayOfWeek = normalizedDay,
-                mealType = normalizedMealType,
-                recipeId = recipe.id,
-                recipeTitle = recipe.title,
-                servings = safeServings,
-                calories = scaledCalories
-            ))
-            if (insertedId > 0L) {
-                repository.deleteIngredientsForRecipe(-insertedId)
-            }
-            rebuildShoppingListInternal()
-            onResult(insertedId > 0L, if (insertedId > 0L) null else "Nie udało się dodać posiłku.")
+            val normalizedDay = try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    require(servings.isFinite() && servings > 0 && servings <= 1000)
+                    val safeServings = servings.coerceAtLeast(0.25f)
+                    val day = MealPlannerSupport.normalizeDayOfWeek(dayOfWeek)
+                    val type = MealPlannerSupport.normalizeMealType(mealType)
+                    val meal = LegacyPlanDates.newEntry(MealPlanEntity(
+                        dayOfWeek = day, mealType = type, recipeId = recipe.id,
+                        recipeTitle = recipe.title, servings = safeServings,
+                        calories = if (recipe.calories > 0) (recipe.calories * safeServings).roundToInt() else 0,
+                    ))
+                    check(repository.insertFreshRecipeMeal(meal) > 0L) { "Nie udało się dodać posiłku." }
+                    meal.dayOfWeek
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { onResult(false, "Nie udało się dodać posiłku.") }
+            catch (_: Exception) {
+                onResult(false, "Nie udało się dodać posiłku.")
+                return@launch
+            }
+            _mealUndoMessage.value = null
+            // The sheet is waiting for the committed meal, not for optional shopping projections.
+            onResult(true, null)
+            refreshShoppingAfterProductChange(
+                "Danie zapisano. Nie udało się odświeżyć listy zakupów.",
+                affectedDay = MealPlannerSupport.parsePlanDate(normalizedDay),
+            )
         }
     }
 
@@ -1599,9 +1604,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun refreshShoppingAfterProductChange(errorMessage: String) {
+    private fun refreshShoppingAfterProductChange(errorMessage: String, affectedDay: java.time.LocalDate? = null) {
         viewModelScope.launch {
-            try { rebuildShoppingListInternal() }
+            try { rebuildShoppingListInternal(affectedDay = affectedDay) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { _mealUndoMessage.value = errorMessage }
         }
@@ -2468,14 +2473,20 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun rebuildShoppingListInternal(requestedWeek: String? = null) = withContext(kotlinx.coroutines.Dispatchers.Default) { shoppingMutex.withLock {
+    private suspend fun rebuildShoppingListInternal(requestedWeek: String? = null, affectedDay: java.time.LocalDate? = null) = withContext(kotlinx.coroutines.Dispatchers.Default) { shoppingMutex.withLock {
         val plans = repository.allMealPlans.first()
         val keys = if (requestedWeek != null) listOf(ShoppingWeekSupport.requireListKey(requestedWeek))
             else (listOf(ShoppingWeekSupport.start(java.time.LocalDate.now()).toString()) +
                 repository.allShoppingItems.first().map { it.weekStart }.filter { key ->
                     key.isNotBlank() && runCatching { ShoppingWeekSupport.requireListKey(key) }.isSuccess
                 }).distinct()
-        for (key in keys) rebuildShoppingWeek(key, plans)
+        val targets = if (affectedDay == null || requestedWeek != null) keys else {
+            (listOf(ShoppingWeekSupport.start(affectedDay).toString()) + keys.filter { key ->
+                val (from, through) = ShoppingWeekSupport.bounds(key)
+                affectedDay in from..through
+            }).distinct()
+        }
+        for (key in targets) rebuildShoppingWeek(key, plans)
     } }
 
     private suspend fun rebuildShoppingWeek(week: String, plans: List<MealPlanEntity>) {

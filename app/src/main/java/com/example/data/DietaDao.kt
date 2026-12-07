@@ -230,6 +230,17 @@ interface DietaDao {
     suspend fun insertMealPlan(meal: MealPlanEntity): Long =
         insertMealPlanRecord(com.example.viewmodel.LegacyPlanDates.newEntry(meal))
 
+    @Transaction
+    suspend fun insertFreshRecipeMeal(meal: MealPlanEntity): Long {
+        require(meal.id == 0L && meal.recipeId > 0L)
+        require(recipeById(meal.recipeId) != null) { "Przepis został usunięty." }
+        val id = insertMealPlan(meal)
+        // Do not inherit old meal-scoped overrides if a restored database reuses an ID.
+        check(id > 0L)
+        deleteIngredientsForRecipe(-id)
+        return id
+    }
+
     @Query("SELECT * FROM meal_plans")
     suspend fun mealPlansDirect(): List<MealPlanEntity>
 

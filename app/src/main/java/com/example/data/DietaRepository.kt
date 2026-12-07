@@ -61,6 +61,7 @@ class DietaRepository(private val dao: DietaDao) {
         dao.addScannedProductMeal(recipe, ingredient, day, mealType)
 
     suspend fun insertMealPlan(meal: MealPlanEntity): Long = dao.insertMealPlan(meal)
+    suspend fun insertFreshRecipeMeal(meal: MealPlanEntity): Long = dao.insertFreshRecipeMeal(meal)
     suspend fun copyMeals(ids: List<Long>, day: String, type: String? = null) = dao.copyMeals(ids, day, type)
     suspend fun insertSavedMeals(entries: List<com.example.viewmodel.SavedMealEntry>, day: String? = null) = dao.insertSavedMeals(entries, day)
     suspend fun updateMealPlan(meal: MealPlanEntity) = dao.updateMealPlan(meal)
