@@ -338,20 +338,7 @@ fun DashboardScreen(
             val mangoTreeStage = remember(habitDays, today) {
                 com.example.viewmodel.MangoPremium6.treeStage(habitDays.count { it.date <= today.toString() })
             }
-            Surface(shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth().testTag("premium6_mango_tree")) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(mangoTreeStage.icon, style = MaterialTheme.typography.headlineLarge)
-                    Column {
-                        Text("Moje drzewko Mango • ${mangoTreeStage.title}",
-                            style = MaterialTheme.typography.titleSmall)
-                        Text("Rośnie wraz z zapisanymi dniami. Bez kar za przerwy.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
+            MangoTreeCard(mangoTreeStage)
             val mangoNextStep = remember(today, sportsData.plans, waterTotal, consumedCalories, targetCalories) {
                 com.example.viewmodel.MangoDailyTools.nextAction(
                     today, sportsData.plans, waterTotal,
