@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import com.example.viewmodel.DietaViewModel
+import com.example.viewmodel.MeasurementHistorySupport
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,6 +43,7 @@ fun MeasurementsScreen(
     onBack: () -> Unit
 ) {
     val bodyMeasurements by viewModel.bodyMeasurements.collectAsStateWithLifecycle()
+    val history = remember(bodyMeasurements) { MeasurementHistorySupport.chronological(bodyMeasurements) }
 
     var weightInput by remember { mutableStateOf("") }
     var waistInput by remember { mutableStateOf("") }
@@ -67,14 +69,6 @@ fun MeasurementsScreen(
 
     fun String.parsePolishFloat(): Float? {
         return this.replace(",", ".").trim().toFloatOrNull()
-    }
-
-    val latestMeasurement = bodyMeasurements.firstOrNull()
-    val previousMeasurement = bodyMeasurements.getOrNull(1)
-    val weightChange = if (latestMeasurement != null && previousMeasurement != null) {
-        latestMeasurement.weightKg - previousMeasurement.weightKg
-    } else {
-        null
     }
 
     Scaffold(
@@ -229,15 +223,17 @@ fun MeasurementsScreen(
             // History List Card
             item {
                 MangoSectionTitle(text = "Historia Pomiarów", showSparkle = true)
+                if (history.isNotEmpty()) Text("Od najstarszego do najnowszego", style = MaterialTheme.typography.bodySmall)
                 saveErrorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
-            if (bodyMeasurements.isEmpty()) {
+            if (history.isEmpty()) {
                 item {
                     Text("Brak zapisanych pomiarów.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 13.sp)
                 }
             } else {
-                items(bodyMeasurements) { m ->
+                items(history, key = { it.measurement.id }) { row ->
+                    val m = row.measurement
                     MangoCard(modifier = Modifier.padding(vertical = 4.dp).testTag("measurement_item_${m.id}")) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -249,7 +245,7 @@ fun MeasurementsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(m.date, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(row.displayDate, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                                     if (m.source == "HEALTH_CONNECT") {
                                         Surface(
                                             color = LeafGreen.copy(alpha = 0.2f),
@@ -317,7 +313,7 @@ fun MeasurementsScreen(
     }
     deletion?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deletion = null },
         title = { Text("Usunąć ten pomiar?") },
-        text = { Text("${row.date} • ${row.weightKg} kg. Usuniemy wybrany wpis i odpowiadający zapis wagi, jeśli nie jest potrzebny innemu pomiarowi. Inne wpisy z tego dnia pozostają. Dane w Renpho i Health Connect pozostają bez zmian.") },
+        text = { Text("${MeasurementHistorySupport.displayDate(row.date)} • ${row.weightKg} kg. Usuniemy wybrany wpis i odpowiadający zapis wagi, jeśli nie jest potrzebny innemu pomiarowi. Inne wpisy z tego dnia pozostają. Dane w Renpho i Health Connect pozostają bez zmian.") },
         confirmButton = { TextButton(enabled = !deleting, onClick = {
             deleting = true
             viewModel.deleteBodyMeasurement(row.id) { error -> deleting = false; saveErrorMessage = error; deletion = null }
