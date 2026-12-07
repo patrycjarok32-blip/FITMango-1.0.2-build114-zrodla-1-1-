@@ -18,6 +18,14 @@ pluginManagement {
         includeGroupByRegex("androidx.*")
       }
     }
+    if (System.getenv("GITHUB_ACTIONS") == "true") {
+      // Hosted CI intermittently cannot resolve this plugin from the default endpoint.
+      // Use the same Maven Central artifact via its Google mirror for this module only.
+      maven("https://maven-central.storage-download.googleapis.com/maven2") {
+        name = "MavenCentralComposeCompilerMirror"
+        content { includeModule("org.jetbrains.kotlin", "compose-compiler-gradle-plugin") }
+      }
+    }
     mavenCentral()
     gradlePluginPortal()
   }
