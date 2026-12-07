@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,8 @@ import com.example.viewmodel.SubstituteCandidate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.viewmodel.QuickUseSupport
 import com.example.data.RecipeIngredientEntity
@@ -89,6 +92,10 @@ import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.ResolvedMealIngredientItem
 import com.example.viewmodel.MealCategorySpec
 import com.example.viewmodel.MealPlannerSupport
+import com.example.viewmodel.MealSatietyJournal
+import com.example.viewmodel.MealSatietyNote
+import com.example.viewmodel.MealSatietySupport
+import com.example.viewmodel.SatietySummary
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -153,6 +160,39 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
     val eatenMeals = com.example.viewmodel.MealQueueSupport.eaten(dayMeals, selectedDayName)
     val remainingMeals = com.example.viewmodel.MealQueueSupport.remaining(dayMeals, selectedDayName)
     var showEatenHistory by remember(selectedDayName) { mutableStateOf(false) }
+    val satietyContext = LocalContext.current.applicationContext
+    val satietyJournal = remember(satietyContext) { MealSatietyJournal(satietyContext) }
+    val satietyScope = rememberCoroutineScope()
+    var satietyNotes by remember { mutableStateOf<List<MealSatietyNote>?>(null) }
+    var satietyLoadError by remember { mutableStateOf(false) }
+    LaunchedEffect(satietyJournal) {
+        try {
+            satietyNotes = satietyJournal.read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            satietyLoadError = true
+        }
+    }
+    var satietyMealId by rememberSaveable(selectedDayName) { mutableStateOf<Long?>(null) }
+    var savingSatiety by remember { mutableStateOf(false) }
+    var satietySaveError by remember { mutableStateOf<String?>(null) }
+    val nextSatietyMeal = remainingMeals.firstOrNull()
+    val nextSatietyState = remember(nextSatietyMeal, recipes, recipeIngredients, mealPlans, satietyNotes) {
+        mutableStateOf(SatietySummary(0, null))
+    }
+    LaunchedEffect(nextSatietyState) {
+        val meal = nextSatietyMeal ?: return@LaunchedEffect
+        val notes = satietyNotes?.takeIf { it.any { note -> note.comparable != null } } ?: return@LaunchedEffect
+        nextSatietyState.value = withContext(Dispatchers.Default) {
+            val comparable = MealSatietySupport.comparable(meal, recipes.firstOrNull { it.id == meal.recipeId }, recipeIngredients)
+            val noteKeys = notes.filter { it.comparable == comparable }.map { it.occurrence }.toSet()
+            val active = mealPlans.asSequence().filter { it.recipeId == meal.recipeId && it.isCompleted }
+                .mapNotNull(MealSatietySupport::occurrence).filter { it in noteKeys }.toSet()
+            MealSatietySupport.summarize(notes, comparable, active)
+        }
+    }
+
     var showEmptySlots by remember(selectedDayName) { mutableStateOf(false) }
     var actionFeedback by remember { mutableIntStateOf(0) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -582,6 +622,17 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                         }
                     }
                 }
+                if (nextSatietyState.value.count > 0) {
+                    item(key = "next_meal_satiety") {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Sytość kolejnego posiłku", style = MaterialTheme.typography.titleSmall)
+                                Text(nextSatietyMeal?.recipeTitle.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                                MealSatietyHint(nextSatietyState.value)
+                            }
+                        }
+                    }
+                }
                 items(displayedCategories, key = { it.canonicalName }) { categorySpec ->
                     val mealsInCategory = renderedMeals.filter {
                         MealPlannerSupport.matchesMealCategory(it.mealType, categorySpec.canonicalName)
@@ -698,17 +749,61 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
     if (showEatenHistory) com.example.ui.components.MangoEditSheet(onDismissRequest = { showEatenHistory = false },
         title = { Text("Zjedzone posiłki") }, text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (satietyLoadError) Text("Nie udało się odczytać obserwacji sytości.")
                 eatenMeals.forEach { meal ->
                     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                         Text("${meal.mealType} • ${meal.recipeTitle}")
                         Text("${MealPlannerSupport.formatServingsLabel(meal.servings)} • ${meal.calories} kcal")
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
+                        val occurrence = remember(meal) { MealSatietySupport.occurrence(meal) }
+                        if (occurrence != null && satietyNotes != null) {
+                            val band = satietyNotes?.firstOrNull { it.occurrence == occurrence }?.band
+                            TextButton(
+                                onClick = { satietyMealId = meal.id; satietySaveError = null },
+                                modifier = Modifier.testTag("meal_satiety_${meal.id}"),
+                            ) { Text(if (band == null) "Zapisz czas sytości" else "Sytość: ${band.label} · edytuj") }
+                        }
                         com.example.ui.components.CopyMealButton(viewModel, meal)
                     } }
                 }
                 if (eatenMeals.isEmpty()) Text("Brak zjedzonych posiłków w tym dniu.")
             }
         }, confirmButton = { TextButton(onClick = { showEatenHistory = false }) { Text("Zamknij") } })
+
+    val satietyMeal = if (showEatenHistory) eatenMeals.firstOrNull { it.id == satietyMealId } else null
+    if (satietyMeal != null) {
+        val occurrence = remember(satietyMeal) { MealSatietySupport.occurrence(satietyMeal) }
+        val current = satietyNotes?.firstOrNull { it.occurrence == occurrence }
+        if (occurrence != null) MealSatietyDialog(
+            mealTitle = satietyMeal.recipeTitle,
+            current = current?.band,
+            saving = savingSatiety,
+            error = satietySaveError,
+            onDismiss = { satietyMealId = null },
+            onSave = { band ->
+                if (!savingSatiety) {
+                    savingSatiety = true
+                    satietySaveError = null
+                    satietyScope.launch {
+                        try {
+                            val comparable = withContext(Dispatchers.Default) {
+                                MealSatietySupport.comparable(
+                                    satietyMeal, recipes.firstOrNull { it.id == satietyMeal.recipeId }, recipeIngredients)
+                            }
+                            satietyNotes = satietyJournal.record(occurrence, comparable, band)
+                            satietyMealId = null
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            satietySaveError = "Nie udało się zapisać obserwacji. Spróbuj ponownie."
+                        } finally {
+                            savingSatiety = false
+                        }
+                    }
+                }
+            },
+        )
+    }
 
     // 1. Change Recipe or Add Recipe to Category Dialog
     if (mealToChangeRecipe != null || slotToAddRecipe != null) {

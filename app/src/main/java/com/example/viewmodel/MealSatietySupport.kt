@@ -1,0 +1,110 @@
+package com.example.viewmodel
+
+import android.content.Context
+import com.example.data.MealPlanEntity
+import com.example.data.RecipeEntity
+import com.example.data.RecipeIngredientEntity
+import java.security.MessageDigest
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class SatietyBand(val label: String) {
+    UNDER_ONE("Mniej niż godzinę"),
+    ONE_TO_TWO("1–2 godz."),
+    TWO_TO_THREE("2–3 godz."),
+    THREE_TO_FOUR("3–4 godz."),
+    FOUR_PLUS("4 godz. lub dłużej"),
+}
+
+internal data class MealSatietyNote(
+    val occurrence: String,
+    val comparable: String?,
+    val band: SatietyBand,
+)
+
+internal data class SatietySummary(val count: Int, val typical: SatietyBand?, val last: SatietyBand? = null)
+
+internal object MealSatietySupport {
+    /** Tie a note to the logged portion, not the displayed day or the recipe name alone. */
+    fun occurrence(meal: MealPlanEntity): String? {
+        val day = meal.completedDate ?: return null
+        if (!meal.isCompleted || meal.id <= 0 || runCatching { LocalDate.parse(day) }.isFailure) return null
+        return fingerprint(listOf(meal.id, day, meal.recipeId, meal.recipeTitle, meal.servings, meal.calories))
+    }
+
+    /** Compare only the same recipe and portion without meal-specific overrides. */
+    fun comparable(meal: MealPlanEntity, recipe: RecipeEntity?, rows: List<RecipeIngredientEntity>): String? {
+        if (recipe == null || meal.recipeId <= 0L || recipe.id != meal.recipeId ||
+            !meal.servings.isFinite() || meal.servings <= 0f ||
+            rows.any { meal.id > 0 && it.recipeId == -meal.id }) return null
+        val ingredients = rows.filter { it.recipeId == recipe.id }
+            .map { it.copy(id = 0).toString() }.sorted()
+        if (ingredients.isEmpty() && recipe.ingredients.isBlank()) return null
+        return fingerprint(listOf(recipe.id, recipe.ingredients, meal.servings, meal.calories) + ingredients)
+    }
+
+    fun summarize(notes: List<MealSatietyNote>, comparable: String?, active: Set<String>): SatietySummary {
+        if (comparable == null) return SatietySummary(0, null)
+        val recent = notes.filter { it.comparable == comparable && it.occurrence in active }
+            .distinctBy { it.occurrence }.take(8)
+        val values = recent.map { it.band }.sortedBy { it.ordinal }
+        // A typical band needs repeated observations; widely separated values are shown as varying.
+        val typical = values.takeIf { it.size >= 3 && it.last().ordinal - it.first().ordinal <= 1 }
+            ?.let {
+                val lower = it[(it.size - 1) / 2]
+                lower.takeIf { band -> band == it[it.size / 2] }
+            }
+        return SatietySummary(values.size, typical, recent.firstOrNull()?.band)
+    }
+
+    private fun fingerprint(parts: List<Any>): String {
+        val input = parts.joinToString(separator = "") { part ->
+            val value = part.toString()
+            "${value.length}:$value"
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+}
+
+/** A small, private on-device journal. No network or nutrition/plan writes. */
+internal class MealSatietyJournal(context: Context) {
+    private val app = context.applicationContext
+
+    suspend fun read(): List<MealSatietyNote> = withContext(Dispatchers.IO) { mutex.withLock { readLocked() } }
+
+    suspend fun record(occurrence: String, comparable: String?, band: SatietyBand?): List<MealSatietyNote> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val old = readLocked().filterNot { it.occurrence == occurrence }
+                val rows = if (band == null) old else (listOf(MealSatietyNote(occurrence, comparable, band)) + old).take(300)
+                val body = JSONArray().apply {
+                    rows.forEach { row -> put(JSONObject().put("entry", row.occurrence)
+                        .put("meal", row.comparable ?: JSONObject.NULL).put("band", row.band.name)) }
+                }
+                check(app.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, body.toString()).commit())
+                rows
+            }
+        }
+
+    private fun readLocked(): List<MealSatietyNote> {
+        val saved = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null) ?: return emptyList()
+        val body = JSONArray(saved)
+        return (0 until body.length()).map { index ->
+            val row = body.getJSONObject(index)
+            MealSatietyNote(row.getString("entry"), if (row.isNull("meal")) null else row.getString("meal"),
+                SatietyBand.valueOf(row.getString("band")))
+        }
+    }
+
+    companion object {
+        private val mutex = Mutex()
+        private const val FILE = "FITMangoMealSatiety"
+        private const val KEY = "journal_v1"
+    }
+}
