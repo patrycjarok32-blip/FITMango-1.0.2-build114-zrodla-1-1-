@@ -23,13 +23,12 @@ internal object MeasurementHistorySupport {
     fun displayDate(raw: String): String = parse(raw)?.format(display) ?: raw
 
     /** The saved calendar day wins over import/insertion order. Never rewrite or drop a record. */
-    fun chronological(measurements: List<BodyMeasurementEntity>): List<MeasurementHistoryRow> =
+    fun newestFirst(measurements: List<BodyMeasurementEntity>): List<MeasurementHistoryRow> =
         measurements.map { it to parse(it.date) }
-            .sortedWith(compareBy<Pair<BodyMeasurementEntity, LocalDate?>>(
-                { it.second == null },
-                { it.second },
-                { it.first.timestamp.takeIf { time -> time > 0L } ?: Long.MAX_VALUE },
-                { it.first.id },
-            ))
+            .sortedWith(
+                compareByDescending<Pair<BodyMeasurementEntity, LocalDate?>> { it.second }
+                    .thenByDescending { it.first.timestamp.takeIf { time -> time > 0L } }
+                    .thenByDescending { it.first.id }
+            )
             .map { (row, day) -> MeasurementHistoryRow(row, day?.format(display) ?: row.date) }
 }

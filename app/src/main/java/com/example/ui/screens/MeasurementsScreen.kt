@@ -43,7 +43,7 @@ fun MeasurementsScreen(
     onBack: () -> Unit
 ) {
     val bodyMeasurements by viewModel.bodyMeasurements.collectAsStateWithLifecycle()
-    val history = remember(bodyMeasurements) { MeasurementHistorySupport.chronological(bodyMeasurements) }
+    val history = remember(bodyMeasurements) { MeasurementHistorySupport.newestFirst(bodyMeasurements) }
 
     var weightInput by remember { mutableStateOf("") }
     var waistInput by remember { mutableStateOf("") }
@@ -223,7 +223,7 @@ fun MeasurementsScreen(
             // History List Card
             item {
                 MangoSectionTitle(text = "Historia Pomiarów", showSparkle = true)
-                if (history.isNotEmpty()) Text("Od najstarszego do najnowszego", style = MaterialTheme.typography.bodySmall)
+                if (history.isNotEmpty()) Text("Od najnowszego do najstarszego", style = MaterialTheme.typography.bodySmall)
                 saveErrorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
