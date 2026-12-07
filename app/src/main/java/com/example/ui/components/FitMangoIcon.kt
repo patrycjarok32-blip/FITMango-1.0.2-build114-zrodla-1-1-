@@ -123,7 +123,9 @@ internal fun fitMangoDecorativeResource(resource: Int): Int? = when (resource) {
     R.drawable.fit_icon_add, R.drawable.fit_icon_check, R.drawable.fit_icon_close,
     R.drawable.fit_icon_delete, R.drawable.fit_icon_edit, R.drawable.fit_icon_swap,
     R.drawable.fit_icon_warning -> null
-    R.drawable.fit_clay_walk, R.drawable.fit_clay_sleep, R.drawable.fit_clay_medal -> resource
+    R.drawable.fit_clay_walk, R.drawable.fit_clay_sleep, R.drawable.fit_clay_medal,
+    R.drawable.fit_ceramic_dashboard, R.drawable.fit_ceramic_meal_plan, R.drawable.fit_ceramic_recipes,
+    R.drawable.fit_ceramic_training, R.drawable.fit_ceramic_profile, R.drawable.fit_mango_medal_mascot -> resource
     else -> fitMangoClayResource(resource)
 }
 
@@ -253,7 +255,12 @@ private fun fitMangoLineIcon(resource: Int): ImageVector = when (resource) {
     R.drawable.fit_icon_link -> Icons.Outlined.Link
     R.drawable.fit_clay_walk -> Icons.Outlined.DirectionsWalk
     R.drawable.fit_clay_sleep -> Icons.Outlined.Bedtime
-    R.drawable.fit_clay_medal -> Icons.Outlined.EmojiEvents
+    R.drawable.fit_ceramic_dashboard -> Icons.Outlined.Home
+    R.drawable.fit_ceramic_meal_plan -> Icons.Outlined.CalendarMonth
+    R.drawable.fit_ceramic_recipes -> Icons.Outlined.MenuBook
+    R.drawable.fit_ceramic_training -> Icons.Outlined.FitnessCenter
+    R.drawable.fit_ceramic_profile -> Icons.Outlined.Person
+    R.drawable.fit_clay_medal, R.drawable.fit_mango_medal_mascot -> Icons.Outlined.EmojiEvents
     else -> Icons.Outlined.HelpOutline
 }
 

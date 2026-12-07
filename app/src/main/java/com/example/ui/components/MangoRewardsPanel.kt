@@ -66,7 +66,7 @@ internal fun MangoRewardsPanel(
 
     RewardCard(Color(0xFFF2EAFB)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FitMangoAssetIcon(R.drawable.fit_icon_mango, modifier = Modifier.size(52.dp))
+            FitMangoAssetIcon(R.drawable.fit_mango_medal_mascot, modifier = Modifier.size(52.dp))
             Column {
                 RewardTitle("Nagrody Mango")
                 Text("Poziom ${points / 100 + 1} • $points pkt zdobytych", color = RewardInk)

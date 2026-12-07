@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.selection.selectable
@@ -62,15 +61,15 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 }
 
 internal fun navigationArtwork(screen: Screen): Int = when (screen) {
-    Screen.Dashboard -> R.drawable.fit_icon_home
-    Screen.MealPlan -> R.drawable.fit_icon_calendar
+    Screen.Dashboard -> R.drawable.fit_ceramic_dashboard
+    Screen.MealPlan -> R.drawable.fit_ceramic_meal_plan
     Screen.Documents -> R.drawable.fit_icon_pdf
     Screen.AiCoach -> R.drawable.fit_icon_ai
-    Screen.Recipes -> R.drawable.fit_icon_recipes
+    Screen.Recipes -> R.drawable.fit_ceramic_recipes
     Screen.Shopping -> R.drawable.fit_icon_shopping
     Screen.Progress -> R.drawable.fit_icon_progress
-    Screen.Sport -> R.drawable.fit_icon_mass
-    Screen.Profile -> R.drawable.fit_icon_profile
+    Screen.Sport -> R.drawable.fit_ceramic_training
+    Screen.Profile -> R.drawable.fit_ceramic_profile
 }
 
 @Composable
@@ -159,8 +158,6 @@ fun MangoBottomNav(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.Transparent)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {

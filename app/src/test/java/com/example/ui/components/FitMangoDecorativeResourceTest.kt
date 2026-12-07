@@ -16,7 +16,12 @@ class FitMangoDecorativeResourceTest {
         val artwork = destinations.map { fitMangoDecorativeResource(navigationArtwork(it)) }
         artwork.forEach { assertNotNull(it) }
         assertEquals(destinations.size, artwork.distinct().size)
-        assertEquals(R.drawable.sport_clay_strength, fitMangoDecorativeResource(navigationArtwork(Screen.Sport)))
+        val mainTabs = listOf(Screen.Dashboard, Screen.MealPlan, Screen.Recipes, Screen.Sport, Screen.Profile)
+        assertEquals(listOf(
+            R.drawable.fit_ceramic_dashboard, R.drawable.fit_ceramic_meal_plan, R.drawable.fit_ceramic_recipes,
+            R.drawable.fit_ceramic_training, R.drawable.fit_ceramic_profile,
+        ), mainTabs.map { fitMangoDecorativeResource(navigationArtwork(it)) })
+        assertEquals(R.drawable.fit_mango_medal_mascot, fitMangoDecorativeResource(R.drawable.fit_mango_medal_mascot))
     }
 
     @Test
