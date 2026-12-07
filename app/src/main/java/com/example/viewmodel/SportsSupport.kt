@@ -35,7 +35,8 @@ object PlannedActivityMatching {
             listOf("spacer", "walking", "walk").any { it in value } -> "walk"
             listOf("pływ", "swim").any { it in value } -> "swim"
             listOf("stretch", "rozciąg", "mobilność", "mobility").any { it in value } -> "stretch"
-            listOf("siłow", "strength", "weightlifting", "wzmacnianie").any { it in value } -> "strength"
+            listOf("siłow", "strength", "weightlifting", "wzmacnianie", "kalisten", "calisthen",
+                "masą własnego ciała", "bodyweight").any { it in value } -> "strength"
             "yoga" in value || "joga" in value -> "yoga"
             "pilates" in value -> "pilates"
             else -> null

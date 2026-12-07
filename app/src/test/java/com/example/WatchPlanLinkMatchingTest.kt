@@ -50,4 +50,23 @@ class WatchPlanLinkMatchingTest {
         assertNull(PlannedActivityMatching.match(run, data))
         assertEquals(bike, PlannedActivityMatching.planForRecord(typedBike, data))
     }
+
+    @Test fun calisthenicsCanBeLinkedManuallyToSameDayStrengthButNeverAutocompletesIt() {
+        val strength = plan("Góra ciała", "strength").copy(category = "Siłowy")
+        val calisthenics = plan("Kalistenika", "calisthenics").copy(category = "Inne")
+        val run = plan("Bieg", "run")
+        val tomorrow = strength.copy(date = day.plusDays(1).toString(), sessionId = "tomorrow")
+        val typed = recording.copy(title = "Workout", activityType = ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS)
+        val titleOnly = typed.copy(title = "Kalistenika", activityType = null)
+        val data = SportsData(plans = listOf(strength, calisthenics, run, tomorrow), history = listOf(typed))
+        assertEquals(listOf(strength, calisthenics), PlannedActivityMatching.linkOptions(typed, data, emptyList()))
+        assertEquals(listOf(strength, calisthenics),
+            PlannedActivityMatching.linkOptions(titleOnly, data.copy(history = listOf(titleOnly)), emptyList()))
+        assertNull(PlannedActivityMatching.match(strength, data))
+        assertNull(PlannedActivityMatching.match(calisthenics, data))
+        val linked = data.copy(linkedActivities = mapOf(strength.sessionId to typed.id))
+        assertEquals(strength, PlannedActivityMatching.planForRecord(typed, linked))
+        assertNull(PlannedActivityMatching.match(calisthenics, linked))
+        assertTrue(PlannedActivityMatching.linkOptions(typed, linked, emptyList()).isEmpty())
+    }
 }

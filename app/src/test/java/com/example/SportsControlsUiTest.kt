@@ -134,4 +134,32 @@ class SportsControlsUiTest {
         compose.onNodeWithText("Wyzeruj").performClick()
         compose.onNodeWithTag("rest_timer").assertTextEquals("Przerwa między seriami • 0:00")
     }
+
+    @Test fun calisthenicsWatchRowOffersSameDayStrengthAndConfirmsOneLink() {
+        val day = java.time.LocalDate.of(2026, 12, 7)
+        val start = day.atTime(19, 12).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val record = com.example.viewmodel.SportSession(
+            "watch-calisthenics", "Kalistenika", start.toString(), start.plusSeconds(26 * 60L).toString(),
+            "Health Connect", activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS,
+        )
+        val strength = com.example.viewmodel.SportPlan(day.toString(), "Góra ciała", false, sessionId = "strength")
+        val run = com.example.viewmodel.SportPlan(day.toString(), "Bieg", false, category = "Cardio", sessionId = "run")
+        val state = androidx.compose.runtime.mutableStateOf(
+            com.example.viewmodel.SportsData(plans = listOf(strength, run), history = listOf(record))
+        )
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.SportWatchActivities(listOf(record), state.value, emptyList(), false) { plan, activity ->
+                    state.value = state.value.copy(linkedActivities = mapOf(plan to activity))
+                }
+            }
+        }
+        compose.onNodeWithTag("sport_watch_link_watch-calisthenics").performClick()
+        compose.onNodeWithTag("sport_watch_option_run").assertDoesNotExist()
+        compose.onNodeWithTag("sport_watch_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("sport_watch_option_strength").performClick()
+        compose.onNodeWithTag("sport_watch_confirm").performClick()
+        compose.onNodeWithText("Zaliczono: Góra ciała").assertExists()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(record), state.value.history) }
+    }
 }
