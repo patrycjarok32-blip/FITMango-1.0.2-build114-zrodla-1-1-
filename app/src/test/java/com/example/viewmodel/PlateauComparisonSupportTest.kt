@@ -7,6 +7,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlateauComparisonSupportTest {
+    @Test fun highApprovalCoverageDoesNotMakeIncompleteIntakeComparable() {
+        val enough = PlateauComparisonSupport.Period(28, 28, 22, 2000.0, 0, null, 0, 0, null)
+        val sparse = enough.copy(completeFoodDays = 9, averageCompleteKcal = 1550.0)
+        assertNull(PlateauComparisonSupport.intakeDifference(enough, sparse))
+        assertEquals(100.0, PlateauComparisonSupport.intakeDifference(enough,
+            enough.copy(averageCompleteKcal = 2100.0))!!, .001)
+    }
+
     @Test fun respectsCurrentApprovalsAndKeepsSeparateEvidenceCounts() {
         val from = LocalDate.parse("2026-10-05")
         val through = from.plusDays(2)
@@ -29,7 +37,7 @@ class PlateauComparisonSupportTest {
         val result = PlateauComparisonSupport.period(from, through, listOf(approved, changed), confirmations, sport,
             listOf(active, strong), body, ZoneId.of("UTC"))
         assertEquals(1, result.approvedFoodDays)
-        assertEquals(1950.0, result.averageApprovedKcal!!, .1)
+        assertEquals(1950.0, result.averageCompleteKcal!!, .1)
         assertEquals(2, result.stepsDays)
         assertEquals(7000.0, result.averageDailySteps!!, .1)
         assertEquals(1, result.recordedActivities)

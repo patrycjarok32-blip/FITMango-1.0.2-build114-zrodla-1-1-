@@ -79,7 +79,7 @@ internal fun PlateauComparisonCard(
                 if (expanded) {
                     val lines = remember(readout, heading, allDates) { reportLines(readout, heading, allDates) }
                     lines.drop(1).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    if (listOf(readout.audit.missingEnergyDates, readout.audit.partialEnergyDates,
+                    if (listOf(readout.audit.uncheckedEnergyDates, readout.audit.missingEnergyDates, readout.audit.partialEnergyDates,
                             readout.audit.estimatedPortionDates, readout.audit.overlappingSessionsDates).any { it.size > 5 }) {
                         TextButton(onClick = { allDates = !allDates }) { Text(if (allDates) "Pokaż mniej dat" else "Pokaż wszystkie daty") }
                     }
@@ -102,21 +102,20 @@ private fun reportLines(readout: PlateauReadout, heading: String, allDates: Bool
     listOfNotNull(readout.trend.before, readout.trend.after).zip(readout.periods).forEachIndexed { index, (p, m) ->
         val prefix = if (index == 0) "Przed" else "Po"
         add("$prefix • ${range(p.from, p.through)}: ${trend(p.slopeKgPerWeek)} (${p.pointCount} dni z pomiarem).")
-        val kcal = m.averageApprovedKcal?.let { "${it.roundToInt()} kcal/dzień" } ?: "brak potwierdzonych zapisów"
+        val kcal = m.averageCompleteKcal?.let { "${it.roundToInt()} kcal/dzień" } ?: "brak kompletnych zapisów"
         val steps = m.averageDailySteps?.let { "${it.roundToInt()} kroków/dzień" } ?: "brak odczytów"
-        add("Dziennik: $kcal (${m.approvedFoodDays}/${m.calendarDays} zatwierdzonych dni). Kroki ogółem: $steps (${m.stepsDays}/${m.calendarDays} dni z odczytem).")
+        add("Dziennik: $kcal z kompletnych dni. Zatwierdzone: ${m.completeFoodDays} z kompletnymi danymi, ${m.approvedFoodDays - m.completeFoodDays} z niepełnymi (${m.calendarDays} dni okresu). Kroki ogółem: $steps (${m.stepsDays}/${m.calendarDays} dni z odczytem).")
         add("Zapisane aktywności: ${m.recordedActivities}; zakończone treningi siłowe w FITMango: ${m.completedStrengthWorkouts}. Nie sumujemy tych liczb.")
         m.waist?.let { add("Talia: ${String.format(Locale.getDefault(), "%+.1f cm", it.changeCm)} od ${it.firstDate} do ${it.lastDate}.") }
     }
     if (readout.periods.size == 2) {
         val (before, after) = readout.periods
-        if (before.approvedFoodDays * 4 >= before.calendarDays * 3 &&
-            after.approvedFoodDays * 4 >= after.calendarDays * 3 &&
-            before.averageApprovedKcal != null && after.averageApprovedKcal != null) {
-            add("Zmiana w zapisach: " + String.format(Locale.getDefault(), "%+.0f kcal/dzień",
-                after.averageApprovedKcal - before.averageApprovedKcal) + " w zatwierdzonych dniach.")
+        val difference = PlateauComparisonSupport.intakeDifference(before, after)
+        if (difference != null) {
+            add("Zmiana w zapisach: " + String.format(Locale.getDefault(), "%+.0f kcal/dzień", difference) +
+                " w zatwierdzonych dniach z kompletnymi danymi.")
         } else {
-            add("Brakuje zatwierdzonych dni w co najmniej jednym okresie. Nie wyciągaj wniosku o zmianie spożycia z samych średnich.")
+            add("Brakuje kompletnych zapisów w co najmniej jednym okresie. Nie wyciągaj wniosku o zmianie spożycia z samych średnich.")
         }
     }
     val audit = readout.audit
@@ -127,10 +126,11 @@ private fun reportLines(readout: PlateauReadout, heading: String, allDates: Bool
         add("$title (${values.size}): ${shown.joinToString(", ") { it.format(fmt) }}" +
             if (shown.size < values.size) " i wcześniejsze daty." else ".")
     }
-    dates("Dni bez zapisanego odczytu spalania", audit.missingEnergyDates)
-    dates("Dni z niepełnym odczytem spalania", audit.partialEnergyDates)
+    dates("Dni bez zapisanego sprawdzenia w FITMango", audit.uncheckedEnergyDates)
+    dates("Sprawdzono, ale Health Connect nie zwrócił dodatniego odczytu", audit.missingEnergyDates)
+    dates("Odczyt z części dnia", audit.partialEnergyDates)
     dates("Możliwe nakładające się aktywności (to nie dowód podwójnego naliczenia)", audit.overlappingSessionsDates)
     dates("Posiłki z oznaczoną szacunkową porcją", audit.estimatedPortionDates)
-    add("Zatwierdzone dni z pełnym zapisem Health Connect: ${audit.healthConnectBalanceDates.size}/${audit.approvedFoodDates.size}. Odczyty spalania są szacunkowe; trend wagi nie korzysta z kalorii zegarka.")
+    add("Zatwierdzone dni z dostępnym dziennym szacunkiem Health Connect: ${audit.healthConnectBalanceDates.size}/${audit.approvedFoodDates.size}. Dzienny szacunek nie potwierdza, że zegarek rejestrował cały dzień. Trend wagi nie korzysta z kalorii zegarka.")
     add("Kroki obejmują także trening. To porównanie zapisów, nie ustalenie przyczyny ani zalecenie zmiany kalorii.")
 }

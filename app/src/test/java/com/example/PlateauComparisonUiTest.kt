@@ -55,7 +55,7 @@ class PlateauComparisonUiTest {
         compose.onNodeWithTag("plateau_expand").performScrollTo().performClick()
         compose.onNodeWithText("Przed •", substring = true).assertExists()
         compose.onNodeWithText("Po •", substring = true).assertExists()
-        compose.onNodeWithText("Dni bez zapisanego odczytu spalania", substring = true).assertExists()
+        compose.onNodeWithText("Dni bez zapisanego sprawdzenia w FITMango", substring = true).assertExists()
         compose.onNodeWithText("Nie wyciągaj wniosku", substring = true).assertExists()
     }
 }

@@ -11,6 +11,7 @@ import java.util.Locale
 /** Read-only checks of actual saved records. No guesses about missing observations or the cause of a trend. */
 internal object PlateauAuditSupport {
     data class Result(
+        val uncheckedEnergyDates: List<LocalDate>,
         val missingEnergyDates: List<LocalDate>,
         val partialEnergyDates: List<LocalDate>,
         val overlappingSessionsDates: List<LocalDate>,
@@ -34,7 +35,7 @@ internal object PlateauAuditSupport {
         val end = minOf(through, today.minusDays(1))
         val dates = if (end < from) emptyList() else
             (0L..ChronoUnit.DAYS.between(from, end)).map(from::plusDays)
-        if (dates.isEmpty()) return Result(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        if (dates.isEmpty()) return Result(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         val dateSet = dates.toHashSet()
         val diaryByDay = diary.distinctBy { it.date }.associateBy { it.date }
         val approvalsByDay = confirmations.associateBy { it.date }
@@ -44,7 +45,11 @@ internal object PlateauAuditSupport {
             val key = date.toString()
             diaryByDay[key]?.let { WeeklyEnergySupport.isFoodConfirmed(it, approvalsByDay[key]) } == true
         }
-        val missing = dates.filter { date -> !usablePositiveKcal(energyByDay[date.toString()]) }
+        val unchecked = dates.filter { it.toString() !in energyByDay }
+        val missing = dates.filter { date ->
+            val row = energyByDay[date.toString()]
+            row != null && !usablePositiveKcal(row)
+        }
         val partial = dates.filter { date ->
             val row = energyByDay[date.toString()]
             usablePositiveKcal(row) && row?.fullDayWindow == false
@@ -58,6 +63,7 @@ internal object PlateauAuditSupport {
         }.distinct().sorted()
 
         return Result(
+            uncheckedEnergyDates = unchecked,
             missingEnergyDates = missing,
             partialEnergyDates = partial,
             overlappingSessionsDates = overlapDates(sessions, dateSet, zone),

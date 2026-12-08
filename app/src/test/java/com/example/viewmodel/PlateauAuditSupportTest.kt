@@ -15,6 +15,17 @@ class PlateauAuditSupportTest {
         HabitDay(date(offset).toString(), 2000, 100, 150, 70, 500, 2300, 400, 2000, listOf("Owsianka"), emptyList())
 
     @Test
+    fun separatesDatesNeverCheckedFromCheckedWithNoEstimate() {
+        val energy = listOf(DailyEnergy(date(1).toString(), null, true, 1L),
+            DailyEnergy(date(2).toString(), 1300.0, true, 1L))
+        val result = PlateauAuditSupport.analyze(start, date(2), date(3), emptyList(), energy,
+            emptyList(), emptyList(), emptyList(), emptyList())
+        assertEquals(listOf(start), result.uncheckedEnergyDates)
+        assertEquals(listOf(date(1)), result.missingEnergyDates)
+        assertEquals(emptyList<LocalDate>(), result.partialEnergyDates)
+    }
+
+    @Test
     fun independentlyReportsMissingPartialAndUsableEnergyWithValidApprovals() {
         val days = (0L..3L).map(::food)
         val approvals = days.map { d -> EnergyConfirmation(d.date, WeeklyEnergySupport.fingerprint(d), 0.0, "food") }
