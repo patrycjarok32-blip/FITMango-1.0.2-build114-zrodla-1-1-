@@ -1142,6 +1142,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         if (activitySection == "history") item {
             WorkoutHistorySettings(workouts)
         }
+        if (activitySection == "history") item(key = "saved_training_map_history") {
+            WorkoutTrainingMapHistory(workouts)
+        }
         if (activitySection == "history") item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("📒  Twój dziennik treningów", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeafGreen)

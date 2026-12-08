@@ -90,6 +90,7 @@ fun WorkoutModeCard(
                     onPlayed = { leafPlayedFor = finishedSession.id })
                 WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
                     onPlayed = { successPlayedFor = finishedSession.id })
+                WorkoutTrainingMap(finishedSession)
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

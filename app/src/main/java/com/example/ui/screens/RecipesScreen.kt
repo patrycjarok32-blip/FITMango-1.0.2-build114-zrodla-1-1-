@@ -114,7 +114,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     var planError by remember { mutableStateOf<String?>(null) }
 
     var showFridgeDialog by remember { mutableStateOf(false) }
-    var fridgeContents by rememberSaveable { mutableStateOf("") }
+    var fridgeContents by rememberFridgeContents()
+    var showLunchRoulette by rememberSaveable { mutableStateOf(false) }
     var renameRecipeTarget by remember { mutableStateOf<RecipeEntity?>(null) }
     var recipeNameInput by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
@@ -279,12 +280,21 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SuccessFeedback(planFeedback)
                 MangoSuccessEffect(planFeedback, message = "Dodano do jadłospisu")
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${recipes.size} przepisów • ${filteredRecipes.size} wyników", style = MaterialTheme.typography.bodyMedium, color = Cream)
-                    TextButton(onClick = { showFridgeDialog = true }, modifier = Modifier.testTag("open_fridge_recipes")) {
-                        Icon(Icons.Outlined.Kitchen, contentDescription = null)
+                Text("${recipes.size} przepisów • ${filteredRecipes.size} wyników",
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = Cream)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showFridgeDialog = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_fridge_recipes")) {
+                        Icon(Icons.Outlined.Kitchen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Moja lodówka")
+                    }
+                    OutlinedButton(onClick = { showLunchRoulette = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_mango_lunch_roulette")) {
+                        FitMangoAssetIcon(com.example.R.drawable.fit_clay_meal, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Losuj obiad")
                     }
                 }
             RecipeLibrarySearchField(query = searchQuery, onQueryChange = { searchQuery = it })
@@ -419,6 +429,28 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                 com.example.ui.components.CookingReplacementEditor(viewModel, recipe.title, ingredient, dismiss, apply)
             },
         ) { cookingRecipe = null }
+    }
+    if (showLunchRoulette) {
+        MangoLunchRouletteDialog(
+            recipes = recipes,
+            preparationMinutes = viewModel.usability::minutes,
+            onDismiss = { showLunchRoulette = false },
+            onOpenRecipe = { chosen ->
+                showLunchRoulette = false
+                selectedRecipe = recipes.firstOrNull { it.id == chosen.id }
+            },
+            onAddToPlan = { chosen ->
+                recipes.firstOrNull { it.id == chosen.id }?.let { current ->
+                    showLunchRoulette = false
+                    recipeToAddToPlan = current
+                    selectedPlanDay = java.time.LocalDate.now().toString()
+                    selectedMealSlot = "Obiad"
+                    servingsInput = "1"
+                    planError = null
+                    showAddToPlanDialog = true
+                }
+            },
+        )
     }
     if (showFridgeDialog) {
         FridgeRecipesDialog(recipes = recipes, contents = fridgeContents,
@@ -1386,7 +1418,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                     PlanDateSelector(selectedPlanDay, { selectedPlanDay = it }, "select_plan_day")
 
                     Text("Kategoria posiłku:", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.SemiBold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyRow(Modifier.testTag("recipe_plan_slots"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(mealSlots) { slot ->
                             FilterChip(
                                 selected = selectedMealSlot == slot,

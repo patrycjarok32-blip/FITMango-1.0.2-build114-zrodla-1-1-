@@ -70,9 +70,12 @@ fun CookingDialog(recipe: RecipeEntity,
     var checkedIds by rememberSaveable(sessionKey) { mutableStateOf("") }
     var showAll by rememberSaveable(sessionKey) { mutableStateOf(false) }
     val reducedMotion = LocalReducedMangoMotion.current
+    var swapStamp by remember(sessionKey) { mutableStateOf<Pair<Int, String>?>(null) }
+    var voiceStatus by remember(sessionKey) { mutableStateOf<String?>(null) }
     var pageTurn by remember(sessionKey, recipe.instructions) { mutableStateOf<Pair<Int, Int>?>(null) }
     fun goToStep(target: Int) {
         if (target in steps.indices && target != step) {
+            swapStamp = null
             pageTurn = step to target
             step = target
         }
@@ -88,9 +91,29 @@ fun CookingDialog(recipe: RecipeEntity,
             Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tryb gotowania", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    if (steps.isNotEmpty() && !finished && replacingIngredientId == null) {
+                        key(sessionKey) {
+                            CookingVoiceButton(
+                                onCommand = { intent ->
+                                    when (intent) {
+                                        CookingVoiceCommand.NEXT -> {
+                                            if (servings != null) cookingVoiceNextIndex(step, steps.size)?.let(::goToStep)
+                                            null
+                                        }
+                                        CookingVoiceCommand.REPEAT -> steps.getOrNull(step)
+                                        CookingVoiceCommand.INGREDIENTS -> { showAll = true; null }
+                                    }
+                                },
+                                onStatus = { voiceStatus = it },
+                            )
+                        }
+                    }
                     TextButton(onClick = onDismiss) { Text("Zamknij") }
                 }
                 Text(recipe.title, style = MaterialTheme.typography.titleMedium)
+                if (!finished && replacingIngredientId == null) {
+                    voiceStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("cooking_voice_status")) }
+                }
                 if (finished) {
                     Spacer(Modifier.weight(1f))
                     MangoGuide("Gotowe. Smacznego!", event = 1, size = 72.dp)
@@ -173,9 +196,12 @@ fun CookingDialog(recipe: RecipeEntity,
                                         !ingredient.originalName.startsWith(IngredientSubstitutionSupport.EXTRA_PREFIX)) {
                                         Text("Zamiast: ${ingredient.originalName}", style = MaterialTheme.typography.bodySmall)
                                     }
+                                    if (swapStamp == (displayedStep to ingredient.id)) {
+                                        CookingSwapStamp { swapStamp = null }
+                                    }
                                     if (replacementPicker != null) {
                                         TextButton(
-                                            onClick = { replacingIngredientId = ingredient.id },
+                                            onClick = { swapStamp = null; replacingIngredientId = ingredient.id },
                                             enabled = displayedStep == step && servings != null,
                                             modifier = Modifier.testTag("cooking_swap_${ingredient.id}"),
                                         ) { Text("Zeskanuj zamiennik") }
@@ -239,6 +265,7 @@ fun CookingDialog(recipe: RecipeEntity,
                         ingredientToReplace.replaceForCooking(product, amount / cookingScale, unit))
                 }
                 checkedIds = checkedIds.split('|').filter { it.substringAfter(':') != ingredientToReplace.id }.joinToString("|")
+                swapStamp = step to ingredientToReplace.id
                 replacingIngredientId = null
             }
         }

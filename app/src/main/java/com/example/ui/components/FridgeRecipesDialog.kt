@@ -34,6 +34,11 @@ import kotlinx.coroutines.withContext
 fun FridgeRecipesDialog(recipes: List<RecipeEntity>, contents: String, onContentsChange: (String) -> Unit,
     onDismiss: () -> Unit, onRecipeClick: (RecipeEntity) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
+    var opened by remember { mutableStateOf(false) }
+    var selectedProducts by remember { mutableStateOf<Set<String>?>(null) }
+    val entered = remember(contents) { FridgeRecipeSupport.enteredProducts(contents) }
+    val activeSelection = selectedProducts?.intersect(entered.toSet())
+    val searchContents = activeSelection?.let { chosen -> entered.filter { it in chosen }.joinToString(", ") } ?: contents
     var onlyComplete by remember { mutableStateOf(false) }
     var showResults by remember { mutableStateOf(false) }
     var matches by remember { mutableStateOf(emptyList<FridgeRecipeMatch>()) }
@@ -42,21 +47,21 @@ fun FridgeRecipesDialog(recipes: List<RecipeEntity>, contents: String, onContent
     var searchRequest by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
-    LaunchedEffect(contents, searchRequest, recipes.size) {
+    LaunchedEffect(searchContents, searchRequest, recipes) {
         settledInput = null
         searching = true
         searchError = false
-        if (searchRequest == 0) { searching = false; return@LaunchedEffect }
+        if (searchRequest == 0 || searchContents.isBlank()) { searching = false; return@LaunchedEffect }
         try {
         val result = kotlinx.coroutines.withTimeout(15000L) {
             withContext(Dispatchers.Default) {
                 val job = kotlinx.coroutines.currentCoroutineContext()
-                FridgeRecipeSupport.find(recipes, contents) { job.ensureActive() }
+                FridgeRecipeSupport.find(recipes, searchContents) { job.ensureActive() }
             }
         }
         matches = result
         suggestions = emptyList()
-        settledInput = contents
+        settledInput = searchContents
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) { matches = emptyList(); searchError = true }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { matches = emptyList(); suggestions = emptyList(); searchError = true }
@@ -69,10 +74,25 @@ fun FridgeRecipesDialog(recipes: List<RecipeEntity>, contents: String, onContent
                 Text("Co masz w lodówce?", style = MaterialTheme.typography.titleLarge, color = Cream)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = contents, onValueChange = onContentsChange,
+                    CeramicFridgeShelf(entered, activeSelection, opened,
+                        onDoorClick = { keyboard?.hide(); opened = !opened },
+                        onToggleProduct = { product ->
+                            val current = activeSelection.orEmpty()
+                            selectedProducts = if (product in current) current - product else current + product
+                            keyboard?.hide(); showResults = true; searchRequest++
+                        },
+                        onUseAll = { selectedProducts = null; showResults = true; searchRequest++ },
+                    )
+                    fun updateContents(value: String) {
+                        if (selectedProducts != null) selectedProducts = selectedProducts?.intersect(
+                            FridgeRecipeSupport.enteredProducts(value).toSet(),
+                        )?.takeUnless { it.isEmpty() }
+                        onContentsChange(value)
+                    }
+                    OutlinedTextField(value = contents, onValueChange = ::updateContents,
                         label = { Text("Wpisz produkty") }, placeholder = { Text("np. jajka, ryż, pomidor") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = { if (contents.isNotEmpty()) IconButton(onClick = { onContentsChange("") }) {
+                        trailingIcon = { if (contents.isNotEmpty()) IconButton(onClick = { updateContents("") }) {
                             Icon(Icons.Default.Clear, contentDescription = "Wyczyść produkty")
                         } }, minLines = 1, maxLines = 3,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -80,26 +100,29 @@ fun FridgeRecipesDialog(recipes: List<RecipeEntity>, contents: String, onContent
                         modifier = Modifier.fillMaxWidth().testTag("fridge_contents_input"))
                     Text("Oddziel produkty przecinkami, a następnie naciśnij Znajdź przepisy.",
                         style = MaterialTheme.typography.bodySmall, color = GoldAccent)
-                    val entered = FridgeRecipeSupport.enteredProducts(contents)
                     if (entered.isNotEmpty()) {
                         Text("Dodane produkty: ${entered.size}", style = MaterialTheme.typography.labelMedium)
                         entered.forEach { product ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(product, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                TextButton(onClick = { onContentsChange(FridgeRecipeSupport.removeProduct(contents, product)) }) {
+                                TextButton(onClick = { updateContents(FridgeRecipeSupport.removeProduct(contents, product)) }) {
                                     Text("Usuń")
                                 }
                             }
                         }
                         Button(onClick = { keyboard?.hide(); showResults = true; searchRequest++ },
-                            enabled = !searching, modifier = Modifier.fillMaxWidth().testTag("fridge_search_button")) {
+                            enabled = !searching && searchContents.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("fridge_search_button")) {
                             Text("🔎 Znajdź przepisy")
                         }
                     }
-                    if (searching && entered.isNotEmpty()) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Wyszukiwanie w bazie przepisów…") }
+                    if (activeSelection != null && activeSelection.isEmpty()) {
+                        Text("Stuknij produkt na półce albo wybierz „Użyj wszystkich”.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (searching && searchContents.isNotBlank()) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Wyszukiwanie w bazie przepisów…") }
                     if (searchError) Text("Nie udało się przeszukać bazy. Naciśnij Znajdź przepisy ponownie.", color = MaterialTheme.colorScheme.error)
                     if (recipes.isEmpty()) Text("Baza przepisów jest pusta lub jeszcze się ładuje.")
-                    if (!searching && settledInput == contents && (showResults || matches.isNotEmpty() || suggestions.isNotEmpty())) {
+                    if (!searching && settledInput == searchContents && (showResults || matches.isNotEmpty() || suggestions.isNotEmpty())) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = onlyComplete, onCheckedChange = { onlyComplete = it },
                                 modifier = Modifier.testTag("fridge_complete_only"))
@@ -114,7 +137,7 @@ fun FridgeRecipesDialog(recipes: List<RecipeEntity>, contents: String, onContent
                             SuggestionChip(onClick = { onContentsChange(FridgeRecipeSupport.completeSuggestion(contents, name)) },
                                 label = { Text(name) }, modifier = Modifier.fillMaxWidth())
                         }
-                        if (contents.trim().length >= 2 && matches.isEmpty()) {
+                        if (searchContents.trim().length >= 2 && matches.isEmpty()) {
                             Text("Brak dopasowań. Spróbuj innej nazwy produktu.", style = MaterialTheme.typography.bodyMedium)
                         }
                         if (displayed.isNotEmpty()) Text("Sprawdź ilości składników w przepisie.",

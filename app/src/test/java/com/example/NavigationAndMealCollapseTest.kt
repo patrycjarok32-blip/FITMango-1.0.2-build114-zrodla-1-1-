@@ -216,6 +216,31 @@ class NavigationAndMealCollapseTest {
         org.junit.Assert.assertEquals("245", editable.text)
     }
 
+    @Test fun lunchRouletteOpensTheRealMealPlannerWithoutSavingAutomatically() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repository = com.example.data.DietaRepository(com.example.data.AppDatabase.getDatabase(app).dietaDao())
+        val mealCountBefore = runBlocking { repository.allMealPlans.first().size }
+        val recipe = RecipeEntity(title = "Test obiadu Mango", description = "", ingredients = "Ryż — 50 g",
+            instructions = "Ugotuj.", calories = 220, protein = 8, carbs = 40, fat = 3, category = "Obiad")
+        val id = runBlocking { repository.insertRecipe(recipe) }
+        val model = DietaViewModel(app)
+        model.usability.setRecipe(id, minutes = 15, noCook = false, work = false)
+        compose.setContent {
+            com.example.ui.theme.MojaDietaAiTheme { com.example.ui.screens.RecipesScreen(model) }
+        }
+        compose.waitUntil(5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            model.recipes.value.any { it.id == id }
+        }
+        compose.onNodeWithTag("open_mango_lunch_roulette").performClick()
+        compose.onNodeWithTag("mango_lunch_draw").performClick()
+        compose.onNodeWithTag("mango_lunch_add").performClick()
+        compose.onNodeWithTag("confirm_add_to_plan_button").assertExists()
+        compose.onNodeWithTag("recipe_plan_slots").performScrollToNode(hasTestTag("select_meal_slot_Obiad"))
+        compose.onNodeWithTag("select_meal_slot_Obiad").assertIsSelected()
+        org.junit.Assert.assertEquals(mealCountBefore, runBlocking { repository.allMealPlans.first().size })
+    }
+
     @Test fun importedRecipeNameCanBeEditedBeforeRoomSave() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)

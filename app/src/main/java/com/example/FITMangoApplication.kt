@@ -9,6 +9,7 @@ open class FITMangoApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         SecureKeyStorage.init(this)
+        runCatching { SmallMangoWidgets.observeInstalledWidgets(this) }
     }
 
     override val workManagerConfiguration: Configuration

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="small_mango_widget_name">Małe Mango</string>
+    <string name="small_mango_widget_description">Pokazuje na ekranie głównym zaplanowany posiłek lub trening. Pozwala dopisać 250 ml wody.</string>
+    <string name="small_mango_widget_loading">Sprawdzam plan…</string>
+    <string name="small_mango_widget_meal">Posiłek • %1$s</string>
+    <string name="small_mango_widget_training">Trening • %1$s</string>
+    <string name="small_mango_widget_empty">Nic zaplanowanego w najbliższych dniach</string>
+    <string name="small_mango_widget_read_error">Nie udało się odczytać planu</string>
+    <string name="small_mango_widget_add_water">Dodaj wodę • 250 ml</string>
+    <string name="small_mango_widget_saving_water">Zapisuję wodę…</string>
+    <string name="small_mango_widget_saved_water">Zapisano 250 ml</string>
+    <string name="small_mango_widget_failed_water">Nie udało się zapisać wody</string>
+</resources>

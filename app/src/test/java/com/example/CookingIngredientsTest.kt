@@ -78,14 +78,18 @@ class CookingIngredientsTest {
         compose.onNodeWithTag("cooking_swap_2").performScrollTo().performClick()
         compose.onNodeWithText("Wymieniasz: Oliwa").assertExists()
         compose.onNodeWithText("Anuluj zamianę").performClick()
+        compose.onNodeWithTag("cooking_swap_stamp").assertDoesNotExist()
         compose.onNodeWithText("Oliwa — 5 g").assertExists()
         compose.onNodeWithTag("cooking_swap_2").performScrollTo().performClick()
         compose.onNodeWithText("Zatwierdź zamiennik").performClick()
         compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 2/3")
         compose.onNodeWithText("Olej rzepakowy — 8 g").assertExists()
         compose.onNodeWithText("Zamiast: Oliwa").assertExists()
+        compose.onNodeWithTag("cooking_swap_stamp").assertExists()
         compose.onNodeWithTag("cooking_previous").performClick()
         compose.onNodeWithTag("cooking_check_0").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("cooking_next").performClick()
+        compose.onNodeWithTag("cooking_swap_stamp").assertDoesNotExist()
         assertTrue(original.ingredients.contains("Oliwa — 5 g"))
     }
 
