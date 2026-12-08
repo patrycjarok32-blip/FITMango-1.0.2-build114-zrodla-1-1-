@@ -1883,6 +1883,48 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun saveQuickMealRepair(
+        meal: MealPlanEntity,
+        recipe: RecipeEntity?,
+        expectedRows: List<RecipeIngredientEntity>,
+        picks: List<MealRepairPick>,
+        onResult: (Boolean, String?) -> Unit,
+    ) {
+        if (picks.isEmpty()) return
+        viewModelScope.launch {
+            val saved = undoableMealEdit(meal.id, "Uzupełniono składniki") {
+                val current = repository.mealById(meal.id) ?: error("Posiłek już nie istnieje.")
+                val currentRecipe = repository.recipeForMeal(current)
+                val rows = repository.ingredientsForRecipe(-current.id) +
+                    currentRecipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
+                require(current == meal && currentRecipe == recipe &&
+                    rows.sortedBy { it.id } == expectedRows.sortedBy { it.id }) {
+                    "Posiłek się zmienił. Otwórz uzupełnianie ponownie."
+                }
+                val servings = MealPlannerSupport.safeServings(current.servings)
+                val updates = picks.map { pick ->
+                    val item = pick.row.ingredient
+                    val sub = item.substitution
+                    IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+                        existingId = sub?.entityId ?: 0L,
+                        mealPlanId = current.id,
+                        originalIngredientName = sub?.originalIngredientName ?: item.originalIngredientName,
+                        originalBaseQuantity = sub?.originalBaseQuantity ?: item.originalBaseQuantity ?: 0f,
+                        originalUnit = sub?.originalUnit ?: item.originalUnit,
+                        candidate = pick.candidate,
+                        baseQuantityPerServing = pick.quantity / servings,
+                        unit = pick.row.unit,
+                    )
+                }
+                updates.forEach { repository.insertIngredient(it) }
+                val refreshed = repository.ingredientsForRecipe(-current.id) + rows.filter { it.recipeId >= 0L }
+                IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, currentRecipe, refreshed)
+                    .calories?.let { repository.updateMealPlan(current.copy(calories = it)) }
+            }
+            onResult(saved, if (saved) null else _mealUndoMessage.value)
+        }
+    }
+
     fun replaceIngredientInMealPlan(
         meal: MealPlanEntity,
         originalIngredientRaw: String,

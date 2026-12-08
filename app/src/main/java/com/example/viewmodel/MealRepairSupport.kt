@@ -1,0 +1,65 @@
+package com.example.viewmodel
+
+import com.example.data.RecipeIngredientEntity
+
+internal data class MealRepairRow(
+    val ingredient: ResolvedMealIngredientItem,
+    val amount: Float?,
+    val unit: String,
+    val existing: SubstituteCandidate,
+    val suggestion: SubstituteCandidate?,
+    val missingNutrition: Boolean
+) {
+    fun proposed(amountInput: String, applySuggestion: Boolean): MealRepairPick? {
+        val resolvedAmount = amount ?: amountInput.trim().replace(',', '.').toFloatOrNull()
+        if (resolvedAmount == null || !resolvedAmount.isFinite() || resolvedAmount <= 0f || resolvedAmount > 100000f) return null
+        val selected = suggestion.takeIf { applySuggestion }
+        if (amount != null && selected == null) return null
+        return MealRepairPick(this, resolvedAmount, selected ?: existing)
+    }
+}
+
+internal data class MealRepairPick(val row: MealRepairRow, val quantity: Float, val candidate: SubstituteCandidate)
+
+internal object MealRepairSupport {
+    fun build(detail: MealDetailPresentation, catalog: List<RecipeIngredientEntity>): List<MealRepairRow> {
+        val keys = detail.missing.map { UniversalNutritionRepair.identity(it.ingredientName) }.filter { it.isNotBlank() }.toSet()
+        val matchingRows = catalog.filter {
+            it.recipeId >= 0L && it.unit.trim().lowercase() in setOf("g", "kg", "dag", "mg", "ml", "l", "litr", "litry") &&
+                UniversalNutritionRepair.identity(it.foodName) in keys
+        }
+        val candidates = (UniversalNutritionRepair.localCandidates(matchingRows) +
+            IngredientSubstitutionSupport.defaultLocalCatalog.filter { UniversalNutritionRepair.identity(it.name) in keys })
+            .groupBy { UniversalNutritionRepair.identity(it.name) }
+        fun key(item: ResolvedMealIngredientItem) =
+            IngredientSubstitutionSupport.normalizeIngredientKey(item.substitution?.originalIngredientName ?: item.originalIngredientName)
+        val counts = detail.ingredients.groupingBy(::key).eachCount()
+        return detail.missing.filter { key(it).isNotBlank() && counts[key(it)] == 1 }.map { item ->
+            val unit = UniversalNutritionRepair.basis(item.unit)
+            val sub = item.substitution
+            val profile = if (sub == null) IngredientSubstitutionSupport.lookupKnownIngredientNutrition(item.ingredientName, detail.recipeRows) else null
+            val existing = SubstituteCandidate(name = item.ingredientName, brand = sub?.brand.orEmpty(),
+                barcode = sub?.barcode.orEmpty(), imageUrl = sub?.imageUrl.orEmpty(),
+                caloriesPer100g = sub?.caloriesPer100g ?: profile?.caloriesPer100g,
+                proteinPer100g = sub?.proteinPer100g ?: profile?.proteinPer100g,
+                carbsPer100g = sub?.carbsPer100g ?: profile?.carbsPer100g,
+                fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g, defaultUnit = unit)
+            val target = NutritionRepairTarget(item.ingredientName, existing.barcode, unit)
+            val missingNutrition = item in detail.missingMacros
+            val selected = if (missingNutrition) UniversalNutritionRepair.select(target,
+                candidates[UniversalNutritionRepair.identity(item.ingredientName)].orEmpty()).candidate else null
+            val suggestion = selected?.let { candidate ->
+                val before = UniversalNutritionRepair.values(existing)
+                val proposed = UniversalNutritionRepair.values(candidate)
+                val compatible = before.zip(proposed).all { (old, new) ->
+                    !UniversalNutritionRepair.known(old) || !UniversalNutritionRepair.known(new) || old == new
+                }
+                if (compatible) UniversalNutritionRepair.merge(existing, candidate).takeIf {
+                    UniversalNutritionRepair.values(it) != before
+                } else null
+            }
+            MealRepairRow(item, detail.quantityInBaseUnit[item]?.takeIf { it.isFinite() && it > 0f },
+                unit, existing, suggestion, missingNutrition)
+        }
+    }
+}

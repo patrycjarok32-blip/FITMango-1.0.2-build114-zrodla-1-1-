@@ -1489,6 +1489,17 @@ internal fun PlannedMealDetailCard(
     val nutrition = detail?.nutrition
     val missingIngredients = detail?.missing.orEmpty()
     val missingMacros = detail?.missingMacros.orEmpty()
+    var quickRepairInput by remember(meal.id) {
+        mutableStateOf<Pair<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>, MealDetailPresentation>?>(null)
+    }
+    val repairViewModel = viewModel
+    quickRepairInput?.let { (snapshot, detailSnapshot) ->
+        if (repairViewModel != null) MealQuickRepairSheet(
+            meal = snapshot.first, recipe = snapshot.second, detail = detailSnapshot, catalog = recipeIngredients,
+            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled,
+            onClose = { quickRepairInput = null },
+        )
+    }
     var repairIngredientName by rememberSaveable(meal.id) { mutableStateOf<String?>(null) }
     val macroMissing = missingIngredients.count { it in missingMacros }
     val quantityOnlyMissing = missingIngredients.size - macroMissing
@@ -1795,6 +1806,10 @@ internal fun PlannedMealDetailCard(
                     Modifier.testTag("nutrition_completeness_${meal.id}"))
             }
             if (expanded) Text("Rozpoznane produkty dostają kalorie i makro automatycznie, także po odmianie nazwy. Szacunki z tabeli oraz masy jajek i ząbków są oznaczone. Zapisane przez Ciebie wartości mają pierwszeństwo.", color = GoldAccent, fontSize = 12.sp)
+            if (viewModel != null && missingIngredients.isNotEmpty()) {
+                OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairInput = projection },
+                    modifier = Modifier.fillMaxWidth().testTag("meal_quick_repair_${meal.id}")) { Text("Uzupełnij ten posiłek") }
+            }
             if (expanded && missingIngredients.isNotEmpty()) {
                 TextButton(onClick = { showMissing = !showMissing; expanded = true }, modifier = Modifier.testTag("repair_nutrition_${meal.id}")) { Text(if (showMissing) "Zwiń brakujące dane" else "Sprawdź składniki (${missingIngredients.size})") }
                 if (showMissing) missingIngredients.forEach { item ->
