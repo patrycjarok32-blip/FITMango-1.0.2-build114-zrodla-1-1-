@@ -67,6 +67,11 @@ jobs:
           done
           echo "::error::Robolectric runtime unavailable from Maven Central endpoints"
           exit 1
+      - name: Prefetch verified Kotlin Compose Gradle plugin
+        run: |
+          dir="$RUNNER_TEMP/fitmango-compose-maven"
+          bash scripts/prefetch_compose_plugin.sh "$dir"
+          echo "FITMANGO_COMPOSE_MAVEN=$dir" >> "$GITHUB_ENV"
       - name: Verify Gradle wrapper
         run: chmod +x gradlew
       - name: Compile debug APK and run unit tests

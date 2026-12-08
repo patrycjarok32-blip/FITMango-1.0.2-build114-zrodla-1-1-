@@ -18,6 +18,12 @@ pluginManagement {
         includeGroupByRegex("androidx.*")
       }
     }
+    System.getenv("FITMANGO_COMPOSE_MAVEN")?.let { composeMaven ->
+      maven(composeMaven) {
+        name = "VerifiedLocalComposeCompiler"
+        content { includeModule("org.jetbrains.kotlin", "compose-compiler-gradle-plugin") }
+      }
+    }
     if (System.getenv("GITHUB_ACTIONS") == "true") {
       // Hosted CI intermittently cannot resolve this plugin from the default endpoint.
       // Use the same Maven Central artifact via its Google mirror for this module only.
