@@ -319,6 +319,24 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         val dates = plans.map { it.date }.toSet()
         current.copy(plans = current.plans.filterNot { it.date in dates && it.sessionId.isBlank() } + plans)
     }, onSaved)
+    /** Adds a library template atomically to several weeks, without overwriting other sessions. */
+    internal fun applyTrainingTemplateWeeks(
+        templates: List<ImportedWorkoutTemplate>, firstDay: java.time.LocalDate, weeks: Int, onSaved: (Int) -> Unit,
+    ) {
+        var added = 0
+        edit({ current ->
+            require(firstDay >= java.time.LocalDate.now()) { "Wybierz dzisiejszą lub przyszłą datę rozpoczęcia." }
+            require(templates.all { day ->
+                day.title.isNotBlank() && day.title.trim().length <= 120 && day.exercises.isNotEmpty() &&
+                    day.exercises.all { it.name.isNotBlank() }
+            }) { "Uzupełnij nazwy dni i ćwiczeń przed zapisaniem planu." }
+            val preview = TrainingTemplateWeeks.preview(templates, firstDay, weeks, current.plans)
+            require(preview.additions.isNotEmpty()) { "Nie ma nowych sesji do dodania." }
+            added = preview.additions.size
+            TrainingTemplateWeeks.apply(current, preview)
+        }, { onSaved(added) })
+    }
+
     /** Move or swap complete planned sessions across weeks, keeping their exercises and all logged history. */
     fun movePlannedWorkout(from: String, to: String, swap: Boolean, onSaved: () -> Unit) = edit({ current ->
         val source = java.time.LocalDate.parse(from)

@@ -76,6 +76,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     var showExtendedProgress by rememberSaveable { mutableStateOf(false) }
     var selectedImportedProgram by rememberSaveable { mutableStateOf("home") }
     var confirmImportedProgram by rememberSaveable { mutableStateOf(false) }
+    var librarySaveNotice by rememberSaveable { mutableStateOf<String?>(null) }
     val importContext = LocalContext.current
     val importScope = rememberCoroutineScope()
     var importedDays by remember { mutableStateOf<List<ImportedWorkoutTemplate>>(emptyList()) }
@@ -538,6 +539,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (importBusy) "Rozpoznawanie planu…" else "📄 Importuj plan z PDF, DOCX lub zdjęcia") }
                     importError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    librarySaveNotice?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     if (importedDays.isNotEmpty()) {
                         Text("Podgląd rozpoznanego planu — nic nie zostało zapisane",
                             style = MaterialTheme.typography.titleMedium)
@@ -597,7 +599,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             }
                         }
                         Text("Sprawdź nazwy, serie i powtórzenia. Nierozpoznane pozycje nie są dodawane.")
-                        Button(onClick = { confirmCustomImport = true }, enabled = !busy && importedDays.all { day -> day.title.isNotBlank() && day.exercises.isNotEmpty() && day.exercises.all { it.name.isNotBlank() } }) {
+                        Button(onClick = { librarySaveNotice = null; confirmCustomImport = true }, enabled = !busy && importedDays.all { day -> day.title.isNotBlank() && day.exercises.isNotEmpty() && day.exercises.all { it.name.isNotBlank() } }) {
                             Text("Zatwierdź i zastosuj rozpoznany plan")
                         }
                         TextButton(onClick = { importedDays = emptyList(); importError = null }) {
@@ -620,45 +622,44 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         }
                     }
                     Text("Przed zapisaniem sprawdź parametry. Zakresy 8–10 zapisano jako 8, a Plank 60 oznacza sekundy. Plan PDF ma charakter osobistego szablonu; jego ilustracje nie są kopiowane.")
-                    Button(onClick = { confirmImportedProgram = true }, enabled = !busy,
+                    Button(onClick = { librarySaveNotice = null; confirmImportedProgram = true }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth()) { Text("Zastosuj ten plan w kalendarzu") }
                 }
             }
-            if (confirmCustomImport) AlertDialog(
-                onDismissRequest = { confirmCustomImport = false },
-                title = { Text("Zastosować zaimportowany plan?") },
-                text = { Text("Rozpoznane dni zastąpią plany w kalendarzu co drugi dzień od dzisiaj. Historia treningów i zapisane serie pozostaną bez zmian.") },
-                confirmButton = {
-                    Button(onClick = {
-                        val plans = importedDays.mapIndexed { index, day ->
-                            SportPlan(today.plusDays(index.toLong() * 2).toString(),
-                                day.title, false, day.exercises)
-                        }
-                        sports.saveTrainingWeek(plans) { saved() }
+            val libraryStart = runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today)
+                .coerceAtLeast(today)
+            if (confirmCustomImport) TrainingTemplateWeeksDialog(
+                name = "Zaimportowany plan",
+                templates = importedDays,
+                firstDay = libraryStart,
+                existing = data.plans,
+                busy = busy,
+                saveError = message,
+                onDismiss = { confirmCustomImport = false },
+                onApply = { weeks ->
+                    sports.applyTrainingTemplateWeeks(importedDays, libraryStart, weeks) { added ->
                         confirmCustomImport = false
                         importedDays = emptyList()
-                    }, enabled = !busy && importedDays.isNotEmpty()) { Text("Zapisz plan") }
+                        librarySaveNotice = "Plan dodany. Liczba nowych sesji: $added."
+                        saved()
+                    }
                 },
-                dismissButton = { TextButton(onClick = { confirmCustomImport = false }) { Text("Anuluj") } }
             )
-            if (confirmImportedProgram) AlertDialog(
-                onDismissRequest = { confirmImportedProgram = false },
-                title = { Text("Zastosować: " + program.name + "?") },
-                text = { Text("Zapisz " + program.days.size +
-                    " dni treningowych w kalendarzu (co drugi dzień) od dzisiaj? Plany na tych datach zostaną zastąpione, ale historia i wyniki pozostaną bez zmian. Drugi szablon nadal będzie dostępny w bibliotece.") },
-                confirmButton = {
-                    Button(onClick = {
-                        val days = program.days.mapIndexed { index, template ->
-                            SportPlan(today.plusDays(index.toLong() * 2).toString(),
-                                template.title, false, template.exercises)
-                        }
-                        sports.saveTrainingWeek(days) { saved() }
+            if (confirmImportedProgram) TrainingTemplateWeeksDialog(
+                name = program.name,
+                templates = program.days,
+                firstDay = libraryStart,
+                existing = data.plans,
+                busy = busy,
+                saveError = message,
+                onDismiss = { confirmImportedProgram = false },
+                onApply = { weeks ->
+                    sports.applyTrainingTemplateWeeks(program.days, libraryStart, weeks) { added ->
                         confirmImportedProgram = false
-                    }, enabled = !busy) { Text("Tak, zastosuj") }
+                        librarySaveNotice = "Plan dodany. Liczba nowych sesji: $added."
+                        saved()
+                    }
                 },
-                dismissButton = {
-                    TextButton(onClick = { confirmImportedProgram = false }) { Text("Anuluj") }
-                }
             )
         }
         if (activitySection == "training" && trainingPage == "plan") item {
