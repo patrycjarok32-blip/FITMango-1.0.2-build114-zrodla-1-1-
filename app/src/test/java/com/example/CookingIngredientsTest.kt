@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.data.RecipeEntity
@@ -57,4 +60,43 @@ class CookingIngredientsTest {
         assertEquals(listOf(oats), CookingIngredientsSupport.forStep("1/2 płatków zmiel na mąkę.", listOf(oats)))
         assertEquals("Płatki owsiane — 30 g (½ ilości)", CookingIngredientsSupport.displayForStep("1/2 płatków zmiel na mąkę.", oats))
     }
+    @Test fun cookingReplacementKeepsTheStepAndOriginalRecipe() {
+        val original = recipe()
+        val replacement = SubstituteCandidate("Olej rzepakowy", barcode = "12345678",
+            caloriesPer100g = 890f, source = SubstituteOptionMode.BARCODE_SCAN)
+        compose.setContent {
+            MojaDietaAiTheme {
+                CookingDialog(original, replacementPicker = { target, cancel, accept ->
+                    AlertDialog(onDismissRequest = cancel, title = { Text("Wymieniasz: ${target.name}") },
+                        dismissButton = { TextButton(onClick = cancel) { Text("Anuluj zamianę") } },
+                        confirmButton = { TextButton(onClick = { accept(replacement, 8f, "g") }) { Text("Zatwierdź zamiennik") } })
+                }) {}
+            }
+        }
+        compose.onNodeWithTag("cooking_check_0").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithTag("cooking_next").performClick()
+        compose.onNodeWithTag("cooking_swap_2").performScrollTo().performClick()
+        compose.onNodeWithText("Wymieniasz: Oliwa").assertExists()
+        compose.onNodeWithText("Anuluj zamianę").performClick()
+        compose.onNodeWithText("Oliwa — 5 g").assertExists()
+        compose.onNodeWithTag("cooking_swap_2").performScrollTo().performClick()
+        compose.onNodeWithText("Zatwierdź zamiennik").performClick()
+        compose.onNodeWithTag("cooking_step_count").assertTextEquals("Krok 2/3")
+        compose.onNodeWithText("Olej rzepakowy — 8 g").assertExists()
+        compose.onNodeWithText("Zamiast: Oliwa").assertExists()
+        compose.onNodeWithTag("cooking_previous").performClick()
+        compose.onNodeWithTag("cooking_check_0").performScrollTo().assertIsOn()
+        assertTrue(original.ingredients.contains("Oliwa — 5 g"))
+    }
+
+    @Test fun replacementEnergyNeverFallsBackToOriginalIngredient() {
+        val initial = CookingIngredient("0", "Oliwa", "Oliwa — 0,2 kg", quantity = 0.2f, unit = "kg")
+        assertEquals("Oliwa — 200 g", initial.lineForReplacement())
+        val replaced = initial.replaceForCooking(SubstituteCandidate("Inny olej", caloriesPer100g = 900f), 50f, "g")
+        assertEquals(450, CookingIngredientsSupport.verifiedCalories(listOf(replaced)))
+        assertNull(CookingIngredientsSupport.verifiedCalories(listOf(initial.replaceForCooking(
+            SubstituteCandidate("Nieznany produkt"), 50f, "g"))))
+        assertEquals(listOf(replaced), CookingIngredientsSupport.forStep("Dodaj oliwę.", listOf(replaced)))
+    }
+
 }

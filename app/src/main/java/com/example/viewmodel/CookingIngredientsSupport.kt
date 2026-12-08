@@ -3,7 +3,31 @@ package com.example.viewmodel
 import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 
-data class CookingIngredient(val id: String, val name: String, val display: String, val originalName: String = name, val quantity: Float? = null, val unit: String = "")
+data class CookingIngredient(
+    val id: String, val name: String, val display: String, val originalName: String = name,
+    val quantity: Float? = null, val unit: String = "", val substituted: Boolean = false,
+    val replacementCaloriesPer100: Float? = null,
+) {
+    /** Use the amount currently being cooked, not the recipe's unscaled quantity. */
+    fun lineForReplacement(): String {
+        val conversion = when (unit.lowercase(java.util.Locale.ROOT)) {
+            "g" -> 1f to "g"; "kg" -> 1000f to "g"
+            "ml" -> 1f to "ml"; "l" -> 1000f to "ml"
+            else -> null
+        }
+        val amount = quantity?.takeIf { it.isFinite() && it > 0f }
+        return if (conversion != null && amount != null)
+            "$name — ${MealPlannerSupport.formatQuantityNumber(amount * conversion.first)} ${conversion.second}"
+        else name
+    }
+
+    fun replaceForCooking(product: SubstituteCandidate, amount: Float, newUnit: String): CookingIngredient =
+        copy(name = product.name, quantity = amount, unit = newUnit, substituted = true,
+            replacementCaloriesPer100 = product.caloriesPer100g.takeIf {
+                IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(product.defaultUnit) == newUnit
+            },
+            display = "${product.name} — ${MealPlannerSupport.formatQuantityNumber(amount)} $newUnit")
+}
 
 object CookingIngredientsSupport {
     fun fromRecipe(recipe: RecipeEntity, rows: List<RecipeIngredientEntity> = emptyList()): List<CookingIngredient> =
@@ -14,7 +38,9 @@ object CookingIngredientsSupport {
     fun fromMeal(items: List<ResolvedMealIngredientItem>): List<CookingIngredient> = items.mapIndexed { index, item ->
         CookingIngredient(index.toString(), item.ingredientName,
             item.displayLine.removePrefix("- ").let { if (item.quantityForMeal == null) "$it • ilość według przepisu" else it },
-            item.originalIngredientName, item.quantityForMeal, item.unit)
+            item.originalIngredientName, item.quantityForMeal, item.unit,
+            substituted = item.substitution != null,
+            replacementCaloriesPer100 = item.substitution?.caloriesPer100g)
     }
 
     // A conservative textual association; no invented per-step quantities or allocation.
@@ -48,9 +74,10 @@ object CookingIngredientsSupport {
                 "kg", "l" -> 1000.0
                 else -> return null
             }
-            val profile = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(item.originalName)
-                ?: return null
-            sum += quantity * factor * profile.caloriesPer100g / 100.0
+            val kcal = if (item.substituted) item.replacementCaloriesPer100
+                else IngredientSubstitutionSupport.lookupKnownIngredientNutrition(item.originalName)?.caloriesPer100g
+            if (kcal == null || !kcal.isFinite() || kcal < 0f) return null
+            sum += quantity * factor * kcal / 100.0
         }
         return sum.takeIf { it.isFinite() && it <= Int.MAX_VALUE }?.let { kotlin.math.round(it).toInt() }
     }

@@ -413,7 +413,13 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         }
     }
 
-    cookingRecipe?.let { CookingDialog(it, ingredients = com.example.viewmodel.CookingIngredientsSupport.fromRecipe(it, calorieIngredients)) { cookingRecipe = null } }
+    cookingRecipe?.let { recipe ->
+        CookingDialog(recipe, ingredients = com.example.viewmodel.CookingIngredientsSupport.fromRecipe(recipe, calorieIngredients),
+            replacementPicker = { ingredient, dismiss, apply ->
+                com.example.ui.components.CookingReplacementEditor(viewModel, recipe.title, ingredient, dismiss, apply)
+            },
+        ) { cookingRecipe = null }
+    }
     if (showFridgeDialog) {
         FridgeRecipesDialog(recipes = recipes, contents = fridgeContents,
             onContentsChange = { fridgeContents = it }, onDismiss = { showFridgeDialog = false },

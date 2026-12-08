@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,18 +27,47 @@ import com.example.data.RecipeEntity
 import com.example.viewmodel.*
 import com.example.ui.theme.*
 
+typealias CookingReplacementPicker = @Composable (
+    CookingIngredient, () -> Unit, (SubstituteCandidate, Float, String) -> Unit
+) -> Unit
+
+private val cookingSwapSaver = listSaver<Map<String, CookingIngredient>, Any>(
+    save = { swaps ->
+        swaps.values.flatMap { row ->
+            listOf(row.id, row.name, row.display, row.originalName, row.quantity ?: -1f,
+                row.unit, row.replacementCaloriesPer100 ?: -1f)
+        }
+    },
+    restore = { values ->
+        values.chunked(7).associate { row ->
+            val item = CookingIngredient(row[0] as String, row[1] as String, row[2] as String,
+                row[3] as String, (row[4] as Float).takeIf { it > 0f }, row[5] as String,
+                substituted = true, replacementCaloriesPer100 = (row[6] as Float).takeIf { it >= 0f })
+            item.id to item
+        }
+    },
+)
+
 @Composable
 @OptIn(ExperimentalAnimationApi::class)
 fun CookingDialog(recipe: RecipeEntity,
     ingredients: List<CookingIngredient> = CookingIngredientsSupport.fromRecipe(recipe),
-    sessionKey: String = "recipe_${recipe.id}", portionLabel: String = "Ilości dla całego przepisu", initialServings: Float = 1f, onServingsChange: (Float) -> Unit = {}, onIngredientQuantityChange: (String, Float) -> Unit = { _, _ -> }, syncWithMealPlan: Boolean = false, onDismiss: () -> Unit) {
+    sessionKey: String = "recipe_${recipe.id}", portionLabel: String = "Ilości dla całego przepisu", initialServings: Float = 1f, onServingsChange: (Float) -> Unit = {}, onIngredientQuantityChange: (String, Float) -> Unit = { _, _ -> }, syncWithMealPlan: Boolean = false,
+    replacementPicker: CookingReplacementPicker? = null, onDismiss: () -> Unit) {
     var servingsInput by rememberSaveable(sessionKey) { mutableStateOf(MealPlannerSupport.formatQuantityNumber(initialServings)) }
     val servings = servingsInput.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..100f }
-    val cookingItems = CookingIngredientsSupport.scaled(ingredients, (servings ?: initialServings) / MealPlannerSupport.safeServings(initialServings))
+    var cookingReplacements by rememberSaveable(sessionKey, stateSaver = cookingSwapSaver) {
+        mutableStateOf(emptyMap<String, CookingIngredient>())
+    }
+    var replacingIngredientId by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
+    val cookingScale = (servings ?: initialServings) / MealPlannerSupport.safeServings(initialServings)
+    val cookingItems = CookingIngredientsSupport.scaled(
+        ingredients.map { cookingReplacements[it.id] ?: it }, cookingScale,
+    )
     val steps = remember(recipe.instructions) { CookingSupport.steps(recipe.instructions) }
     var finished by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var step by rememberSaveable(sessionKey) { mutableIntStateOf(0) }
-    var checkedIds by rememberSaveable(sessionKey, ingredients) { mutableStateOf("") }
+    var checkedIds by rememberSaveable(sessionKey) { mutableStateOf("") }
     var showAll by rememberSaveable(sessionKey) { mutableStateOf(false) }
     val reducedMotion = LocalReducedMangoMotion.current
     var pageTurn by remember(sessionKey, recipe.instructions) { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -86,7 +116,7 @@ fun CookingDialog(recipe: RecipeEntity,
                     Text("Nie można dokładnie przeliczyć wszystkich składników: brakuje gramatury lub wartości kcal/100 g.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-                if (servings != null && initialServings > 0f && recipe.calories > 0) {
+                if (servings != null && initialServings > 0f && recipe.calories > 0 && cookingItems.none { it.substituted }) {
                     val estimated = (recipe.calories.toDouble() * servings / initialServings)
                         .toInt().coerceAtLeast(0)
                     Text("🔥 Szacunkowa energia całej przygotowywanej ilości: $estimated kcal",
@@ -139,6 +169,17 @@ fun CookingDialog(recipe: RecipeEntity,
                                     Text(CookingIngredientsSupport.displayForStep(instruction, ingredient),
                                         color = if (done) GoldAccent else MaterialTheme.colorScheme.onSurface,
                                         textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None)
+                                    if (ingredient.substituted && ingredient.name != ingredient.originalName &&
+                                        !ingredient.originalName.startsWith(IngredientSubstitutionSupport.EXTRA_PREFIX)) {
+                                        Text("Zamiast: ${ingredient.originalName}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (replacementPicker != null) {
+                                        TextButton(
+                                            onClick = { replacingIngredientId = ingredient.id },
+                                            enabled = displayedStep == step && servings != null,
+                                            modifier = Modifier.testTag("cooking_swap_${ingredient.id}"),
+                                        ) { Text("Zeskanuj zamiennik") }
+                                    }
                                     if (syncWithMealPlan && ingredient.quantity != null &&
                                         ingredient.unit.lowercase() in setOf("g", "kg", "ml", "l")) {
                                         var quantityInput by remember(sessionKey, ingredient.id) {
@@ -185,6 +226,20 @@ fun CookingDialog(recipe: RecipeEntity,
                     }
                 }
                 }
+            }
+        }
+    }
+    val ingredientToReplace = cookingItems.firstOrNull { it.id == replacingIngredientId }
+    if (replacementPicker != null && ingredientToReplace != null && !finished) {
+        key(sessionKey, ingredientToReplace.id) {
+            replacementPicker(ingredientToReplace, { replacingIngredientId = null }) { product, amount, unit ->
+                if (!syncWithMealPlan) {
+                    // Store a base quantity, so subsequent portion changes scale the approved amount exactly once.
+                    cookingReplacements = cookingReplacements + (ingredientToReplace.id to
+                        ingredientToReplace.replaceForCooking(product, amount / cookingScale, unit))
+                }
+                checkedIds = checkedIds.split('|').filter { it.substringAfter(':') != ingredientToReplace.id }.joinToString("|")
+                replacingIngredientId = null
             }
         }
     }

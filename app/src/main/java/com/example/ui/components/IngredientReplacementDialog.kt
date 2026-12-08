@@ -72,6 +72,7 @@ fun IngredientReplacementDialog(
     restoredProductDraft: MealProductEditorState? = null,
     onProductDraftChanged: ((MealProductEditorState) -> Unit)? = null,
     onDiscardProductDraft: (() -> Unit)? = null,
+    cookingBarcodeMode: Boolean = false,
     onConfirmReplacement: (
         candidate: SubstituteCandidate,
         enteredQuantity: Float,
@@ -86,14 +87,17 @@ fun IngredientReplacementDialog(
     val initialQty = parsedOriginal.baseQuantity?.takeIf { it > 0f } ?: 100f
     val initialUnit = IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(parsedOriginal.unit)
 
-    var selectedMode by rememberSaveable { mutableStateOf(restoredProductDraft?.mode ?: SubstituteOptionMode.OPEN_FOOD_FACTS) }
+    var selectedMode by rememberSaveable {
+        mutableStateOf(restoredProductDraft?.mode ?: if (cookingBarcodeMode)
+            SubstituteOptionMode.BARCODE_SCAN else SubstituteOptionMode.OPEN_FOOD_FACTS)
+    }
     var showMoreSources by rememberSaveable { mutableStateOf(restoredProductDraft?.showMoreSources ?: !isAddition) }
     val motion = com.example.ui.screens.progressMotionEnabled()
     var offQuery by rememberSaveable(originalName) { mutableStateOf(restoredProductDraft?.query ?: originalName) }
     var lastOffSearch by remember(originalName) { mutableStateOf<String?>(null) }
     var barcodeInput by remember { mutableStateOf(restoredProductDraft?.barcode.orEmpty()) }
     var localSearchQuery by rememberSaveable { mutableStateOf(restoredProductDraft?.localQuery.orEmpty()) }
-    var showFullScreenScanner by remember { mutableStateOf(false) }
+    var showFullScreenScanner by rememberSaveable { mutableStateOf(cookingBarcodeMode) }
 
     val quantityGuard = remember { QuantityReviewGuard() }
     var selectedCandidate by remember { mutableStateOf(restoredProductDraft?.candidate) }
@@ -111,8 +115,10 @@ fun IngredientReplacementDialog(
             listOf(repairProtein, repairCarbs, repairFat).all { value -> value.isBlank() || nutrient(value) != null }
         else listOf(it.caloriesPer100g, it.proteinPer100g, it.carbsPer100g, it.fatPer100g).all { n -> n != null && n.isFinite() && n >= 0 }
     } == true
+    val cookingAmountKnown = parsedOriginal.baseQuantity?.let { it.isFinite() && it > 0f } == true
     var quantityInput by remember(initialQty) {
-        mutableStateOf(restoredProductDraft?.quantity ?: MealPlannerSupport.formatQuantityNumber(initialQty))
+        mutableStateOf(restoredProductDraft?.quantity ?: if (cookingBarcodeMode && !cookingAmountKnown) ""
+            else MealPlannerSupport.formatQuantityNumber(initialQty))
     }
     var selectedUnit by remember(initialUnit) { mutableStateOf(restoredProductDraft?.unit ?: initialUnit) }
     val currentProductDraft = if (onProductDraftChanged != null) MealProductEditorState(
@@ -147,7 +153,7 @@ fun IngredientReplacementDialog(
         it.isFinite() && it >= 0.01f && it <= 100000f
     }
     val draftCandidate = repairedCandidate
-    val mismatchedUnit = plannedSwap && !isNutritionRepair && draftCandidate != null &&
+    val mismatchedUnit = (plannedSwap || cookingBarcodeMode) && !isNutritionRepair && draftCandidate != null &&
         listOf(draftCandidate.caloriesPer100g, draftCandidate.proteinPer100g,
             draftCandidate.carbsPer100g, draftCandidate.fatPer100g).any { it != null } &&
         IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(draftCandidate.defaultUnit) != selectedUnit
@@ -219,30 +225,29 @@ fun IngredientReplacementDialog(
         viewModel.resetSubstitutionTransientState()
     }
 
+    var cookingScanResult by remember { mutableStateOf<SubstituteCandidate?>(null) }
+    val visibleScanResult = if (cookingBarcodeMode) cookingScanResult else scannedProduct
     val staleInitialScan = remember { scannedProduct }
     var seenScanReset by remember { mutableStateOf(staleInitialScan == null) }
     LaunchedEffect(scannedProduct) {
+        if (cookingBarcodeMode) return@LaunchedEffect
         if (scannedProduct == null) seenScanReset = true
         scannedProduct?.takeIf { seenScanReset || it != staleInitialScan }?.let { scanned ->
             selectedCandidate = scanned
         }
     }
 
-    if (showFullScreenScanner) {
-        Dialog(
-            onDismissRequest = { showFullScreenScanner = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BarcodeScannerScreen(
-                onBarcodeScanned = { scannedCode ->
-                    showFullScreenScanner = false
-                    barcodeInput = scannedCode
-                    viewModel.lookupProductByBarcode(scannedCode) { found ->
-                        selectedCandidate = found
-                    }
-                },
-                onBack = { showFullScreenScanner = false }
-            )
+    fun lookUpBarcode(code: String) {
+        if (cookingBarcodeMode) {
+            if (viewModel.isScanningBarcodeOff.value) return
+            selectedCandidate = null
+            cookingScanResult = null
+        }
+        viewModel.lookupProductByBarcode(code) { found ->
+            if (!cookingBarcodeMode || barcodeInput.trim() == code.trim()) {
+                if (cookingBarcodeMode) cookingScanResult = found
+                selectedCandidate = found
+            }
         }
     }
 
@@ -263,7 +268,11 @@ fun IngredientReplacementDialog(
                     color = Cream
                 )
                 Text(
-                    text = if (isAddition) "Wyszukaj produkt lub zeskanuj kod kreskowy." else "Wymieniany składnik: ${originalName} (${MealPlannerSupport.formatQuantityNumber(initialQty)} $initialUnit)",
+                    text = when {
+                        isAddition -> "Wyszukaj produkt lub zeskanuj kod kreskowy."
+                        cookingBarcodeMode -> "Wymieniany składnik: $originalName"
+                        else -> "Wymieniany składnik: $originalName (${MealPlannerSupport.formatQuantityNumber(initialQty)} $initialUnit)"
+                    },
                     fontSize = 12.sp,
                     color = GoldAccent,
                     fontWeight = FontWeight.Bold
@@ -434,7 +443,14 @@ fun IngredientReplacementDialog(
                             ) {
                                 OutlinedTextField(
                                     value = barcodeInput,
-                                    onValueChange = { barcodeInput = it },
+                                    onValueChange = {
+                                        if (cookingBarcodeMode && it.trim() != barcodeInput.trim()) {
+                                            selectedCandidate = null
+                                            cookingScanResult = null
+                                        }
+                                        barcodeInput = it
+                                    },
+                                    enabled = !cookingBarcodeMode || !isScanningBarcode,
                                     singleLine = true,
                                     modifier = Modifier
                                         .weight(1f)
@@ -451,9 +467,7 @@ fun IngredientReplacementDialog(
                                 )
                                 Button(
                                     onClick = {
-                                        viewModel.lookupProductByBarcode(barcodeInput) { found ->
-                                            selectedCandidate = found
-                                        }
+                                        lookUpBarcode(barcodeInput)
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = JuicyOrange,
@@ -605,7 +619,7 @@ fun IngredientReplacementDialog(
                                         )
                                     }
                                 }
-                                scannedProduct != null -> {
+                                visibleScanResult != null -> {
                                     LazyColumn(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -613,10 +627,10 @@ fun IngredientReplacementDialog(
                                     ) {
                                         item {
                                             SubstituteProductCard(
-                                                candidate = scannedProduct!!,
-                                                isSelected = selectedCandidate == scannedProduct,
+                                                candidate = visibleScanResult,
+                                                isSelected = selectedCandidate == visibleScanResult,
                                                 testTag = "scanned_product_card",
-                                                onClick = { selectedCandidate = scannedProduct }
+                                                onClick = { selectedCandidate = visibleScanResult }
                                             )
                                         }
                                     }
@@ -825,6 +839,12 @@ fun IngredientReplacementDialog(
                             }
                         }
 
+                        if (cookingBarcodeMode && !isForPlannedMeal && selectedCandidate != null) {
+                            Text("Zamiana dotyczy tylko tego gotowania. Przepis pozostanie bez zmian.",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (mismatchedUnit) Text("Wybierz jednostkę zgodną z etykietą produktu (g albo ml).",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         if (plannedSwap && selectedCandidate != null) {
                             val change = previewDraft.value
                             when {
@@ -879,6 +899,22 @@ fun IngredientReplacementDialog(
             }
         }
     )
+    if (showFullScreenScanner) {
+        Dialog(
+            onDismissRequest = { showFullScreenScanner = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            BarcodeScannerScreen(
+                onBarcodeScanned = { scannedCode ->
+                    showFullScreenScanner = false
+                    barcodeInput = scannedCode
+                    lookUpBarcode(scannedCode)
+                },
+                onBack = { showFullScreenScanner = false }
+            )
+        }
+    }
+
     QuantityReviewPrompt(quantityGuard)
 }
 

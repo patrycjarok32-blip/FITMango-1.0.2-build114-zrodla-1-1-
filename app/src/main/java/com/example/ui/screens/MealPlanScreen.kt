@@ -759,6 +759,31 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                     }
                 }
             },
+            replacementPicker = { ingredient, dismiss, apply ->
+                com.example.ui.components.CookingReplacementEditor(
+                    viewModel, recipe.title, ingredient, dismiss, apply,
+                    persistInMeal = if (meal == null) null else { product, amount, unit, done ->
+                        val target = ingredient.id.toIntOrNull()?.let { resolved.getOrNull(it) }
+                        val currentMeal = mealPlans.find { it.id == meal.id && it.recipeId == meal.recipeId }
+                        val targetKey = target?.let { IngredientSubstitutionSupport.normalizeIngredientKey(it.originalIngredientName) }
+                        if (currentMeal == null || target == null || targetKey == null) {
+                            done(false, "Składnik lub posiłek nie jest już dostępny.")
+                        } else if (resolved.count {
+                            IngredientSubstitutionSupport.normalizeIngredientKey(it.originalIngredientName) == targetKey
+                        } > 1) {
+                            done(false, "W posiłku są składniki o tej samej nazwie. Sprawdź je w jadłospisie.")
+                        } else viewModel.replaceIngredientInMealPlan(
+                            meal = currentMeal,
+                            originalIngredientRaw = target.originalIngredientName,
+                            candidate = product,
+                            enteredQuantity = amount,
+                            enteredUnit = unit,
+                            alsoSaveToOriginalRecipe = false,
+                            onResult = done,
+                        )
+                    },
+                )
+            },
             onDismiss = { cookingRecipe = null; cookingMeal = null }
         )
     }
