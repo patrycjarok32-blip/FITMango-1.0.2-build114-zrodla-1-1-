@@ -53,7 +53,7 @@ internal fun TrainingWeekMealsCard(
 ) {
     val monday = TrainingWeekMeals.monday(selectedDate)
     val labels = remember(monday) { MealPlannerSupport.weekDays(monday) }
-    var cached by remember { mutableStateOf<TrainingWeekMeals.Week?>(null) }
+    var cached by remember(monday) { mutableStateOf<TrainingWeekMeals.Week?>(null) }
     val generation = remember(monday, today, plans, recipes, meals, targetCalories, closedDates) { Any() }
     var readyGeneration by remember { mutableStateOf<Any?>(null) }
     LaunchedEffect(generation) {
@@ -63,7 +63,8 @@ internal fun TrainingWeekMealsCard(
         }
         readyGeneration = generation
     }
-    val week = cached?.takeIf { readyGeneration === generation }
+    val week = cached
+    val ready = week != null && readyGeneration === generation
     var expanded by rememberSaveable { mutableStateOf(false) }
     var openDay by rememberSaveable(monday.toString()) { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<TrainingWeekMeals.Week?>(null) }
@@ -89,7 +90,7 @@ internal fun TrainingWeekMealsCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Jadłospis pod trening", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("${labels.first().dateLabel}–${labels.last().dateLabel} • " + when {
-                total == null -> "Sprawdzam jadłospis i treningi…"
+                !ready -> "Sprawdzam jadłospis i treningi…"
                 total == 0 -> "Brak nowych propozycji"
                 else -> "Propozycje: $total"
             }, style = MaterialTheme.typography.bodyMedium)
@@ -129,7 +130,7 @@ internal fun TrainingWeekMealsCard(
                                                 .testTag("training_week_suggestion_${suggestion.recipe.id}"),
                                             style = MaterialTheme.typography.bodyMedium)
                                         TextButton(
-                                            enabled = !saving,
+                                            enabled = !saving && ready,
                                             onClick = {
                                                 week?.let { snapshot ->
                                                     saveSnapshot(snapshot.copy(days = listOf(
@@ -156,7 +157,7 @@ internal fun TrainingWeekMealsCard(
                 Text("Zakupy: ${shoppingForWeek.count { !it.isChecked }} do kupienia / ${shoppingForWeek.size} pozycji",
                     style = MaterialTheme.typography.bodySmall)
                 if (week != null && total != null && total > 0) {
-                    Button(enabled = !saving, onClick = { pending = week },
+                    Button(enabled = !saving && ready, onClick = { pending = week },
                         modifier = Modifier.testTag("training_week_review")) {
                         Text(if (saving) "Zapisuję…" else "Dodaj propozycje tygodnia")
                     }
@@ -168,7 +169,7 @@ internal fun TrainingWeekMealsCard(
         }
     }
     pending?.let { snapshot ->
-        val upToDate = snapshot === week
+        val upToDate = ready && snapshot === week
         AlertDialog(onDismissRequest = { pending = null },
             title = { Text(if (upToDate) "Dodać propozycje do jadłospisu?" else "Propozycje się zmieniły") },
             text = {

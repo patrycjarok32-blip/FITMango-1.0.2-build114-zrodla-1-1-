@@ -39,10 +39,10 @@ class NutritionFixScreenTest {
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("nutrition_label_calories").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Aaa Produkt XYZZ").assertExists()
+            compose.onNode(hasText("Aaa Produkt XYZZ") and hasAnyAncestor(hasTestTag("nutrition_label_repair"))).assertExists()
             compose.onNodeWithTag("save_nutrition_label").assertIsNotEnabled()
             compose.onNodeWithTag("nutrition_label_calories").performTextInput("123,5")
-            compose.onNodeWithTag("save_nutrition_label").assertIsEnabled().performClick()
+            compose.onNodeWithTag("save_nutrition_label").performScrollTo().assertIsEnabled().performClick()
             compose.waitUntil(15_000) {
                 compose.onAllNodesWithTag("nutrition_label_repair").fetchSemanticsNodes().isEmpty()
             }

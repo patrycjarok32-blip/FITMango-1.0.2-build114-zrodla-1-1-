@@ -1,9 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
@@ -73,13 +71,42 @@ private fun NutritionAttentionContent(viewModel: DietaViewModel, openFirstMissin
         finally { loading = false }
     }
     if (loading) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(if (queue == null) "Sprawdzanie przepisów i jadłospisu…" else "Odświeżanie listy braków…",
             modifier = Modifier.testTag("nutrition_scan_loading"))
     }
     if (loadError) {
         Text("Sprawdzanie składników nie zakończyło się. Nie zmieniono danych.", color = MaterialTheme.colorScheme.error)
         TextButton(onClick = { retry++ }, modifier = Modifier.testTag("retry_nutrition_scan")) { Text("Sprawdź ponownie") }
+    }
+    target?.let { item ->
+        fun save(candidate: SubstituteCandidate, manual: Boolean) {
+            if (busy) return
+            busy = true
+            error = null
+            viewModel.applyNutritionRepairChoice(item, candidate, manuallyConfirmed = manual) { message ->
+                busy = false
+                error = message
+                if (message == null) target = null
+            }
+        }
+        if (!chooseFromDatabase) {
+            key(item.key) {
+                NutritionLabelRepairForm(item, busy, error, onDismiss = { target = null; error = null },
+                    onSearch = { chooseFromDatabase = true; error = null }, onSave = { save(it, manual = true) })
+            }
+        } else {
+            IngredientReplacementDialog(originalIngredientLine = "${item.name} — 100 ${item.basis}",
+                recipeTitle = "Dane produktu na 100 g/ml", isForPlannedMeal = false, viewModel = viewModel,
+                isNutritionRepair = true, allowPartialNutritionRepair = true, saving = busy, saveError = error,
+                onDismiss = { if (!busy) { chooseFromDatabase = false; error = null } },
+                onConfirmReplacement = { candidate, _, unit, _ ->
+                    // This picker must not silently treat values from another product/basis as this one.
+                    if (candidate.defaultUnit != item.basis || unit != item.basis ||
+                        !UniversalNutritionRepair.matches(item, candidate)) {
+                        error = "Wybierz ten sam produkt z danymi na 100 ${item.basis} albo wróć i wpisz dane z jego etykiety."
+                    } else save(candidate, manual = false)
+                })
+        }
     }
     queue?.let { targets ->
         UniversalNutritionRepairPanel(viewModel, targets, scanReady = !loading && !loadError)
@@ -110,40 +137,10 @@ private fun NutritionAttentionContent(viewModel: DietaViewModel, openFirstMissin
         if (visibleLimit > 10) TextButton(onClick = { visibleLimit = 10 }) { Text("Pokaż mniej") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
-    target?.let { item ->
-        fun save(candidate: SubstituteCandidate, manual: Boolean) {
-            if (busy) return
-            busy = true
-            error = null
-            viewModel.applyNutritionRepairChoice(item, candidate, manuallyConfirmed = manual) { message ->
-                busy = false
-                error = message
-                if (message == null) target = null
-            }
-        }
-        if (!chooseFromDatabase) {
-            key(item.key) {
-                NutritionLabelRepairDialog(item, busy, error, onDismiss = { target = null; error = null },
-                    onSearch = { chooseFromDatabase = true; error = null }, onSave = { save(it, manual = true) })
-            }
-        } else {
-            IngredientReplacementDialog(originalIngredientLine = "${item.name} — 100 ${item.basis}",
-                recipeTitle = "Dane produktu na 100 g/ml", isForPlannedMeal = false, viewModel = viewModel,
-                isNutritionRepair = true, allowPartialNutritionRepair = true, saving = busy, saveError = error,
-                onDismiss = { if (!busy) { chooseFromDatabase = false; error = null } },
-                onConfirmReplacement = { candidate, _, unit, _ ->
-                    // This picker must not silently treat values from another product/basis as this one.
-                    if (candidate.defaultUnit != item.basis || unit != item.basis ||
-                        !UniversalNutritionRepair.matches(item, candidate)) {
-                        error = "Wybierz ten sam produkt z danymi na 100 ${item.basis} albo wróć i wpisz dane z jego etykiety."
-                    } else save(candidate, manual = false)
-                })
-        }
-    }
 }
 
 @Composable
-private fun NutritionLabelRepairDialog(
+private fun NutritionLabelRepairForm(
     target: NutritionRepairTarget, saving: Boolean, error: String?, onDismiss: () -> Unit,
     onSearch: () -> Unit, onSave: (SubstituteCandidate) -> Unit
 ) {
@@ -159,32 +156,28 @@ private fun NutritionLabelRepairDialog(
         listOf(protein, carbs, fat).all { it.isBlank() || number(it) != null }
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        modifier = Modifier.testTag("nutrition_label_repair"),
-        title = { Text(target.name) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Wpisz wartości z etykiety na 100 ${target.basis}. Ilość w posiłku się nie zmieni.")
-                if (target.barcode.isNotBlank()) Text("Kod: ${target.barcode}", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(calories, { calories = it.take(12) }, singleLine = true, enabled = !saving,
-                    keyboardOptions = decimal, label = { Text("kcal / 100 ${target.basis}") }, modifier = Modifier.testTag("nutrition_label_calories"))
-                OutlinedTextField(protein, { protein = it.take(12) }, singleLine = true, enabled = !saving,
-                    keyboardOptions = decimal, label = { Text("Białko (g)") })
-                OutlinedTextField(carbs, { carbs = it.take(12) }, singleLine = true, enabled = !saving,
-                    keyboardOptions = decimal, label = { Text("Węglowodany (g)") })
-                OutlinedTextField(fat, { fat = it.take(12) }, singleLine = true, enabled = !saving,
-                    keyboardOptions = decimal, label = { Text("Tłuszcze (g)") })
-                Text("Możesz zostawić nieznane makro puste.", style = MaterialTheme.typography.bodySmall)
-                TextButton(enabled = !saving, onClick = onSearch) { Text("Szukaj produktu w bazie") }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = valid && !saving, onClick = { onSave(candidate) },
-                modifier = Modifier.testTag("save_nutrition_label")) { Text(if (saving) "Zapisywanie…" else "Zapisz dane") }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Zamknij") } }
-    )
+    Column(
+        Modifier.fillMaxWidth().testTag("nutrition_label_repair"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(target.name, style = MaterialTheme.typography.titleMedium)
+        Text("Wpisz wartości z etykiety na 100 ${target.basis}. Ilość w posiłku się nie zmieni.")
+        if (target.barcode.isNotBlank()) Text("Kod: ${target.barcode}", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(calories, { calories = it.take(12) }, singleLine = true, enabled = !saving,
+            keyboardOptions = decimal, label = { Text("kcal / 100 ${target.basis}") }, modifier = Modifier.fillMaxWidth().testTag("nutrition_label_calories"))
+        OutlinedTextField(protein, { protein = it.take(12) }, singleLine = true, enabled = !saving,
+            keyboardOptions = decimal, label = { Text("Białko (g)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(carbs, { carbs = it.take(12) }, singleLine = true, enabled = !saving,
+            keyboardOptions = decimal, label = { Text("Węglowodany (g)") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(fat, { fat = it.take(12) }, singleLine = true, enabled = !saving,
+            keyboardOptions = decimal, label = { Text("Tłuszcze (g)") }, modifier = Modifier.fillMaxWidth())
+        Text("Możesz zostawić nieznane makro puste.", style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Button(enabled = valid && !saving, onClick = { onSave(candidate) },
+            modifier = Modifier.testTag("save_nutrition_label")) { Text(if (saving) "Zapisywanie…" else "Zapisz dane") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = !saving, onClick = onSearch) { Text("Szukaj produktu w bazie") }
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Zamknij") }
+        }
+    }
 }

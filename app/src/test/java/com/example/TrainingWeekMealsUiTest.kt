@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -45,12 +46,13 @@ class TrainingWeekMealsUiTest {
         }
         val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
         val run = SportPlan(date, "Long Run testowy", false, category = "Cardio")
+        SportsSupport.write(app, SportsData())
         val vm = DietaViewModel(app)
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
         waitFor(hasTestTag("training_week_day_$date"))
-        compose.onNodeWithTag("training_week_day_$date").performScrollTo().performClick()
+        compose.onNodeWithTag("training_week_day_$date").performSemanticsAction(SemanticsActions.OnClick) { click -> click() }
         waitFor(hasTestTag("training_week_suggestion_$dinnerId"))
         compose.runOnIdle { SportsSupport.write(app, SportsData(plans = listOf(run))) }
         waitFor(hasText("Long Run testowy"))
@@ -94,7 +96,7 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
         waitFor(hasTestTag("training_week_day_$date"))
-        compose.onNodeWithTag("training_week_day_$date").performScrollTo().performClick()
+        compose.onNodeWithTag("training_week_day_$date").performSemanticsAction(SemanticsActions.OnClick) { click -> click() }
         val addSmoothie = "training_week_add_${date}_II śniadanie_$smoothie"
         val addDinner = "training_week_add_${date}_Kolacja_$dinner"
         waitFor(hasTestTag(addSmoothie))
