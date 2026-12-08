@@ -42,7 +42,10 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }
     init { prefs.registerOnSharedPreferenceChangeListener(listener); load(); loadWorkouts() }
     private fun load() { viewModelScope.launch(Dispatchers.IO) {
-        try { _data.value = SportsSupport.read(getApplication<Application>()) }
+        try {
+            // A listener-triggered reload must not publish an older snapshot after an edit.
+            PersonalDataGate.mutex.withLock { _data.value = SportsSupport.read(getApplication<Application>()) }
+        } catch (e: CancellationException) { throw e }
         catch (_: Exception) { _message.value = "Nie można odczytać danych sportowych. Przywróć kopię danych; zapisane wpisy nie zostały usunięte." }
     } }
     private val _videoChallenges = MutableStateFlow<List<VideoChallenge>>(emptyList())

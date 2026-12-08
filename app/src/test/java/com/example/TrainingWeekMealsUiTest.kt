@@ -15,6 +15,7 @@ import com.example.viewmodel.DietaViewModel
 import com.example.viewmodel.SportPlan
 import com.example.viewmodel.SportsData
 import com.example.viewmodel.SportsSupport
+import com.example.viewmodel.SportsViewModel
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -36,6 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 class TrainingWeekMealsUiTest {
     @get:Rule val compose = createComposeRule()
     private var viewModel: DietaViewModel? = null
+    private var sportViewModel: SportsViewModel? = null
 
     @Before fun isolatePlannerFixtures() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -45,6 +47,7 @@ class TrainingWeekMealsUiTest {
 
     @After fun stopPlanner() {
         viewModel?.viewModelScope?.cancel()
+        sportViewModel?.viewModelScope?.cancel()
     }
 
     @Test fun proposalsFollowWorkoutInPlannerButNeverSaveOnTheirOwn() {
@@ -60,14 +63,16 @@ class TrainingWeekMealsUiTest {
         }
         val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
         val run = SportPlan(date, "Long Run testowy", false, category = "Cardio")
-        SportsSupport.write(app, SportsData())
         val vm = DietaViewModel(app).also { viewModel = it }
-        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
         waitFor(hasTestTag("training_week_suggestion_$dinnerId"))
-        compose.runOnIdle { SportsSupport.write(app, SportsData(plans = listOf(run))) }
-        waitFor(hasText("Long Run testowy"))
+        compose.runOnIdle { sport.saveTrainingWeek(listOf(run)) {} }
+        compose.waitUntil(10_000) { sport.data.value.plans.any { it.title == run.title } }
+        waitFor(hasText("Long Run testowy", substring = true))
+        waitFor(hasText("Cardio: pierwszeństwo", substring = true))
         assertEquals(before, runBlocking(Dispatchers.IO) { dao.mealPlansDirect() })
 
         compose.onNodeWithTag("training_week_review").performScrollTo().performClick()

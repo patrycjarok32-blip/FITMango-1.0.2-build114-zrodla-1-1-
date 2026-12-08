@@ -105,10 +105,19 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) {
+    val sportPlanner: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    MealPlanScreen(viewModel, sportPlanner, onShopping)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+internal fun MealPlanScreen(
+    viewModel: DietaViewModel,
+    sportPlanner: com.example.viewmodel.SportsViewModel,
+    onShopping: (() -> Unit)? = null,
+) {
     val mealPlans by viewModel.mealPlans.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
-    val sportPlanner: com.example.viewmodel.SportsViewModel =
-        androidx.lifecycle.viewmodel.compose.viewModel()
     val sportData by sportPlanner.data.collectAsStateWithLifecycle()
     val sportWorkouts by sportPlanner.workouts.collectAsStateWithLifecycle()
     val recipes by viewModel.recipes.collectAsStateWithLifecycle()
