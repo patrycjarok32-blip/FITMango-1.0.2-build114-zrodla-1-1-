@@ -349,6 +349,11 @@ class HealthConnectVerificationTest {
         // Legacy diagnostics remain reachable for detailed Health Connect information.
         composeTestRule.onNodeWithTag("home3_customize").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Otwórz pełny pulpit i ustawienia").performScrollTo().performClick()
+        // Full-dashboard mode is now read only after an asynchronous durable save.
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.onAllNodes(hasTestTag("home3_back_to_new")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithTag("home3_back_to_new").assertExists()
     }
 }
