@@ -206,7 +206,9 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     var adjustment by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showGoalPicker by rememberSaveable { mutableStateOf(false) }
     val settings by produceState(EffectsSettings(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EffectsSupport.read(context) }.getOrDefault(EffectsSettings()) } }
-    val sports by produceState(SportsData(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { SportsSupport.read(context) }.getOrDefault(SportsData()) } }
+    val sportsViewModel: SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val sports by sportsViewModel.data.collectAsStateWithLifecycle()
+    val workouts by sportsViewModel.workouts.collectAsStateWithLifecycle()
     val energySettings by produceState<com.example.viewmodel.EnergyProfileSettings?>(null, revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() } }
     val scaleMeasurements by produceState<List<com.example.viewmodel.ScaleMeasurement>>(emptyList(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList()) } }
     val report by produceState<EffectsReport?>(null, weights, measurements, days, confirmations, profile, sports, settings, date, range, energySettings, scaleMeasurements) {
@@ -303,7 +305,13 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 ProgressShortcut("Analiza AI", Icons.Outlined.AutoAwesome, onAi, Modifier.weight(1f), "progress_hub_ai")
             }
         }
-        item(key = "weekly_balance_readout") { WeeklySummaryCard(viewModel, detailed = true) }
+        item(key = "weekly_balance_readout") {
+            WeeklySummaryCard(viewModel, detailed = true) {
+                PlateauComparisonCard(viewModel, today,
+                    ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements,
+                    days, confirmations, sports, workouts)
+            }
+        }
         item { CollapsibleMangoCard("Wspólny raport AI • sylwetka, dieta i sport", "effects_ai") {
             Text("Jeden raport obejmuje pomiary sylwetki, daty zdjęć, dietę, treningi i dostępne dane Health Connect. Zdjęcia nie są wysyłane do AI ani oceniane wizualnie. Raport lokalny działa bez AI. Po nowych wpisach wygeneruj analizę ponownie.")
             TextButton(onClick = onProfile) { Text("Ustawienia AI w Profilu") }

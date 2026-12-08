@@ -1442,9 +1442,6 @@ internal fun PlannedMealDetailCard(
     // Title-only fallback in the card can display old recipes but must never edit a different one.
     val photoRecipe = recipe?.takeIf { viewModel != null && meal.recipeId > 0L && it.id == meal.recipeId }
     var showPhotoPicker by remember(meal.id, photoRecipe?.id) { mutableStateOf(false) }
-    if (showPhotoPicker && photoRecipe != null && viewModel != null) {
-        RecipePhotoDialog(photoRecipe, viewModel, fromMealPlan = true) { showPhotoPicker = false }
-    }
     var showSkipConfirmation by remember(meal.id) { mutableStateOf(false) }
     if (showSkipConfirmation) AlertDialog(onDismissRequest = { showSkipConfirmation = false },
         title = { Text("Pominąć ten posiłek?") },
@@ -1752,6 +1749,10 @@ internal fun PlannedMealDetailCard(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+
+            if (showPhotoPicker && photoRecipe != null && viewModel != null) {
+                RecipePhotoDialog(photoRecipe, viewModel, fromMealPlan = true) { showPhotoPicker = false }
             }
 
             if (nutrition != null && (isUpcoming || expanded)) {

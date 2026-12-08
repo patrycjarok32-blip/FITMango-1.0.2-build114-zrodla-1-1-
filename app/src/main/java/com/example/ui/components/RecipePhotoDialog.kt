@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -95,103 +93,107 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
             confirmButton = { TextButton(onClick = { pendingReplace = null; action() }) { Text("Zastąp zdjęcie") } },
             dismissButton = { TextButton(onClick = { pendingReplace = null }) { Text("Anuluj") } })
     }
-    AlertDialog(onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text(if (fromMealPlan) "Dopasuj zdjęcie potrawy" else "Zdjęcie potrawy", style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.testTag("recipe_photo_picker")) },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(recipe.title, style = MaterialTheme.typography.titleMedium)
-                if (fromMealPlan) {
-                    Text("Zdjęcie jest wspólne dla tego przepisu. Nic nie zmieni się bez zapisania.",
-                        style = MaterialTheme.typography.bodySmall)
-                    if (recipe.imageUrl.isNotBlank()) {
-                        Text("Obecne zdjęcie", style = MaterialTheme.typography.labelLarge)
-                        RecipePhoto(recipe.imageUrl, recipe.title, Modifier.fillMaxWidth().height(105.dp))
-                    }
-                }
-                selected?.let { photo ->
-                    RecipePhoto(photo.imageUrl, photo.title, Modifier.fillMaxWidth().height(170.dp))
-                    Text("Podgląd — sprawdź, czy potrawa i główne składniki pasują. Dopiero „Zapisz zdjęcie” zatwierdzi wybór.", color = MaterialTheme.colorScheme.primary)
-                    TextButton(enabled = !loading, onClick = { selected = null }) { Text("Wybierz inne") }
-                }
-                val imageToCheck = selected?.imageUrl ?: recipe.imageUrl
-                if (imageToCheck.isNotBlank()) {
-                    OutlinedButton(enabled = !checkingImage, onClick = {
-                        checkingImage = true
-                        visualCheck = null
-                        scope.launch {
-                            try {
-                                visualCheck = RecipeVisualCheck.inspect(context, recipe.title, imageToCheck)
-                            } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) {
-                                visualCheck = RecipeVisualCheck.Result("Nie można sprawdzić zdjęcia: ${e.message ?: "błąd odczytu"}", emptyList(), true)
-                            } finally { checkingImage = false }
+    val title: @Composable () -> Unit = {
+        Text(if (fromMealPlan) "Dopasuj zdjęcie potrawy" else "Zdjęcie potrawy",
+            style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("recipe_photo_picker"))
+    }
+    val photoContent: @Composable () -> Unit = {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = if (fromMealPlan) 340.dp else 460.dp).testTag("recipe_photo_scroll"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item("recipe_photo_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(recipe.title, style = MaterialTheme.typography.titleMedium)
+                    if (fromMealPlan) {
+                        Text("Zdjęcie jest wspólne dla tego przepisu. Nic nie zmieni się bez zapisania.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (recipe.imageUrl.isNotBlank()) {
+                            Text("Obecne zdjęcie", style = MaterialTheme.typography.labelLarge)
+                            RecipePhoto(recipe.imageUrl, recipe.title, Modifier.fillMaxWidth().height(105.dp))
                         }
-                    }) { Text(if (checkingImage) "Analizowanie zdjęcia…" else "Sprawdź zgodność zdjęcia (AI na urządzeniu)") }
-                    visualCheck?.let { result ->
-                        Text(result.summary, color = MaterialTheme.colorScheme.onSurface)
-                        if (result.labels.isNotEmpty()) Text("Rozpoznano: " + result.labels.joinToString(", "),
-                            style = MaterialTheme.typography.bodySmall)
-                        Text("Wynik orientacyjny. Zdjęcie nie jest automatycznie zmieniane.",
-                            style = MaterialTheme.typography.bodySmall)
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = usePixabay, enabled = !loading, onClick = { usePixabay = true }, label = { Text("Pixabay") })
-                    FilterChip(selected = !usePixabay, enabled = !loading, onClick = { usePixabay = false }, label = { Text("Wikimedia") })
-                }
-                Text(if (usePixabay) "Zdjęcia z Pixabay. Darmowy klucz dodaj w Profilu. Wybierz zdjęcie pasujące do potrawy; autor i licencja zostaną zapisane przy przepisie." else "Bezpłatne zdjęcia z Wikimedia Commons, bez klucza. Wybierz zdjęcie pasujące do potrawy.", color = MaterialTheme.colorScheme.onSurface)
-                if (usePixabay) TextButton(onClick = { links.openUri("https://pixabay.com") }) { Text("Zdjęcia: Pixabay", color = MaterialTheme.colorScheme.primary) }
-                OutlinedTextField(query, {
-                    query = it.take(if (usePixabay) 100 else 120)
-                    candidates = null; selected = null; showOther = false; message = null
-                }, label = { Text("Hasło do zdjęcia") }, enabled = !loading,
-                    modifier = Modifier.fillMaxWidth().testTag("recipe_photo_query"))
-                Text("Szukamy po angielsku. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
-                if (sourceAvailable) {
+                    selected?.let { photo ->
+                        RecipePhoto(photo.imageUrl, photo.title, Modifier.fillMaxWidth().height(170.dp))
+                        Text("Podgląd — sprawdź, czy potrawa i główne składniki pasują. Dopiero „Zapisz zdjęcie” zatwierdzi wybór.", color = MaterialTheme.colorScheme.primary)
+                        TextButton(enabled = !loading, onClick = { selected = null }) { Text("Wybierz inne") }
+                    }
+                    val imageToCheck = selected?.imageUrl ?: recipe.imageUrl
+                    if (imageToCheck.isNotBlank()) {
+                        OutlinedButton(enabled = !checkingImage, onClick = {
+                            checkingImage = true
+                            visualCheck = null
+                            scope.launch {
+                                try {
+                                    visualCheck = RecipeVisualCheck.inspect(context, recipe.title, imageToCheck)
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) {
+                                    visualCheck = RecipeVisualCheck.Result("Nie można sprawdzić zdjęcia: ${e.message ?: "błąd odczytu"}", emptyList(), true)
+                                } finally { checkingImage = false }
+                            }
+                        }) { Text(if (checkingImage) "Analizowanie zdjęcia…" else "Sprawdź zgodność zdjęcia (AI na urządzeniu)") }
+                        visualCheck?.let { result ->
+                            Text(result.summary, color = MaterialTheme.colorScheme.onSurface)
+                            if (result.labels.isNotEmpty()) Text("Rozpoznano: " + result.labels.joinToString(", "),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("Wynik orientacyjny. Zdjęcie nie jest automatycznie zmieniane.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = usePixabay, enabled = !loading, onClick = { usePixabay = true }, label = { Text("Pixabay") })
+                        FilterChip(selected = !usePixabay, enabled = !loading, onClick = { usePixabay = false }, label = { Text("Wikimedia") })
+                    }
+                    Text(if (usePixabay) "Zdjęcia z Pixabay. Darmowy klucz dodaj w Profilu. Wybierz zdjęcie pasujące do potrawy; autor i licencja zostaną zapisane przy przepisie." else "Bezpłatne zdjęcia z Wikimedia Commons, bez klucza. Wybierz zdjęcie pasujące do potrawy.", color = MaterialTheme.colorScheme.onSurface)
+                    if (usePixabay) TextButton(onClick = { links.openUri("https://pixabay.com") }) { Text("Zdjęcia: Pixabay", color = MaterialTheme.colorScheme.primary) }
+                    OutlinedTextField(query, {
+                        query = it.take(if (usePixabay) 100 else 120)
+                        candidates = null; selected = null; showOther = false; message = null
+                    }, label = { Text("Hasło do zdjęcia") }, enabled = !loading,
+                        modifier = Modifier.fillMaxWidth().testTag("recipe_photo_query"))
+                    Text("Szukamy po angielsku. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
+                    if (sourceAvailable) {
+                        TextButton(enabled = !loading, onClick = {
+                            keyboard?.hide()
+                            replaceIfNeeded {
+                                loading = true; message = null
+                                viewModel.refreshRecipePhotoFromSource(recipe, onSaved)
+                            }
+                        }) { Text("Użyj zdjęcia ze strony przepisu", color = MaterialTheme.colorScheme.primary) }
+                    }
                     TextButton(enabled = !loading, onClick = {
                         keyboard?.hide()
-                        replaceIfNeeded {
-                            loading = true; message = null
-                            viewModel.refreshRecipePhotoFromSource(recipe, onSaved)
-                        }
-                    }) { Text("Użyj zdjęcia ze strony przepisu", color = MaterialTheme.colorScheme.primary) }
-                }
-                TextButton(enabled = !loading, onClick = {
-                    keyboard?.hide()
-                    loading = true
-                    scope.launch { searchPhotos() }
-                }) { Text("Szukaj zdjęć", color = MaterialTheme.colorScheme.primary) }
-                TextButton(enabled = !loading, onClick = { gallery.launch("image/*") }) { Text("Wybierz zdjęcie z telefonu", color = MaterialTheme.colorScheme.primary) }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
-                message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                val matches = candidates
-                if (matches != null && matches.close.isNotEmpty()) {
-                    Text("Najbliższe według opisów zdjęć", style = MaterialTheme.typography.labelLarge)
-                }
-                if (matches != null && matches.other.isNotEmpty()) {
-                    if (matches.close.isEmpty()) Text("Opisy zdjęć nie potwierdzają dopasowania do tej potrawy.")
-                    TextButton(onClick = { showOther = !showOther }, enabled = !loading) {
-                        Text(if (showOther) "Ukryj podobne" else "Pokaż podobne (${matches.other.size})")
+                        loading = true
+                        scope.launch { searchPhotos() }
+                    }) { Text("Szukaj zdjęć", color = MaterialTheme.colorScheme.primary) }
+                    TextButton(enabled = !loading, onClick = { gallery.launch("image/*") }) { Text("Wybierz zdjęcie z telefonu", color = MaterialTheme.colorScheme.primary) }
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                    val matches = candidates
+                    if (matches != null && matches.close.isNotEmpty()) {
+                        Text("Najbliższe według opisów zdjęć", style = MaterialTheme.typography.labelLarge)
                     }
-                }
-                val visible = matches?.let { it.close + if (showOther) it.other else emptyList() }.orEmpty()
-                LazyColumn(Modifier.heightIn(max = 270.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(visible, key = { it.imageUrl }) { photo ->
-                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).clickable(enabled = !loading) {
-                            keyboard?.hide()
-                            selected = photo; message = null
-                        }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            RecipePhoto(photo.imageUrl, photo.title, Modifier.fillMaxWidth().height(120.dp))
-                            Text(photo.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
-                            Text("${photo.author} • ${photo.license}", color = MaterialTheme.colorScheme.primary, maxLines = 2)
-                            Text(if (selected?.imageUrl == photo.imageUrl) "Wybrane — zatwierdź poniżej" else "Pokaż podgląd", color = MaterialTheme.colorScheme.primary)
+                    if (matches != null && matches.other.isNotEmpty()) {
+                        if (matches.close.isEmpty()) Text("Opisy zdjęć nie potwierdzają dopasowania do tej potrawy.")
+                        TextButton(onClick = { showOther = !showOther }, enabled = !loading) {
+                            Text(if (showOther) "Ukryj podobne" else "Pokaż podobne (${matches.other.size})")
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
+            val visible = candidates?.let { it.close + if (showOther) it.other else emptyList() }.orEmpty()
+            items(visible, key = { it.imageUrl }) { photo ->
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).clickable(enabled = !loading) {
+                        keyboard?.hide()
+                        selected = photo; message = null
+                    }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RecipePhoto(photo.imageUrl, photo.title, Modifier.fillMaxWidth().height(120.dp))
+                        Text(photo.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                        Text("${photo.author} • ${photo.license}", color = MaterialTheme.colorScheme.primary, maxLines = 2)
+                        Text(if (selected?.imageUrl == photo.imageUrl) "Wybrane — zatwierdź poniżej" else "Pokaż podgląd", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+        }
+    }
+    val saveButton: @Composable () -> Unit = {
             selected?.let { photo ->
                 Button(enabled = !loading, onClick = {
                     replaceIfNeeded {
@@ -200,6 +202,25 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
                     }
                 }) { Text("Zapisz zdjęcie") }
             }
-        },
-        dismissButton = { TextButton(enabled = !loading, onClick = onDismiss) { Text("Zamknij", color = MaterialTheme.colorScheme.onSurface) } })
+    }
+    val closeButton: @Composable () -> Unit = {
+        TextButton(enabled = !loading, onClick = onDismiss) {
+            Text("Zamknij", color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    if (fromMealPlan) {
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                title()
+                photoContent()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    closeButton()
+                    saveButton()
+                }
+            }
+        }
+    } else {
+        AlertDialog(onDismissRequest = { if (!loading) onDismiss() }, title = title, text = photoContent,
+            confirmButton = saveButton, dismissButton = closeButton)
+    }
 }

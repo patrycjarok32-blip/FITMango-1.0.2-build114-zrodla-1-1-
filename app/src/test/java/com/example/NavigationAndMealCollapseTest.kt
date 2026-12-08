@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.runBlocking
 import android.app.Application
 import androidx.compose.ui.test.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -91,15 +92,19 @@ class NavigationAndMealCollapseTest {
         val vm = DietaViewModel(app)
         compose.setContent {
             com.example.ui.theme.MojaDietaAiTheme {
-                PlannedMealDetailCard(meal, recipe.copy(id = recipeId), emptyList(), "14:00", {}, {}, {}, {}, {}, {}, {}, {}, {},
-                    viewModel = vm)
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
+                ) {
+                    PlannedMealDetailCard(meal, recipe.copy(id = recipeId), emptyList(), "14:00", {}, {}, {}, {}, {}, {}, {}, {}, {},
+                        viewModel = vm)
+                }
             }
         }
         compose.onNodeWithTag("match_meal_photo_$mealId").performClick()
         compose.onNodeWithTag("recipe_photo_picker").assertExists()
         compose.onNodeWithTag("recipe_photo_query").assertTextContains("soup pumpkin")
         compose.onNodeWithText("Zapisz zdjęcie").assertDoesNotExist()
-        compose.onNodeWithText("Zamknij").performClick()
+        compose.onNodeWithText("Zamknij").performScrollTo().performClick()
         org.junit.Assert.assertEquals(meal, runBlocking { repo.mealById(mealId) })
         org.junit.Assert.assertEquals("", runBlocking { repo.recipeById(recipeId)?.imageUrl })
     }

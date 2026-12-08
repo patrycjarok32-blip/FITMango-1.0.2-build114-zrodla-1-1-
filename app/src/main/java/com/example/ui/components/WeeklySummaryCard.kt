@@ -35,6 +35,7 @@ fun WeeklySummaryCard(
     onOpenDay: ((String) -> Unit)? = null,
     onOpenProgress: (() -> Unit)? = null,
     detailed: Boolean = false,
+    plateauContent: (@Composable () -> Unit)? = null,
 ) {
     val days by viewModel.habits.days.collectAsState()
     val drinkLogs by viewModel.datedBeverageLogs.collectAsState(initial = emptyList())
@@ -137,6 +138,7 @@ fun WeeklySummaryCard(
         }
 
         if (detailed) {
+            plateauContent?.invoke()
             val selectedDate = selected
             if (selectedDate != null && metric == WeeklyMetric.ENERGY) {
                 val e = analysisEnergy.firstOrNull { it.date == selectedDate && it.fullDayWindow }
