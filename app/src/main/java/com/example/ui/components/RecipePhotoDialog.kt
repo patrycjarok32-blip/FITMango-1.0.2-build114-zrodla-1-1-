@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.example.data.RecipeEntity
@@ -28,67 +29,86 @@ import java.io.File
 import androidx.compose.ui.platform.LocalUriHandler
 
 @Composable
-fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, onDismiss: () -> Unit) {
+fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealPlan: Boolean = false, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val links = LocalUriHandler.current
     var usePixabay by remember { mutableStateOf(RecipePhotoSettings(context).token("pixabay").isNotBlank()) }
-    var confirmReplace by remember { mutableStateOf(false) }
+    var pendingReplace by remember(recipe.id, recipe.imageUrl) { mutableStateOf<(() -> Unit)?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
-    var query by remember { mutableStateOf(RecipePhotoSearch.suggestedQuery(recipe.title)) }
-    var candidates by remember { mutableStateOf(emptyList<RecipePhotoCandidate>()) }
-    var selected by remember { mutableStateOf<RecipePhotoCandidate?>(null) }
+    var query by remember(recipe.id) { mutableStateOf(RecipePhotoMatching.pickerQuery(recipe.title, recipe.ingredients)) }
+    var candidates by remember(recipe.id) { mutableStateOf<RecipePhotoMatching.PickerMatches?>(null) }
+    var showOther by remember(recipe.id) { mutableStateOf(false) }
+    var selected by remember(recipe.id) { mutableStateOf<RecipePhotoCandidate?>(null) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var visualCheck by remember(recipe.id) { mutableStateOf<RecipeVisualCheck.Result?>(null) }
+    var visualCheck by remember(recipe.id, selected?.imageUrl) { mutableStateOf<RecipeVisualCheck.Result?>(null) }
     var checkingImage by remember { mutableStateOf(false) }
+    val onSaved: (Boolean, String?) -> Unit = { success, error ->
+        loading = false
+        if (success) onDismiss() else message = error
+    }
+    fun replaceIfNeeded(action: () -> Unit) {
+        if (recipe.imageUrl.isBlank()) action() else pendingReplace = action
+    }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
+        if (uri != null) replaceIfNeeded {
             loading = true
-            viewModel.setRecipePhotoFromPhone(context, recipe, uri) { success, error ->
-                loading = false
-                if (success) onDismiss() else message = error
-            }
+            viewModel.setRecipePhotoFromPhone(context, recipe, uri, onSaved)
         }
     }
-    suspend fun searchPhotos(): List<RecipePhotoCandidate> {
-        val english = RecipePhotoMatching.englishSearchQuery(query)
-            ?: error("Wpisz krótką nazwę potrawy po angielsku lub wybierz zdjęcie z telefonu.")
-        val found = if (usePixabay) withContext(Dispatchers.IO) {
-        RecipePhotoService(cacheDirectory = File(context.cacheDir, "pixabay_search_cache"))
-            .searchPixabay(english, RecipePhotoSettings(context).token("pixabay"))
-        } else RecipePhotoSearch.search(english)
-        return found.distinctBy { it.imageUrl }.sortedByDescending { RecipePhotoMatching.score(english, it.title, recipe.ingredients) }
-    }
-    LaunchedEffect(recipe.id, usePixabay) {
-        candidates = emptyList(); message = null; selected = null
+    suspend fun searchPhotos() {
+        candidates = null
+        selected = null
+        showOther = false
+        message = null
         loading = true
         try {
-            candidates = searchPhotos()
-            if (candidates.isEmpty()) message = "Nie znaleziono zdjęć. Spróbuj krótszej nazwy lub nazwy po angielsku."
+            val english = RecipePhotoMatching.englishSearchQuery(query)
+                ?: error("Wpisz krótką nazwę potrawy po angielsku lub wybierz zdjęcie z telefonu.")
+            val found = if (usePixabay) withContext(Dispatchers.IO) {
+                RecipePhotoService(cacheDirectory = File(context.cacheDir, "pixabay_search_cache"))
+                    .searchPixabay(english, RecipePhotoSettings(context).token("pixabay"))
+            } else RecipePhotoSearch.search(english)
+            val ranked = withContext(Dispatchers.Default) {
+                RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found)
+            }
+            candidates = ranked
+            if (ranked.close.isEmpty() && ranked.other.isEmpty()) {
+                message = "Nie znaleziono zdjęć. Spróbuj innego hasła lub źródła."
+            }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { message = e.message ?: "Sprawdź połączenie z internetem." }
         finally { loading = false }
     }
-    if (confirmReplace) AlertDialog(onDismissRequest = { confirmReplace = false },
-        title = { Text("Zastąpić zapisane zdjęcie?") },
-        text = { Text("Dotychczasowe zdjęcie tego przepisu zostanie zastąpione wybranym. Inne pobrane zdjęcia pozostaną bez zmian.") },
-        confirmButton = { TextButton(onClick = {
-            confirmReplace = false
-            selected?.let { photo ->
-                loading = true
-                viewModel.setRecipePhoto(context, recipe, photo) { success, error ->
-                    loading = false
-                    if (success) onDismiss() else message = error
-                }
-            }
-        }) { Text("Zastąp zdjęcie") } },
-        dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Anuluj") } })
+    val sourceAvailable = remember(recipe.source) {
+        runCatching { val uri = java.net.URI(recipe.source); uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() }.getOrDefault(false)
+    }
+    LaunchedEffect(recipe.id, usePixabay) {
+        if (!fromMealPlan) searchPhotos()
+        else { candidates = null; selected = null; message = null; showOther = false }
+    }
+    pendingReplace?.let { action ->
+        AlertDialog(onDismissRequest = { pendingReplace = null },
+            title = { Text("Zastąpić zapisane zdjęcie?") },
+            text = { Text("Zmieni się zdjęcie przepisu w bibliotece i tam, gdzie ten przepis jest użyty w jadłospisie. Składniki, porcje i kalorie pozostaną bez zmian.") },
+            confirmButton = { TextButton(onClick = { pendingReplace = null; action() }) { Text("Zastąp zdjęcie") } },
+            dismissButton = { TextButton(onClick = { pendingReplace = null }) { Text("Anuluj") } })
+    }
     AlertDialog(onDismissRequest = { if (!loading) onDismiss() },
-        title = { Text("Zdjęcie potrawy", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(if (fromMealPlan) "Dopasuj zdjęcie potrawy" else "Zdjęcie potrawy", style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.testTag("recipe_photo_picker")) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(recipe.title, style = MaterialTheme.typography.titleMedium)
+                if (fromMealPlan) {
+                    Text("Zdjęcie jest wspólne dla tego przepisu. Nic nie zmieni się bez zapisania.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (recipe.imageUrl.isNotBlank()) {
+                        Text("Obecne zdjęcie", style = MaterialTheme.typography.labelLarge)
+                        RecipePhoto(recipe.imageUrl, recipe.title, Modifier.fillMaxWidth().height(105.dp))
+                    }
+                }
                 selected?.let { photo ->
                     RecipePhoto(photo.imageUrl, photo.title, Modifier.fillMaxWidth().height(170.dp))
                     Text("Podgląd — sprawdź, czy potrawa i główne składniki pasują. Dopiero „Zapisz zdjęcie” zatwierdzi wybór.", color = MaterialTheme.colorScheme.primary)
@@ -122,35 +142,42 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, onDismiss
                 }
                 Text(if (usePixabay) "Zdjęcia z Pixabay. Darmowy klucz dodaj w Profilu. Wybierz zdjęcie pasujące do potrawy; autor i licencja zostaną zapisane przy przepisie." else "Bezpłatne zdjęcia z Wikimedia Commons, bez klucza. Wybierz zdjęcie pasujące do potrawy.", color = MaterialTheme.colorScheme.onSurface)
                 if (usePixabay) TextButton(onClick = { links.openUri("https://pixabay.com") }) { Text("Zdjęcia: Pixabay", color = MaterialTheme.colorScheme.primary) }
-                OutlinedTextField(query, { query = it.take(if (usePixabay) 100 else 120) }, label = { Text("Hasło do zdjęcia") }, modifier = Modifier.fillMaxWidth())
-                Text("Szukamy po angielsku. Nazwa przepisu w aplikacji pozostaje bez zmian. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(query, {
+                    query = it.take(if (usePixabay) 100 else 120)
+                    candidates = null; selected = null; showOther = false; message = null
+                }, label = { Text("Hasło do zdjęcia") }, enabled = !loading,
+                    modifier = Modifier.fillMaxWidth().testTag("recipe_photo_query"))
+                Text("Szukamy po angielsku. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
+                if (sourceAvailable) {
                     TextButton(enabled = !loading, onClick = {
                         keyboard?.hide()
-                        loading = true; message = null; candidates = emptyList(); selected = null
-                        scope.launch {
-                            try {
-                                candidates = searchPhotos()
-                                if (candidates.isEmpty()) message = "Nie znaleziono zdjęć. Zmień nazwę potrawy."
-                            } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { message = e.message ?: "Sprawdź połączenie z internetem." }
-                            finally { loading = false }
+                        replaceIfNeeded {
+                            loading = true; message = null
+                            viewModel.refreshRecipePhotoFromSource(recipe, onSaved)
                         }
-                    }) { Text("Szukaj zdjęć", color = MaterialTheme.colorScheme.primary) }
-                    TextButton(enabled = !loading, onClick = {
-                        keyboard?.hide()
-                        loading = true; message = null
-                        viewModel.refreshRecipePhotoFromSource(recipe) { success, error ->
-                            loading = false
-                            if (success) onDismiss() else message = error
-                        }
-                    }) { Text("Ze strony przepisu", color = MaterialTheme.colorScheme.primary) }
+                    }) { Text("Użyj zdjęcia ze strony przepisu", color = MaterialTheme.colorScheme.primary) }
                 }
+                TextButton(enabled = !loading, onClick = {
+                    keyboard?.hide()
+                    loading = true
+                    scope.launch { searchPhotos() }
+                }) { Text("Szukaj zdjęć", color = MaterialTheme.colorScheme.primary) }
                 TextButton(enabled = !loading, onClick = { gallery.launch("image/*") }) { Text("Wybierz zdjęcie z telefonu", color = MaterialTheme.colorScheme.primary) }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
                 message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                val matches = candidates
+                if (matches != null && matches.close.isNotEmpty()) {
+                    Text("Najbliższe według opisów zdjęć", style = MaterialTheme.typography.labelLarge)
+                }
+                if (matches != null && matches.other.isNotEmpty()) {
+                    if (matches.close.isEmpty()) Text("Opisy zdjęć nie potwierdzają dopasowania do tej potrawy.")
+                    TextButton(onClick = { showOther = !showOther }, enabled = !loading) {
+                        Text(if (showOther) "Ukryj podobne" else "Pokaż podobne (${matches.other.size})")
+                    }
+                }
+                val visible = matches?.let { it.close + if (showOther) it.other else emptyList() }.orEmpty()
                 LazyColumn(Modifier.heightIn(max = 270.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(candidates, key = { it.imageUrl }) { photo ->
+                    items(visible, key = { it.imageUrl }) { photo ->
                         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).clickable(enabled = !loading) {
                             keyboard?.hide()
                             selected = photo; message = null
@@ -167,12 +194,9 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, onDismiss
         confirmButton = {
             selected?.let { photo ->
                 Button(enabled = !loading, onClick = {
-                    loading = true; message = null
-                    if (recipe.imageUrl.isNotBlank() && !confirmReplace) {
-                        loading = false; confirmReplace = true
-                    } else viewModel.setRecipePhoto(context, recipe, photo) { success, error ->
-                        loading = false
-                        if (success) onDismiss() else message = error
+                    replaceIfNeeded {
+                        loading = true; message = null
+                        viewModel.setRecipePhoto(context, recipe, photo, onSaved)
                     }
                 }) { Text("Zapisz zdjęcie") }
             }

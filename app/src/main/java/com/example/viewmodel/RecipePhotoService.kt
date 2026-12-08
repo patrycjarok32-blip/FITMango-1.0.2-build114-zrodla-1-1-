@@ -227,6 +227,8 @@ object RecipePhotoMatching {
         listOf("wolow", "beef") to "beef",
         listOf("orzech", "peanut") to "peanut",
         listOf("malin", "raspberry") to "raspberry",
+        listOf("fasol", "bean") to "bean", listOf("cukini", "zucchini") to "zucchini",
+        listOf("ciecierzyc", "chickpea") to "chickpea", listOf("indyk", "turkey") to "turkey",
         listOf("borow", "blueberry") to "blueberry",
         listOf("czekolad", "chocolate") to "chocolate")
     private fun normalize(text: String) = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
@@ -250,6 +252,32 @@ object RecipePhotoMatching {
         return combined.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
+    /** Add at most one known ingredient to a generic dish, never expose the full recipe as a query. */
+    internal fun pickerQuery(title: String, recipeIngredients: String): String {
+        val known = terms(title)
+        if (known.size >= 2) return known.joinToString(" ")
+        if (known.size == 1) {
+            val ingredient = recipeIngredients.lineSequence().flatMap { it.split(',',';').asSequence() }
+                .map { normalize(it) }
+                .flatMap { line -> ingredients.asSequence().filter { (names, _) -> names.any { it in line } } }
+                .map { it.second }.firstOrNull { it != known.first() }
+            return (known + listOfNotNull(ingredient)).joinToString(" ")
+        }
+        return RecipePhotoSearch.suggestedQuery(title)
+    }
+
+    data class PickerMatches(val close: List<RecipePhotoCandidate>, val other: List<RecipePhotoCandidate>)
+
+    /** An apparent match is based on provider metadata, not visual recognition. */
+    internal fun pickerMatches(recipeTitle: String, recipeIngredients: String, query: String,
+        candidates: List<RecipePhotoCandidate>): PickerMatches {
+        val identity = this.query(recipeTitle) ?: query
+        val ranked = candidates.filterNot { forbiddenMetadata(it.title) }.distinctBy { it.imageUrl }
+            .sortedByDescending { score(query, it.title, recipeIngredients) }
+        val (close, other) = ranked.partition { matchesEnglish(identity, it.title) && matchesEnglish(query, it.title) }
+        return PickerMatches(close, other)
+    }
+
     fun cleanEnglishQuery(text: String): String? = text.trim().lowercase().takeIf {
         it.length in 3..80 && Regex("[a-z]+(?: [a-z]+){0,7}").matches(it)
     }
@@ -260,9 +288,9 @@ object RecipePhotoMatching {
         return if (polish) query(text) else cleanEnglishQuery(text) ?: query(text)
     }
     fun matchesEnglish(query: String, alt: String): Boolean {
-        val text = normalize(alt)
+        val text = normalize(alt).replace('_', ' ').replace('-', ' ')
         val words = cleanEnglishQuery(query)?.split(' ')?.filter { it !in listOf("with", "and", "of", "a", "the", "plate", "bowl", "food", "delicious", "healthy", "homemade") } ?: return false
-        if (forbidden.any { it in text }) return false
+        if (forbiddenMetadata(text)) return false
         val preparedDish = setOf("waffles", "waffle", "pancakes", "pancake", "soup", "stew", "salad", "omelette", "omelet",
             "sandwich", "toast", "pizza", "cake", "pie", "casserole", "cutlet", "smoothie", "bread", "fries", "risotto", "gnocchi",
             "dumplings", "meatballs", "scrambled", "oatmeal", "porridge", "cereal")
@@ -271,7 +299,12 @@ object RecipePhotoMatching {
             .any { containsFoodWord(text, it) }
         return words.isNotEmpty() && (hasDish || plated) && words.all { containsFoodWord(text, it) }
     }
-    private val forbidden = listOf("sign", "street", "menu", "restaurant exterior", "packaging", "advertisement", "logo", "uncooked", "raw", "illustration")
+    private val forbidden = listOf("sign", "signboard", "street", "menu", "restaurant exterior", "packaging",
+        "advertisement", "logo", "uncooked", "raw", "illustration")
+    private fun forbiddenMetadata(value: String): Boolean {
+        val text = normalize(value).replace('_', ' ').replace('-', ' ')
+        return forbidden.any { containsFoodWord(text, it) }
+    }
     private fun containsFoodWord(text: String, word: String): Boolean {
         val variants = when (word) {
             "omelette", "omelet" -> listOf("omelette", "omelet")
@@ -286,14 +319,14 @@ object RecipePhotoMatching {
         return variants.any { Regex("(?<![a-z])" + Regex.escape(it) + "(?![a-z])").containsMatchIn(text) }
     }
     fun score(query: String, alt: String, recipeIngredients: String = ""): Int {
-        val text = normalize(alt)
+        val text = normalize(alt).replace('_', ' ').replace('-', ' ')
         val requested = query.split(' ').count { containsFoodWord(text, it) }
         val ingredientsText = normalize(recipeIngredients)
         val extra = ingredients.count { (names, term) -> names.any { it in ingredientsText } && containsFoodWord(text, term) }
         return requested * 10 + extra * 2 + if (listOf("plate", "bowl", "meal", "cooked").any { containsFoodWord(text, it) }) 1 else 0
     }
     fun matches(title: String, alt: String): Boolean {
-        val text = normalize(alt)
+        val text = normalize(alt).replace('_', ' ').replace('-', ' ')
         val terms = terms(title)
         return terms.isNotEmpty() && matchesEnglish(terms.joinToString(" "), alt)
     }

@@ -1439,6 +1439,12 @@ internal fun PlannedMealDetailCard(
     var quickActionsExpanded by remember(meal.id) { mutableStateOf(false) }
     val motion = progressMotionEnabled()
     var actionsOpen by remember(meal.id) { mutableStateOf(false) }
+    // Title-only fallback in the card can display old recipes but must never edit a different one.
+    val photoRecipe = recipe?.takeIf { viewModel != null && meal.recipeId > 0L && it.id == meal.recipeId }
+    var showPhotoPicker by remember(meal.id, photoRecipe?.id) { mutableStateOf(false) }
+    if (showPhotoPicker && photoRecipe != null && viewModel != null) {
+        RecipePhotoDialog(photoRecipe, viewModel, fromMealPlan = true) { showPhotoPicker = false }
+    }
     var showSkipConfirmation by remember(meal.id) { mutableStateOf(false) }
     if (showSkipConfirmation) AlertDialog(onDismissRequest = { showSkipConfirmation = false },
         title = { Text("Pominąć ten posiłek?") },
@@ -1720,6 +1726,10 @@ internal fun PlannedMealDetailCard(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .then(if (photoRecipe != null) Modifier.clickable(
+                            enabled = interactionsEnabled, onClickLabel = "Dopasuj zdjęcie potrawy",
+                            onClick = { showPhotoPicker = true }
+                        ).testTag("match_meal_photo_${meal.id}") else Modifier)
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -1960,6 +1970,10 @@ internal fun PlannedMealDetailCard(
                         modifier = Modifier.testTag("meal_options_${meal.id}")) { Text("Więcej ⋮") }
                     MangoActionsMenu(expanded = actionsOpen, onDismiss = { actionsOpen = false }) {
                         DropdownMenuItem(text = { Text("Przepis / gotowanie") }, onClick = { actionsOpen = false; onViewInstructionsClick() }, modifier = Modifier.testTag("view_instructions_${meal.id}"))
+                        if (photoRecipe != null) DropdownMenuItem(
+                            text = { Text("Dopasuj zdjęcie potrawy") },
+                            onClick = { actionsOpen = false; showPhotoPicker = true }
+                        )
                         if (viewModel != null) {
                             DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
                             DropdownMenuItem(text = { Text("Zważ na talerzu") }, onClick = {
