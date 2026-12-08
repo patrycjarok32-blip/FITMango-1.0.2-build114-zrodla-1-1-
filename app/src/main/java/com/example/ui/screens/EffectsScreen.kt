@@ -559,7 +559,10 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             val reducedMangoMotion = LocalReducedMangoMotion.current
             MangoCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).then(if (reducedMangoMotion) Modifier else Modifier.animateContentSize(animationSpec = tween(220)))) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MangoSectionArt(sectionArtwork("effects_reduction"),
+                            sectionArtworkAccent("effects_reduction"), size = 44.dp)
                         Text("Etapy redukcji", style = MaterialTheme.typography.titleMedium,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { planExpanded = !planExpanded }) {

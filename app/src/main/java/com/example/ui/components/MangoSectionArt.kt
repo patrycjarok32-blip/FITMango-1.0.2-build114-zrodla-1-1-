@@ -30,8 +30,14 @@ fun sectionArtwork(id: String): Int = when (id) {
     "water" -> R.drawable.fit_icon_water
     "health" -> R.drawable.fit_icon_health
     "sport" -> R.drawable.fit_icon_mass
-    "effects", "weekly_summary" -> R.drawable.fit_icon_progress
-    "ai", "gemini", "analysis", "motion" -> R.drawable.fit_icon_ai
+    "effects", "effects_week", "weekly_summary" -> R.drawable.fit_icon_progress
+    "effects_reduction" -> R.drawable.fit_icon_reduction
+    "effects_quality" -> R.drawable.fit_icon_document
+    "effects_cycle" -> R.drawable.fit_icon_calendar
+    "effects_energy" -> R.drawable.fit_icon_fire
+    "effects_wellbeing" -> R.drawable.fit_icon_health
+    "effects_band" -> R.drawable.fit_icon_weight
+    "ai", "effects_ai", "gemini", "analysis", "motion" -> R.drawable.fit_icon_ai
     "tools", "photos" -> R.drawable.fit_icon_camera
     "day_history", "reminder_settings" -> R.drawable.fit_icon_calendar
     "challenges" -> R.drawable.fit_clay_medal
@@ -45,7 +51,12 @@ fun sectionArtworkAccent(id: String): Color = when (id) {
     "water" -> WaterAccent
     "tools", "photos" -> MangoCoral
     "produce", "health", "sport" -> MangoMint
-    "effects", "weekly_summary" -> LeafGreen
+    "effects", "effects_week", "weekly_summary" -> LeafGreen
+    "effects_quality" -> WaterAccent
+    "effects_cycle", "effects_ai" -> MangoLavender
+    "effects_energy" -> JuicyOrange
+    "effects_wellbeing" -> MangoCoral
+    "effects_reduction", "effects_band" -> MangoMint
     "ai", "gemini", "analysis", "motion" -> JuicyOrange
     "backup", "reminder_settings" -> MangoCoral
     else -> MangoYellow
