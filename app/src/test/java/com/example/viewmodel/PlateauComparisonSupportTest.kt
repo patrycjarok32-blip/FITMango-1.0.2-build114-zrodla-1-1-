@@ -24,8 +24,8 @@ class PlateauComparisonSupportTest {
             history = listOf(SportSession("watch", "Bieg", one + "T08:00:00Z", one + "T09:00:00Z", "Health Connect")))
         val active = WorkoutSession("still-going", one, "Góra", 1000, emptyList())
         val strong = WorkoutSession("saved", one, "Dół", 2000, listOf(WorkoutEntry("Przysiad", 1, 8, 30.0, true)), 3000)
-        val body = listOf(BodyMeasurementEntity(date = one, waistCm = 80f),
-            BodyMeasurementEntity(date = two, waistCm = 79f))
+        val body = listOf(BodyMeasurementEntity(date = one, weightKg = 0f, waistCm = 80f),
+            BodyMeasurementEntity(date = two, weightKg = 0f, waistCm = 79f))
         val result = PlateauComparisonSupport.period(from, through, listOf(approved, changed), confirmations, sport,
             listOf(active, strong), body, ZoneId.of("UTC"))
         assertEquals(1, result.approvedFoodDays)
