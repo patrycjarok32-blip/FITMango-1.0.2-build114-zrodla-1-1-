@@ -43,6 +43,46 @@ class UniversalNutritionRepairTest {
         assertFalse(UniversalNutritionRepair.matches(target, candidate(target.name).copy(barcode = target.barcode, defaultUnit = "g")))
         assertFalse(UniversalNutritionRepair.matches(target, candidate(target.name).copy(barcode = "9999999999999", defaultUnit = "ml")))
     }
+    @Test fun checkingLargeHistoryIndexesRowsOnceAndIgnoresMealMetadata() {
+        val r = recipe(1, "Ryż — 100 g")
+        val meals = (1L..1200L).map { id ->
+            MealPlanEntity(id = id, dayOfWeek = "2026-10-26", mealType = "Obiad", recipeId = r.id,
+                recipeTitle = r.title, calories = 0)
+        }
+        val other = recipesForIndexTest(500)
+        val knownRows = other.map { recipe -> RecipeIngredientEntity(recipeId = recipe.id, foodName = "Ryż", quantity = 100f) }
+        val override = IngredientSubstitutionSupport.encodeMealSubstitutionEntity(mealPlanId = 1200,
+            originalIngredientName = "Ryż", originalBaseQuantity = 100f, originalUnit = "g",
+            candidate = SubstituteCandidate("Napój XYZ", barcode = "1234567890123"),
+            baseQuantityPerServing = 125f, unit = "ml")
+        val allRows = knownRows + override
+        var reads = 0
+        val tracked = object : AbstractList<RecipeIngredientEntity>() {
+            override val size = allRows.size
+            override fun get(index: Int): RecipeIngredientEntity = allRows[index].also { reads++ }
+        }
+        val missing = UniversalNutritionRepair.collect(listOf(r) + other, meals, tracked)
+        assertEquals(allRows.size, reads)
+        assertEquals("Napój XYZ", missing.single().name)
+        assertEquals("ml", missing.single().basis)
+        assertEquals(1, missing.single().occurrences)
+    }
+
+    private fun recipesForIndexTest(count: Int) =
+        (2L..(count.toLong() + 1L)).map { recipe(it, "Ryż — 100 g") }
+
+    @Test fun aSupersededScanCanStopDuringIndexing() {
+        var checkpoints = 0
+        val rows = (1L..100L).map { id -> RecipeIngredientEntity(recipeId = id, foodName = "Ryż") }
+        try {
+            UniversalNutritionRepair.collect(emptyList(), emptyList(), rows) {
+                if (++checkpoints == 10) throw CancellationException("Superseded")
+            }
+            fail("Cancellation must propagate")
+        } catch (_: CancellationException) {}
+        assertEquals(10, checkpoints)
+    }
+
     @Test fun exactNamesAreRequiredAndConflictingNutritionNeedsReview() {
         val target = NutritionRepairTarget("Produkt XYZ")
         assertNull(UniversalNutritionRepair.select(target, listOf(candidate("Produkt XYZ z cukrem"))).candidate)

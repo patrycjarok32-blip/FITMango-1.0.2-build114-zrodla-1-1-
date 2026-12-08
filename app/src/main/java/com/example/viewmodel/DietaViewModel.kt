@@ -1279,8 +1279,22 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 require(MealPlannerSupport.isPlanDay(day))
                 require(type == null || MealPlannerSupport.MEAL_CATEGORIES.any { it.canonicalName == type })
-                recipeEditMutex.withLock { repository.copyMeals(ids, day, type); rebuildShoppingListInternal() }
+                val destination = MealPlannerSupport.dateForDay(day) ?: error("Wybierz poprawny dzień.")
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    recipeEditMutex.withLock {
+                        com.example.data.PersonalDataGate.mutex.withLock {
+                            repository.copyMeals(ids, destination.toString(), type)
+                        }
+                    }
+                }
+                _mealUndoMessage.value = if (ids.distinct().size == 1)
+                    "Skopiowano posiłek: ${MealPlannerSupport.planDateLabel(destination.toString())}."
+                else "Skopiowano posiłki: ${MealPlannerSupport.planDateLabel(destination.toString())}."
                 onResult(null)
+                refreshShoppingAfterProductChange(
+                    "Posiłki skopiowano. Nie udało się odświeżyć listy zakupów.",
+                    affectedDay = destination,
+                )
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { onResult(e.message ?: "Nie udało się skopiować posiłku.") }
         }
@@ -2438,22 +2452,28 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             IngredientSubstitutionSupport.fromOpenFoodFactsProduct(it, SubstituteOptionMode.OPEN_FOOD_FACTS)
         }
     }
-    fun repairAllMissingNutrition(online: Boolean) {
+    private suspend fun readNutritionRepairSnapshot() = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        AppDatabase.getDatabase(getApplication<Application>()).withTransaction {
+            Triple(repository.allRecipes.first(), repository.allMealPlans.first(), repository.allRecipeIngredients.first())
+        }
+    }
+
+    internal suspend fun scanMissingNutrition(): List<NutritionRepairTarget> {
+        val (recipes, meals, rows) = readNutritionRepairSnapshot()
+        return withContext(kotlinx.coroutines.Dispatchers.Default) {
+            UniversalNutritionRepair.collectCancellable(recipes, meals, rows)
+        }
+    }
+
+    fun repairAllMissingNutrition(online: Boolean, scannedTargets: List<NutritionRepairTarget>? = null) {
         if (nutritionRepairJob?.isActive == true) return
         _nutritionRepair.value = NutritionRepairProgress(running = true, message = "Sprawdzam wszystkie przepisy i jadłospis…")
         nutritionRepairJob = viewModelScope.launch {
             try {
-                val snapshot = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    AppDatabase.getDatabase(getApplication<Application>()).withTransaction {
-                        Triple(repository.allRecipes.first(), repository.allMealPlans.first(), repository.allRecipeIngredients.first())
-                    }
-                }
-                val allRecipes = snapshot.first
-                val allMeals = snapshot.second
-                val allRows = snapshot.third
+                val (allRecipes, allMeals, allRows) = readNutritionRepairSnapshot()
                 val store = NutritionRepairStore(getApplication<Application>(), repository)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val targets = UniversalNutritionRepair.collect(allRecipes, allMeals, allRows)
+                    val targets = scannedTargets ?: UniversalNutritionRepair.collectCancellable(allRecipes, allMeals, allRows)
                     val candidates = UniversalNutritionRepair.localCandidates(allRows)
                     UniversalNutritionRepairRunner().run(targets, candidates, online,
                         fetch = { fetchNutritionRepair(it) }, save = { target, candidate -> store.save(target, candidate) },
@@ -2529,6 +2549,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         val allRecipesList = repository.allRecipes.first()
         val allIngredientsList = repository.allRecipeIngredients.first()
         val recipeMap = allRecipesList.associateBy { it.id }
+        val rowsByOwner = allIngredientsList.groupBy { it.recipeId }
         val aggregatedIngredients = mutableMapOf<String, Pair<Float, String>>()
 
         for (meal in meals) {
@@ -2539,7 +2560,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             val resolvedItems = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(
                 recipe = recipe,
                 meal = meal,
-                allIngredientEntities = allIngredientsList
+                allIngredientEntities = recipe?.let { rowsByOwner[it.id] }.orEmpty() + rowsByOwner[-meal.id].orEmpty()
             )
 
             if (resolvedItems.isNotEmpty()) {

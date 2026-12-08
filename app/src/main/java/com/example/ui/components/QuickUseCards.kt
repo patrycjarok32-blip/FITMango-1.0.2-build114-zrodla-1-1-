@@ -18,24 +18,29 @@ import com.example.ui.screens.NutritionLabelScreen
 import com.example.ui.screens.ScannedProductMealDialog
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CopyMealButton(viewModel: DietaViewModel, meal: MealPlanEntity, showButton: Boolean = true, onClosed: () -> Unit = {}) {
     var open by remember { mutableStateOf(!showButton) }
     var busy by remember { mutableStateOf(false) }
     var date by remember(meal.id) { mutableStateOf((MealPlannerSupport.dateForDay(meal.dayOfWeek) ?: LocalDate.now()).plusDays(1).toString()) }
-    var category by remember(meal.id) { mutableStateOf(meal.mealType) }
+    var category by remember(meal.id) { mutableStateOf(MealPlannerSupport.normalizeMealType(meal.mealType)) }
     var message by remember { mutableStateOf<String?>(null) }
     if (showButton) TextButton(enabled = !busy, onClick = { message = null; open = true }, modifier = Modifier.testTag("copy_meal_${meal.id}")) { Text("Kopiuj na inny dzień") }
     message?.takeIf { !open }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     if (open) MangoEditSheet(onDismissRequest = { open = false; onClosed() }, dismissEnabled = !busy,
         title = { Text("Kopiuj posiłek") }, text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(meal.recipeTitle)
-                PlanDateSelector(date, { date = it }, "copy_meal_date")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(meal.recipeTitle, style = MaterialTheme.typography.titleMedium)
+                PlanDateSelector(date, { if (!busy) date = it }, "copy_meal_date")
                 Text("Rodzaj posiłku:")
-                MealPlannerSupport.MEAL_CATEGORIES.forEach { slot -> FilterChip(category == slot.canonicalName,
-                    { category = slot.canonicalName }, label = { Text(slot.canonicalName) }) }
-                Text("Kopia zachowa porcje i zmienione składniki. Będzie niezjedzona; posiłek źródłowy pozostanie.")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MealPlannerSupport.MEAL_CATEGORIES.forEach { slot ->
+                        FilterChip(category == slot.canonicalName, { if (!busy) category = slot.canonicalName },
+                            enabled = !busy, label = { Text(slot.canonicalName) })
+                    }
+                }
+                Text("Kopia zachowa porcje i zamiany. Oryginał pozostanie bez zmian.", style = MaterialTheme.typography.bodySmall)
                 message?.let { Text(it) }
             }
         }, confirmButton = { Button(enabled = !busy, onClick = {

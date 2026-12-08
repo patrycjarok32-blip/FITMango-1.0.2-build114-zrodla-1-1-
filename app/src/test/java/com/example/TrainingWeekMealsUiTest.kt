@@ -47,6 +47,7 @@ class TrainingWeekMealsUiTest {
         val run = SportPlan(date, "Long Run testowy", false, category = "Cardio")
         val vm = DietaViewModel(app)
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
         waitFor(hasTestTag("training_week_day_$date"))
         compose.onNodeWithTag("training_week_day_$date").performScrollTo().performClick()
@@ -67,6 +68,53 @@ class TrainingWeekMealsUiTest {
             dao.insertTrainingWeekMeals(listOf(savedDinner.copy(id = 0L)))
         }
         assertEquals(0, duplicate)
+    }
+
+    @Test fun addsJustTheSelectedTrainingRecipeToTheDisplayedDateAndMeal() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val date = LocalDate.now().toString()
+        fun recipe(title: String, category: String) = RecipeEntity(
+            title = title, description = "", ingredients = "Ryż", instructions = "Ugotuj.",
+            calories = 450, protein = 20, carbs = 80, fat = 4, category = category,
+        )
+        val (smoothie, dinner) = runBlocking(Dispatchers.IO) {
+            val smoothie = dao.insertRecipe(recipe("Testowy koktajl po treningu", "Przekąska"))
+            val dinner = dao.insertRecipe(recipe("Testowa sałatka po treningu", "Kolacja"))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Obiad",
+                recipeTitle = "Własny obiad", servings = .5f, calories = 500))
+            smoothie to dinner
+        }
+        val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        SportsSupport.write(app, SportsData(plans = listOf(
+            SportPlan(date, "LEGS testowy", false, category = "Siłowy")
+        )))
+        val vm = DietaViewModel(app)
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
+        compose.onNodeWithTag("training_week_toggle").performClick()
+        waitFor(hasTestTag("training_week_day_$date"))
+        compose.onNodeWithTag("training_week_day_$date").performScrollTo().performClick()
+        val addSmoothie = "training_week_add_${date}_II śniadanie_$smoothie"
+        val addDinner = "training_week_add_${date}_Kolacja_$dinner"
+        waitFor(hasTestTag(addSmoothie))
+        compose.onNodeWithTag(addDinner).assertExists()
+        assertEquals(before, runBlocking(Dispatchers.IO) { dao.mealPlansDirect() })
+
+        compose.onNodeWithTag(addSmoothie).performScrollTo().performClick()
+        waitFor(hasText("Posiłki dodane: 1", substring = true))
+        val after = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        assertTrue(after.containsAll(before))
+        val added = (after - before.toSet()).single()
+        assertEquals(date, added.dayOfWeek)
+        assertEquals("II śniadanie", added.mealType)
+        assertEquals(smoothie, added.recipeId)
+        assertEquals(1f, added.servings, 0f)
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag(addDinner).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag(addSmoothie).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private fun waitFor(matcher: SemanticsMatcher) {

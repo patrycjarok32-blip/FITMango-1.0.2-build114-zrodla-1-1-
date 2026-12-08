@@ -6,6 +6,7 @@ import com.example.ui.components.TrainingMapGroup
 import com.example.ui.components.TrainingMapSupport
 import com.example.ui.components.WorkoutTrainingMapHistory
 import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.ImportedTrainingPrograms
 import com.example.viewmodel.WorkoutEntry
 import com.example.viewmodel.WorkoutSession
 import org.junit.Assert.*
@@ -38,6 +39,43 @@ class TrainingMapTest {
         assertEquals(1, map.getValue(TrainingMapGroup.BICEPS).size)
         assertFalse(map.containsKey(TrainingMapGroup.THIGHS))
         assertTrue(TrainingMapSupport.entries(latest.copy(ended = 0)).isEmpty())
+    }
+
+    private fun savedHomeLegs(): WorkoutSession {
+        val homeLegs = ImportedTrainingPrograms.all.first { it.id == "home" }.days.first()
+        return latest.copy(title = homeLegs.title, entries = homeLegs.exercises.flatMap { exercise ->
+            (1..exercise.sets).map { n -> WorkoutEntry(exercise.name, n, exercise.reps, 0.0, true) }
+        })
+    }
+
+    @Test fun mapsAllTwentyTwoCompletedSetsFromImportedHomeLegs() {
+        val groups = TrainingMapSupport.entries(savedHomeLegs())
+        assertEquals(mapOf(
+            TrainingMapGroup.CORE to 3,
+            TrainingMapGroup.THIGHS to 7,
+            TrainingMapGroup.GLUTES to 12,
+        ), groups.mapValues { it.value.size })
+        assertEquals(setOf("Wyprost biodra (na stronę)", "Martwy ciąg na prostych nogach", "Odwodzenie z mini band"),
+            groups.getValue(TrainingMapGroup.GLUTES).map { it.exercise }.toSet())
+    }
+
+    @Test fun mapsKnownImportedPlanNamesButDoesNotGuessAmbiguousNames() {
+        val unknown = ImportedTrainingPrograms.all.flatMap { it.days }.flatMap { it.exercises }
+            .filter { exercise ->
+                val saved = latest.copy(entries = listOf(WorkoutEntry(exercise.name, 1, 1, 0.0, true)))
+                TrainingMapGroup.UNKNOWN in TrainingMapSupport.entries(saved)
+            }.map { it.name }.toSet()
+        assertEquals(setOf("Wyciskanie młotkowe", "Narciarz", "Wciąganie na wyciągu"), unknown)
+    }
+
+    @Test fun importedHomeLegsInHistoryShowsNamedExercisesWithinTheirGroups() {
+        compose.setContent { MojaDietaAiTheme { WorkoutTrainingMapHistory(listOf(savedHomeLegs())) } }
+        compose.onNodeWithTag("open_saved_training_maps").performClick()
+        compose.onNodeWithTag("training_map_group_UNKNOWN").assertDoesNotExist()
+        compose.onNodeWithTag("training_map_group_THIGHS").performClick()
+        compose.onNodeWithTag("training_map_selected").assertTextEquals("Uda")
+        compose.onNodeWithText("Goblet squat").assertExists()
+        compose.onNodeWithText("Zakroki (na stronę)").assertExists()
     }
 
     @Test fun historyHasOnlySavedSessionsWithDoneSets() {

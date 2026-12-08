@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +20,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.MealPlanEntity
@@ -65,6 +69,18 @@ internal fun TrainingWeekMealsCard(
     var pending by remember { mutableStateOf<TrainingWeekMeals.Week?>(null) }
     var saving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackDate by remember { mutableStateOf<String?>(null) }
+
+    fun saveSnapshot(snapshot: TrainingWeekMeals.Week, date: String? = null) {
+        if (saving) return
+        saving = true
+        feedback = null
+        feedbackDate = date
+        onSave(snapshot) { result ->
+            saving = false
+            feedback = result
+        }
+    }
     val total = week?.days?.sumOf { it.suggestions.size }
     val shoppingForWeek = remember(shopping, monday) { shopping.filter { it.weekStart == monday.toString() } }
 
@@ -81,7 +97,7 @@ internal fun TrainingWeekMealsCard(
                 Text(if (expanded) "Zwiń tydzień" else "Pokaż tydzień")
             }
             if (expanded) {
-                Text("Propozycje z Twoich przepisów odświeżają się same. Dopóki ich nie dodasz, są tylko podglądem.",
+                Text("Wybierz „Dodaj” przy daniu, żeby zapisać jedną porcję na wybrany dzień. Zapisane posiłki się nie zmienią.",
                     style = MaterialTheme.typography.bodySmall)
                 week?.days?.forEachIndexed { index, day ->
                     val date = day.date.toString()
@@ -107,11 +123,33 @@ internal fun TrainingWeekMealsCard(
                                     Text(day.focus.label, style = MaterialTheme.typography.bodySmall)
                                 }
                                 day.suggestions.forEach { suggestion ->
-                                    Text("${suggestion.slot}: ${suggestion.recipe.title}",
-                                        modifier = Modifier.testTag("training_week_suggestion_${suggestion.recipe.id}"),
-                                        style = MaterialTheme.typography.bodyMedium)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${suggestion.slot}: ${suggestion.recipe.title}",
+                                            modifier = Modifier.weight(1f)
+                                                .testTag("training_week_suggestion_${suggestion.recipe.id}"),
+                                            style = MaterialTheme.typography.bodyMedium)
+                                        TextButton(
+                                            enabled = !saving,
+                                            onClick = {
+                                                week?.let { snapshot ->
+                                                    saveSnapshot(snapshot.copy(days = listOf(
+                                                        day.copy(suggestions = listOf(suggestion))
+                                                    )), date)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .testTag("training_week_add_${date}_${suggestion.slot}_${suggestion.recipe.id}")
+                                                .semantics {
+                                                    contentDescription = "Dodaj ${suggestion.recipe.title} do jadłospisu: " +
+                                                        "${suggestion.slot}, ${labels[index].displayWithDate}, jedna porcja"
+                                                },
+                                        ) { Text("Dodaj") }
+                                    }
                                 }
                             }
+                        }
+                        if (feedbackDate == date) feedback?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -124,7 +162,9 @@ internal fun TrainingWeekMealsCard(
                     }
                 }
             }
-            feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (!expanded || feedbackDate == null || feedbackDate != openDay || week == null) {
+                feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
         }
     }
     pending?.let { snapshot ->
@@ -138,12 +178,7 @@ internal fun TrainingWeekMealsCard(
             confirmButton = {
                 if (upToDate) TextButton(onClick = {
                     pending = null
-                    saving = true
-                    feedback = null
-                    onSave(snapshot) { result ->
-                        saving = false
-                        feedback = result
-                    }
+                    saveSnapshot(snapshot)
                 }, modifier = Modifier.testTag("training_week_save")) { Text("Dodaj posiłki") }
             },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Wróć") } })

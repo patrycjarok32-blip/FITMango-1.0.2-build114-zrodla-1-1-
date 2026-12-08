@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.example.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,12 +23,15 @@ class NutritionRepairStore(private val context: Context, private val repository:
                 val recipes = repository.allRecipes.first()
                 val rows = repository.allRecipeIngredients.first()
                 val meals = repository.allMealPlans.first()
+                val recipesById = recipes.associateBy { it.id }
+                val rowsByOwner = rows.groupBy { it.recipeId }
                 val affectedRecipes = mutableSetOf<Long>()
                 val affectedMeals = mutableSetOf<Long>()
                 var changed = false
                 var complete = true
                 if (target.barcode.isBlank()) for (recipe in recipes) {
-                    val structured = rows.filter { it.recipeId == recipe.id }
+                    currentCoroutineContext().ensureActive()
+                    val structured = rowsByOwner[recipe.id].orEmpty()
                     for (item in MealPlannerSupport.parseRecipeIngredients(recipe.ingredients, structured).distinctBy { UniversalNutritionRepair.identity(it.name) + "|" + UniversalNutritionRepair.basis(it.unit) }) {
                         if (!UniversalNutritionRepair.sameName(item.name, target.name) || UniversalNutritionRepair.basis(item.unit) != target.basis) continue
                         val old = structured.find { UniversalNutritionRepair.sameName(it.foodName, item.name) }
@@ -49,8 +54,15 @@ class NutritionRepairStore(private val context: Context, private val repository:
                     }
                 }
                 for (meal in meals) {
-                    val recipe = recipes.find { it.id == meal.recipeId }
-                    for (item in IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)) {
+                    currentCoroutineContext().ensureActive()
+                    val overrides = rowsByOwner[-meal.id] ?: continue
+                    if (IngredientSubstitutionSupport.getSubstitutionsForMeal(meal.id, overrides).none {
+                        it.baseQuantityPerServing > 0f && UniversalNutritionRepair.sameName(it.replacementName, target.name) &&
+                            it.barcode.trim() == target.barcode.trim() && UniversalNutritionRepair.basis(it.unit) == target.basis
+                    }) continue
+                    val recipe = recipesById[meal.recipeId]
+                    val relevantRows = overrides + recipe?.let { rowsByOwner[it.id] }.orEmpty()
+                    for (item in IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, relevantRows)) {
                         val sub = item.substitution ?: continue
                         if (!UniversalNutritionRepair.sameName(sub.replacementName, target.name) || sub.barcode.trim() != target.barcode.trim() || UniversalNutritionRepair.basis(sub.unit) != target.basis) continue
                         val original = SubstituteCandidate(sub.replacementName, barcode = sub.barcode, caloriesPer100g = sub.caloriesPer100g,
@@ -66,9 +78,11 @@ class NutritionRepairStore(private val context: Context, private val repository:
                     }
                 }
                 if (changed) {
-                    val updatedRows = repository.allRecipeIngredients.first()
+                    val updatedRowsByOwner = repository.allRecipeIngredients.first().groupBy { it.recipeId }
                     for (meal in meals.filter { it.recipeId in affectedRecipes || it.id in affectedMeals }) {
-                        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipes.find { it.id == meal.recipeId }, updatedRows)
+                        currentCoroutineContext().ensureActive()
+                        val mealRows = updatedRowsByOwner[meal.recipeId].orEmpty() + updatedRowsByOwner[-meal.id].orEmpty()
+                        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipesById[meal.recipeId], mealRows)
                         nutrition.calories?.let { calories -> if (calories != meal.calories) repository.updateMealPlan(meal.copy(calories = calories)) }
                     }
                 }

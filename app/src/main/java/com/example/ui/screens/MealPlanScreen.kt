@@ -242,26 +242,27 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             }
         }
     }
+    val displayedCategories = mealCategories.filter { category ->
+        category.canonicalName in com.example.viewmodel.LocalFourMealPlanner.SLOTS ||
+            showEmptySlots || dayMeals.any { MealPlannerSupport.matchesMealCategory(it.mealType, category.canonicalName) }
+    }
+    LaunchedEffect(selectedDayName) { plannerListState.scrollToItem(0) }
     var previousEatenCount by remember(selectedDayName) { mutableStateOf(eatenMeals.size) }
     LaunchedEffect(selectedDayName, eatenMeals.size) {
         if (eatenMeals.size > previousEatenCount) {
             if (!reducedMotion) androidx.compose.animation.core.Animatable(0f).animateTo(1f, androidx.compose.animation.core.tween(230))
             androidx.compose.runtime.withFrameNanos { }
-            // Four utility cards + queue heading precede the actual meal categories.
             val nextCategory = remainingMeals.firstOrNull()?.mealType
-            val categoryIndex = mealCategories.filter { category ->
-                showEmptySlots || dayMeals.isEmpty() || renderedMeals.any { MealPlannerSupport.matchesMealCategory(it.mealType, category.canonicalName) }
-            }.sortedBy { category -> if (renderedMeals.any { MealPlannerSupport.matchesMealCategory(it.mealType, category.canonicalName) }) 0 else 1 }
-                .indexOfFirst { MealPlannerSupport.matchesMealCategory(nextCategory.orEmpty(), it.canonicalName) }.coerceAtLeast(0)
-            val target = if (remainingMeals.isEmpty()) 4 else 5 + categoryIndex
+            val categoryIndex = displayedCategories.indexOfFirst {
+                MealPlannerSupport.matchesMealCategory(nextCategory.orEmpty(), it.canonicalName)
+            }
+            // The scrollable balance and the queue heading precede meal categories; the hint is optional.
+            val target = if (categoryIndex < 0) 1
+                else 2 + (if (nextSatietyState.value.count > 0) 1 else 0) + categoryIndex
             val index = target.coerceAtMost((plannerListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             if (reducedMotion) plannerListState.scrollToItem(index) else plannerListState.animateScrollToItem(index)
         }
         previousEatenCount = eatenMeals.size
-    }
-    val displayedCategories = mealCategories.filter { category ->
-        category.canonicalName in com.example.viewmodel.LocalFourMealPlanner.SLOTS ||
-            showEmptySlots || dayMeals.any { MealPlannerSupport.matchesMealCategory(it.mealType, category.canonicalName) }
     }
 
     // Dialog states
@@ -367,7 +368,6 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                 .padding(horizontal = 14.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            MealUndoCard(viewModel)
             SuccessFeedback(actionFeedback)
             SuccessFeedback(motionFeedback, motionMessage, tag = "meal_status_feedback")
             actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -445,58 +445,6 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
             }
 
 
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("planner_compact_daily_balance"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MutedSurface1)
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Bilans dnia", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("${eatenMeals.size} zjedzone • ${remainingMeals.size} do zjedzenia",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Button(onClick = { showAiPlanOptions = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = JuicyOrange, contentColor = MangoButtonInk),
-                            shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("planner_generate_local")) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Generuj", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
-                    val consumed = eatenMeals.sumOf { it.calories }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column { Text("${consumed} kcal", fontWeight = FontWeight.Bold, color = LeafGreen)
-                            Text("Zjedzone", style = MaterialTheme.typography.labelSmall) }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${target} kcal", fontWeight = FontWeight.Bold)
-                            Text("Cel", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("${(target - consumed).coerceAtLeast(0)} kcal", fontWeight = FontWeight.Bold, color = JuicyOrange)
-                            Text("Pozostało", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    LinearProgressIndicator(progress = { (consumed.toFloat() / target).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                        color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
-                    if (dayMeals.isNotEmpty()) {
-                        dailyNutrition?.let { AnimatedMealNutrition(it, "daily_nutrition_summary", prefix = "W planie: ") }
-                            ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("daily_nutrition_summary"),
-                                style = MaterialTheme.typography.bodySmall)
-                    } else Text("Wybierz przepisy z bazy lub wygeneruj plan na dzień.", modifier = Modifier.testTag("daily_nutrition_summary"),
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            if (onShopping != null) {
-                OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth().testTag("meal_plan_shopping")) {
-                    Text("🛒 Lista zakupów")
-                }
-            }
-
             if (isLoading) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
@@ -548,46 +496,62 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 104.dp)
             ) {
-                item("training_week_meals") {
-                    TrainingWeekMealsCard(
-                        selectedDate = selectedDate, today = today, plans = sportData.plans,
-                        recipes = recipes, meals = mealPlans, shopping = shoppingItems,
-                        finishedByDate = finishedWorkouts, targetCalories = profile?.targetCalories,
-                        closedDates = closedDates, onSave = viewModel::saveTrainingWeekMeals,
-                    )
-                }
-                item {
-                    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
-                    Surface(color = MutedSurface1, shape = RoundedCornerShape(14.dp), tonalElevation = 0.dp) {
-                        Column(Modifier.fillMaxWidth().mangoExpand()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { toolsExpanded = !toolsExpanded }.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = JuicyOrange)
-                                Spacer(Modifier.width(10.dp))
-                                Text("Narzędzia", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                Text(if (toolsExpanded) "Zwiń" else "Rozwiń", color = LeafGreen)
-                            }
-                            AnimatedVisibility(
-                                visible = toolsExpanded,
-                                enter = fadeIn(tween(180)) + expandVertically(tween(240)),
-                                exit = fadeOut(tween(120)) + shrinkVertically(tween(200))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    com.example.ui.components.ChangeHistoryCard(viewModel)
-                                    com.example.ui.components.NutritionAttentionCard(viewModel)
-                                    com.example.ui.components.SavedMealSetsCard(viewModel, selectedDayName)
-                                    com.example.ui.components.QuickMealsCard(viewModel, selectedDayName)
+                item("daily_balance") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().testTag("planner_compact_daily_balance"),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MutedSurface1)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Bilans dnia", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text("${eatenMeals.size} zjedzone • ${remainingMeals.size} do zjedzenia",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Button(onClick = { showAiPlanOptions = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = JuicyOrange, contentColor = MangoButtonInk),
+                                        shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("planner_generate_local")) {
+                                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Generuj", fontWeight = FontWeight.Bold)
+                                    }
                                 }
+                                val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
+                                val consumed = eatenMeals.sumOf { it.calories }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column { Text("${consumed} kcal", fontWeight = FontWeight.Bold, color = LeafGreen)
+                                        Text("Zjedzone", style = MaterialTheme.typography.labelSmall) }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${target} kcal", fontWeight = FontWeight.Bold)
+                                        Text("Cel", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("${(target - consumed).coerceAtLeast(0)} kcal", fontWeight = FontWeight.Bold, color = JuicyOrange)
+                                        Text("Pozostało", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                LinearProgressIndicator(progress = { (consumed.toFloat() / target).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                    color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
+                                if (dayMeals.isNotEmpty()) {
+                                    dailyNutrition?.let { AnimatedMealNutrition(it, "daily_nutrition_summary", prefix = "W planie: ") }
+                                        ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("daily_nutrition_summary"),
+                                            style = MaterialTheme.typography.bodySmall)
+                                } else Text("Wybierz przepisy z bazy lub wygeneruj plan na dzień.", modifier = Modifier.testTag("daily_nutrition_summary"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+
+                        if (onShopping != null) {
+                            OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth().testTag("meal_plan_shopping")) {
+                                Text("🛒 Lista zakupów")
                             }
                         }
                     }
                 }
-                item {
+                item("meal_queue_heading") {
                     if (remainingMeals.isEmpty() && eatenMeals.isNotEmpty()) {
                         Card(Modifier.fillMaxWidth().testTag("meal_completed_day_summary"),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -695,9 +659,53 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
                     )
                 }
                 item { TextButton(onClick = { showEmptySlots = !showEmptySlots }, modifier = Modifier.testTag("show_other_meal_slots")) { Text(if (showEmptySlots) "Ukryj dodatkowe pory" else "Pokaż dodatkowe pory posiłków") } }
+                item("training_week_meals") {
+                    TrainingWeekMealsCard(
+                        selectedDate = selectedDate, today = today, plans = sportData.plans,
+                        recipes = recipes, meals = mealPlans, shopping = shoppingItems,
+                        finishedByDate = finishedWorkouts, targetCalories = profile?.targetCalories,
+                        closedDates = closedDates, onSave = viewModel::saveTrainingWeekMeals,
+                    )
+                }
+                item("planner_tools") {
+                    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+                    Surface(color = MutedSurface1, shape = RoundedCornerShape(14.dp), tonalElevation = 0.dp) {
+                        Column(Modifier.fillMaxWidth().mangoExpand()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { toolsExpanded = !toolsExpanded }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = JuicyOrange)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Narzędzia", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(if (toolsExpanded) "Zwiń" else "Rozwiń", color = LeafGreen)
+                            }
+                            AnimatedVisibility(
+                                visible = toolsExpanded,
+                                enter = fadeIn(tween(180)) + expandVertically(tween(240)),
+                                exit = fadeOut(tween(120)) + shrinkVertically(tween(200))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    com.example.ui.components.ChangeHistoryCard(viewModel)
+                                    com.example.ui.components.NutritionAttentionCard(viewModel)
+                                    com.example.ui.components.SavedMealSetsCard(viewModel, selectedDayName)
+                                    com.example.ui.components.QuickMealsCard(viewModel, selectedDayName)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         MealDragOverlay(dragController)
+        // Feedback overlays the bottom instead of moving the date bar and ingredient list.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, bottom = 70.dp)) {
+            MealUndoCard(viewModel)
+        }
         }
     }
     cookingRecipe?.let { recipe ->
@@ -1451,15 +1459,23 @@ internal fun PlannedMealDetailCard(
     var copying by remember(meal.id) { mutableStateOf(false) }
     var batching by remember(meal.id) { mutableStateOf(false) }
     val quantityGuard = remember(meal.id) { com.example.ui.components.QuantityReviewGuard() }
-    // A new Room emission invalidates the projection before any ingredient actions are shown.
-    // Using a fresh state per input tuple also prevents a late result from a previous meal winning.
-    val projection = remember(meal, recipe, recipeIngredients) { mutableStateOf<MealDetailPresentation?>(null) }
-    LaunchedEffect(projection) {
-        projection.value = withContext(detailDispatcher) {
-            MealDetailPresentation.build(meal, recipe, recipeIngredients)
-        }
+    // Keep the last result for this meal while Room publishes the edit and the worker recalculates.
+    // Changes elsewhere in the library do not restart this meal's calculation.
+    val relevantRows = remember(meal.id, recipe?.id, recipeIngredients) {
+        recipeIngredients.filter { it.recipeId == recipe?.id || (meal.id > 0L && it.recipeId == -meal.id) }
     }
-    val detail = projection.value
+    val input = remember(meal, recipe, relevantRows) { Triple(meal, recipe, relevantRows) }
+    var projection by remember(meal.id, meal.recipeId, recipe?.id) {
+        mutableStateOf<Pair<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>, MealDetailPresentation>?>(null)
+    }
+    LaunchedEffect(input, detailDispatcher) {
+        val built = withContext(detailDispatcher) { MealDetailPresentation.build(meal, recipe, relevantRows) }
+        projection = input to built
+    }
+    val detail = projection?.second
+    val hasCurrentProjection = projection?.first == input
+    val ingredientActionsEnabled = interactionsEnabled && hasCurrentProjection
+    val shownServings = projection?.first?.first?.servings ?: meal.servings
     val resolvedIngredients = detail?.ingredients.orEmpty()
     val nutrition = detail?.nutrition
     val missingIngredients = detail?.missing.orEmpty()
@@ -1488,7 +1504,7 @@ internal fun PlannedMealDetailCard(
                             product, quantity, product.defaultUnit,
                             onResult = { saved, error -> repairSaving = false; repairError = error; if (saved) repairIngredientName = null })
                     }
-                }, canSubmit = quantity != null && !repairSaving, saveMessage = if (repairSaving) "Zapisywanie…" else if (quantity == null) "Podaj poprawną ilość składnika u góry." else null)
+                }, canSubmit = ingredientActionsEnabled && quantity != null && !repairSaving, saveMessage = if (repairSaving) "Zapisywanie…" else if (quantity == null) "Podaj poprawną ilość składnika u góry." else null)
                 }
             }
         }, confirmButton = {})
@@ -1520,12 +1536,13 @@ internal fun PlannedMealDetailCard(
             onDismiss = { showCookedWeight = false }, onSaved = { showCookedWeight = false })
     }
     if (showGramsDialog && viewModel != null) {
-        val reference = remember(meal, recipe, detail) { mutableStateOf<PlateWeightSupport.Reference?>(null) }
-        var checkingReference by remember(reference) { mutableStateOf(detail != null) }
+        val currentDetail = detail.takeIf { hasCurrentProjection }
+        val reference = remember(meal, recipe, currentDetail) { mutableStateOf<PlateWeightSupport.Reference?>(null) }
+        var checkingReference by remember(reference) { mutableStateOf(currentDetail != null) }
         LaunchedEffect(reference) {
-            if (detail != null) {
+            if (currentDetail != null) {
                 reference.value = withContext(Dispatchers.Default) {
-                    PlateWeightSupport.reference(meal, recipe, detail.ingredients, detail.scopedRows, detail.batchWeight)
+                    PlateWeightSupport.reference(meal, recipe, currentDetail.ingredients, currentDetail.scopedRows, currentDetail.batchWeight)
                 }
                 checkingReference = false
             }
@@ -1560,12 +1577,12 @@ internal fun PlannedMealDetailCard(
                     eatenText = eatenGramsText,
                     onPortionChange = { manualPortionText = it; gramsError = null },
                     plateOnly = !manualWeight,
-                    onManualPortion = if (reference.value == null && detail != null && !checkingReference && !manualWeight) {
+                    onManualPortion = if (reference.value == null && currentDetail != null && !checkingReference && !manualWeight) {
                         { manualWeight = true }
                     } else null,
                     portionExplanation = when {
                         manualWeight -> null
-                        detail == null || checkingReference -> "Sprawdzam dane przepisu…"
+                        currentDetail == null || checkingReference -> "Sprawdzam dane przepisu…"
                         selectedReference == null -> "Nie da się wiarygodnie przeliczyć tego przepisu z gramów. Możesz nadal podać liczbę porcji."
                         selectedReference.estimated -> "Szacunek z wagi składników przed gotowaniem. Po gotowaniu rzeczywista waga, kalorie i makro tej porcji mogą się różnić."
                         else -> "Przeliczono z zapisanej wagi gotowej porcji."
@@ -1592,7 +1609,7 @@ internal fun PlannedMealDetailCard(
         AlertDialog(onDismissRequest = { if (!removing) removingIngredient = null },
             title = { Text("Usunąć składnik?") },
             text = { Text("${target.ingredientName} zostanie usunięty z tego posiłku. Przepis w bazie pozostanie bez zmian.") },
-            confirmButton = { TextButton(enabled = !removing, onClick = {
+            confirmButton = { TextButton(enabled = !removing && ingredientActionsEnabled, onClick = {
                 removing = true
                 viewModel?.removeMealIngredient(meal, target) { success, error ->
                     removing = false
@@ -1629,7 +1646,7 @@ internal fun PlannedMealDetailCard(
                 }
             }
             preview.value?.let { Text(it) }
-        } }, confirmButton = { TextButton(modifier = Modifier.testTag("save_meal_ingredient_quantity"), enabled = quantityText.replace(',', '.').toFloatOrNull()?.let { it.isFinite() && it > 0 && it <= 100000 } == true,
+        } }, confirmButton = { TextButton(modifier = Modifier.testTag("save_meal_ingredient_quantity"), enabled = ingredientActionsEnabled && quantityText.replace(',', '.').toFloatOrNull()?.let { it.isFinite() && it > 0 && it <= 100000 } == true,
             onClick = {
                 val amount = quantityText.replace(',', '.').toFloat()
                 val unit = if (ingredient.unit in listOf("ml", "l")) "ml" else "g"
@@ -1774,8 +1791,8 @@ internal fun PlannedMealDetailCard(
                 if (showMissing) missingIngredients.forEach { item ->
                     Row(Modifier.fillMaxWidth()) {
                         Text(item.ingredientName + if (item in missingMacros) " • kalorie/makro" else " • ilość", Modifier.weight(1f).padding(top = 12.dp), fontSize = 12.sp)
-                        TextButton(onClick = { onSwapIngredientClick("${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}") }) { Text("Baza") }
-                        if (viewModel != null) TextButton(onClick = {
+                        TextButton(enabled = ingredientActionsEnabled, onClick = { onSwapIngredientClick("${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}") }) { Text("Baza") }
+                        if (viewModel != null) TextButton(enabled = ingredientActionsEnabled, onClick = {
                             repairIngredientName = item.originalIngredientName
                             repairError = null
                             repairQuantity = detail?.quantityInBaseUnit?.get(item)?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
@@ -1869,7 +1886,7 @@ internal fun PlannedMealDetailCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Składniki (${MealPlannerSupport.formatServingsLabel(meal.servings)}):",
+                            text = "Składniki (${MealPlannerSupport.formatServingsLabel(shownServings)}):",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = GoldAccent
@@ -1890,14 +1907,15 @@ internal fun PlannedMealDetailCard(
                                             Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                         }
                                     }
-                                    if (viewModel != null) IconButton(modifier = Modifier.testTag("remove_meal_ingredient_${meal.id}_${ing.originalIngredientName}"),
+                                    if (viewModel != null) IconButton(enabled = ingredientActionsEnabled, modifier = Modifier.testTag("remove_meal_ingredient_${meal.id}_${ing.originalIngredientName}"),
                                         onClick = { removingIngredient = ing; ingredientError = null }) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Usuń składnik ${ing.ingredientName}", tint = MaterialTheme.colorScheme.primary)
                                     }
-                                    if (onIngredientQuantityChange != null) IconButton(modifier = Modifier.testTag("edit_ingredient_quantity_${meal.id}_${ing.originalIngredientName}"), onClick = { quantityTarget = ing; quantityText = detail?.quantityInBaseUnit?.get(ing)?.toString().orEmpty() }) {
+                                    if (onIngredientQuantityChange != null) IconButton(enabled = ingredientActionsEnabled, modifier = Modifier.testTag("edit_ingredient_quantity_${meal.id}_${ing.originalIngredientName}"), onClick = { quantityTarget = ing; quantityText = detail?.quantityInBaseUnit?.get(ing)?.toString().orEmpty() }) {
                                         Icon(Icons.Outlined.Edit, contentDescription = "Zmień gramaturę", tint = MaterialTheme.colorScheme.primary)
                                     }
                                     TextButton(
+                                        enabled = ingredientActionsEnabled,
                                         onClick = { onSwapIngredientClick("${ing.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((ing.originalBaseQuantity ?: 1f) * meal.servings)} ${ing.originalUnit}") },
                                         modifier = Modifier
                                             .height(26.dp)
@@ -1916,7 +1934,7 @@ internal fun PlannedMealDetailCard(
                                 }
                                 if (ing.substitution != null && !IngredientSubstitutionSupport.isExtra(ing.substitution)) {
                                     Text(
-                                        text = "Oryginał: ${ing.substitution.formatOriginalForServings(meal.servings)}",
+                                        text = "Oryginał: ${ing.substitution.formatOriginalForServings(shownServings)}",
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                         modifier = Modifier.padding(start = 10.dp)

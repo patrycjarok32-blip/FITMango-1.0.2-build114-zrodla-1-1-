@@ -144,10 +144,13 @@ fun ProfileScreen(
     val mealsForRepair by viewModel.mealPlans.collectAsStateWithLifecycle()
     val recipesForRepair by viewModel.recipes.collectAsStateWithLifecycle()
     val ingredientsForRepair by viewModel.recipeIngredients.collectAsStateWithLifecycle()
-    val missingCount by produceState<Int?>(null, mealsForRepair, recipesForRepair, ingredientsForRepair) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            UniversalNutritionRepair.collect(recipesForRepair, mealsForRepair, ingredientsForRepair).size
-        }
+    val missingCount by produceState<Int?>(null, detail, mealsForRepair, recipesForRepair, ingredientsForRepair, revision) {
+        // The dedicated repair card runs its own scan; avoid doing the work twice.
+        if (detail != null) return@produceState
+        value = try {
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) { viewModel.scanMissingNutrition().size } ?: -1
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { -1 }
     }
     val latestScale by produceState<String?>(null, revision, detail) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -170,7 +173,12 @@ fun ProfileScreen(
         effectsSettings, isLoading, reminders, photoAuto, reducedMotion, localGemini, hasGeminiKey, backupStatus, MangoAppearance.light) { mapOf(
         "calculator" to (profile?.let { "${it.name} • ${it.goal} • ${it.targetCalories} kcal/dzień" } ?: "Uzupełnij dane i ustaw swój cel"),
         "health" to (if (hubHealth?.isConnected == true) "Połączono • synchronizacja: ${viewModel.backup.status.date(hubHealth?.lastSyncTimeMillis ?: 0L)}" else "Health Connect: niepołączone"),
-        "nutrition_attention" to (missingCount?.let { if (it == 0) "Nie wykryto braków kalorii ani makro" else "Produkty do sprawdzenia: $it" } ?: "Sprawdzanie produktów…"),
+        "nutrition_attention" to when (missingCount) {
+            null -> "Sprawdzanie produktów…"
+            -1 -> "Otwórz, aby ponownie sprawdzić produkty"
+            0 -> "Nie wykryto braków kalorii ani makro"
+            else -> "Produkty do sprawdzenia: $missingCount"
+        },
         "history" to "Ostatnie zmiany posiłków i pomiarów • cofanie",
         "measurements" to (bodyMeasurements.maxByOrNull { it.id }?.let { "Ostatni zapis: ${it.date} • ${bodyMeasurements.size} pomiarów" } ?: "Dodaj pierwszy pomiar"),
         "body_photos" to (bodyPhotos.maxByOrNull { it.id }?.let { "${bodyPhotos.size} zestawów • ostatni: ${it.date}" } ?: "Dodaj pierwszy zestaw zdjęć"),

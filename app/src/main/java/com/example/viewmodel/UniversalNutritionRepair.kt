@@ -29,35 +29,87 @@ object UniversalNutritionRepair {
         if (candidate.caloriesPer100g?.let { it.isFinite() && it in 0f..1000f } != true) return false
         return listOf(candidate.proteinPer100g, candidate.carbsPer100g, candidate.fatPer100g).all { it == null || it.isFinite() && it in 0f..200f }
     }
-    fun identity(name: String): String = ProduceSupport.normalize(MealPlannerSupport.parseSingleIngredientLine(name).name).replace(Regex("[^a-z0-9]+"), " ").trim()
+    private val identityPunctuation = Regex("[^a-z0-9]+")
+    fun identity(name: String): String = ProduceSupport.normalize(MealPlannerSupport.parseSingleIngredientLine(name).name).replace(identityPunctuation, " ").trim()
     fun sameName(a: String, b: String) = identity(a).isNotBlank() && identity(a) == identity(b)
     fun matches(target: NutritionRepairTarget, candidate: SubstituteCandidate): Boolean =
         candidate.defaultUnit == target.basis && (if (target.barcode.isNotBlank()) candidate.barcode.trim() == target.barcode.trim()
         else sameName(target.name, candidate.name) || (candidate.brand.isNotBlank() &&
             (sameName(target.name, "${candidate.brand} ${candidate.name}") || sameName(target.name, "${candidate.name} ${candidate.brand}"))))
-    fun collect(recipes: List<RecipeEntity>, meals: List<MealPlanEntity>, rows: List<RecipeIngredientEntity>): List<NutritionRepairTarget> {
-        val targets = mutableListOf<NutritionRepairTarget>()
+    suspend fun collectCancellable(
+        recipes: List<RecipeEntity>, meals: List<MealPlanEntity>, rows: List<RecipeIngredientEntity>
+    ): List<NutritionRepairTarget> {
+        val context = currentCoroutineContext()
+        return collect(recipes, meals, rows) { context.ensureActive() }
+    }
+
+    fun collect(
+        recipes: List<RecipeEntity>, meals: List<MealPlanEntity>, rows: List<RecipeIngredientEntity>,
+        checkpoint: () -> Unit = {}
+    ): List<NutritionRepairTarget> {
+        val rowsByOwner = rows.groupBy { checkpoint(); it.recipeId }
+        val recipesById = recipes.associateBy { it.id }
+        val names = hashMapOf<String, String>()
+        val references = hashMapOf<String, ImportedIngredientReferences.Reference?>()
+        val normalized: (String) -> String = { names.getOrPut(it) { identity(it) } }
+        val reference: (String) -> ImportedIngredientReferences.Reference? = { raw ->
+            if (references.containsKey(raw)) references[raw]
+            else ImportedIngredientReferences.find(raw).also { references[raw] = it }
+        }
+        val genericProfiles = hashMapOf<String, IngredientSubstitutionSupport.KnownMacroProfile?>()
+        fun hasFullProfile(name: String, matchingRows: List<RecipeIngredientEntity>): Boolean {
+            val profile = if (matchingRows.isNotEmpty()) {
+                IngredientSubstitutionSupport.lookupKnownIngredientNutrition(name, matchingRows)
+            } else if (genericProfiles.containsKey(name)) genericProfiles[name]
+            else IngredientSubstitutionSupport.lookupKnownIngredientNutrition(name).also { genericProfiles[name] = it }
+            return profile != null && listOf(profile.caloriesPer100g, profile.proteinPer100g,
+                profile.carbsPer100g, profile.fatPer100g).all(::known)
+        }
+        val targets = linkedMapOf<String, NutritionRepairTarget>()
+        fun add(target: NutritionRepairTarget) {
+            val key = normalized(target.name) + "|" + target.barcode.trim() + "|" + target.basis
+            val previous = targets[key]
+            targets[key] = previous?.copy(occurrences = previous.occurrences + 1,
+                quantityMissing = previous.quantityMissing || target.quantityMissing) ?: target
+        }
         for (recipe in recipes) {
-            val structured = rows.filter { it.recipeId == recipe.id }
+            checkpoint()
+            val structured = rowsByOwner[recipe.id].orEmpty()
             MealPlannerSupport.parseRecipeIngredients(recipe.ingredients, structured).forEach { item ->
+                checkpoint()
                 if (IngredientSubstitutionSupport.isIgnoredSeasoning(item.name)) return@forEach
-                val exactRows = structured.filter { sameName(it.foodName, item.name) || ImportedIngredientReferences.sameFood(it.foodName, item.name) }
-                val p = IngredientSubstitutionSupport.lookupKnownIngredientNutrition(item.name, exactRows)
-                if (p != null && listOf(p.caloriesPer100g, p.proteinPer100g, p.carbsPer100g, p.fatPer100g).all { known(it) }) return@forEach
+                val name = normalized(item.name)
+                val ref = reference(item.name)?.key
+                val exactRows = structured.filter {
+                    (name.isNotBlank() && normalized(it.foodName) == name) ||
+                        (ref != null && reference(it.foodName)?.key == ref)
+                }
+                if (hasFullProfile(item.name, exactRows)) return@forEach
                 val amount = item.baseQuantity?.let { IngredientSubstitutionSupport.quantityInGramsOrMl(item.name, it, item.unit, structured) }
-                targets += NutritionRepairTarget(item.name, basis = basis(item.unit), quantityMissing = amount == null || !amount.isFinite() || amount <= 0f)
+                add(NutritionRepairTarget(item.name, basis = basis(item.unit),
+                    quantityMissing = amount == null || !amount.isFinite() || amount <= 0f))
             }
         }
         for (meal in meals) {
-            val recipe = recipes.find { it.id == meal.recipeId }
-            IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows).forEach { item ->
+            checkpoint()
+            // Base recipe ingredients have already been checked once; only inspect meal overrides.
+            val overrides = rowsByOwner[-meal.id] ?: continue
+            if (IngredientSubstitutionSupport.getSubstitutionsForMeal(meal.id, overrides).none {
+                it.baseQuantityPerServing > 0f &&
+                    listOf(it.caloriesPer100g, it.proteinPer100g, it.carbsPer100g, it.fatPer100g).any { value -> !known(value) }
+            }) continue
+            val recipe = recipesById[meal.recipeId]
+            val relevantRows = overrides + (recipe?.let { rowsByOwner[it.id] }.orEmpty())
+            IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, relevantRows).forEach { item ->
                 val sub = item.substitution ?: return@forEach
                 if (IngredientSubstitutionSupport.isIgnoredSeasoning(item.ingredientName)) return@forEach
-                if (listOf(sub.caloriesPer100g, sub.proteinPer100g, sub.carbsPer100g, sub.fatPer100g).all { known(it) }) return@forEach
-                targets += NutritionRepairTarget(item.ingredientName, sub.barcode, basis(sub.unit), quantityMissing = item.quantityForMeal == null || item.quantityForMeal <= 0f)
+                if (listOf(sub.caloriesPer100g, sub.proteinPer100g, sub.carbsPer100g, sub.fatPer100g).all(::known)) return@forEach
+                add(NutritionRepairTarget(item.ingredientName, sub.barcode, basis(sub.unit),
+                    quantityMissing = item.quantityForMeal == null || item.quantityForMeal <= 0f))
             }
         }
-        return targets.groupBy { it.key }.values.map { group -> group.first().copy(occurrences = group.size, quantityMissing = group.any { it.quantityMissing }) }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        checkpoint()
+        return targets.values.sortedBy { it.name.lowercase(Locale.ROOT) }
     }
     /** Never replace a valid value, including a real zero, with an estimate. */
     fun merge(existing: SubstituteCandidate, incoming: SubstituteCandidate): SubstituteCandidate = existing.copy(
@@ -88,6 +140,20 @@ class UniversalNutritionRepairRunner {
         onProgress: (NutritionRepairProgress) -> Unit): NutritionRepairProgress {
         var state = NutritionRepairProgress(running = true, total = targets.size)
         val fetched = mutableMapOf<String, Result<List<SubstituteCandidate>>>()
+        val localByKey = linkedMapOf<String, MutableList<SubstituteCandidate>>()
+        for (candidate in local) {
+            currentCoroutineContext().ensureActive()
+            val keys = buildSet {
+                val basis = candidate.defaultUnit
+                if (candidate.barcode.isNotBlank()) add("barcode|${candidate.barcode.trim()}|$basis")
+                add("name|${UniversalNutritionRepair.identity(candidate.name)}|$basis")
+                if (candidate.brand.isNotBlank()) {
+                    add("name|${UniversalNutritionRepair.identity("${candidate.brand} ${candidate.name}")}|$basis")
+                    add("name|${UniversalNutritionRepair.identity("${candidate.name} ${candidate.brand}")}|$basis")
+                }
+            }
+            for (key in keys) localByKey.getOrPut(key) { mutableListOf() }.add(candidate)
+        }
         var networkFailures = 0
         onProgress(state)
         for (target in targets) {
@@ -99,7 +165,9 @@ class UniversalNutritionRepairRunner {
                     proteinPer100g = it.proteinPer100g, carbsPer100g = it.carbsPer100g, fatPer100g = it.fatPer100g,
                     defaultUnit = "g", source = SubstituteOptionMode.LOCAL_DATABASE)
             }
-            val available = local + listOfNotNull(referenceCandidate)
+            val localKey = if (target.barcode.isNotBlank()) "barcode|${target.barcode.trim()}|${target.basis}"
+                else "name|${UniversalNutritionRepair.identity(target.name)}|${target.basis}"
+            val available = localByKey[localKey].orEmpty() + listOfNotNull(referenceCandidate)
             var selection = UniversalNutritionRepair.select(target, available)
             var reason = selection.reason
             if ((selection.candidate == null || selection.candidate?.let { UniversalNutritionRepair.missing(it) } == true) && online && networkFailures < 3) {

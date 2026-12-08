@@ -5,9 +5,12 @@ import android.os.Looper
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
+import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 import com.example.viewmodel.DietaViewModel
+import com.example.viewmodel.IngredientSubstitutionSupport
+import com.example.viewmodel.SubstituteCandidate
 import com.example.viewmodel.ShoppingWeekSupport
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicReference
@@ -67,6 +70,52 @@ class RecipePlannerFastSaveTest {
         } finally {
             vm.viewModelScope.cancel()
             if (locked) shopLock.unlock()
+        }
+    }
+
+    @Test fun copyPreservesServingsAndOverridesAndConfirmsBeforeShoppingRefresh() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now()
+        val destination = today.plusDays(12)
+        val original = runBlocking(Dispatchers.IO) {
+            val recipeId = dao.insertRecipe(RecipeEntity(title = "Sałatka do skopiowania",
+                ingredients = "Ryż — 80 g", description = "", instructions = "Wymieszaj",
+                calories = 280, protein = 7, carbs = 55, fat = 3, category = "Obiad"))
+            val id = dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.toString(), mealType = "Obiad",
+                recipeId = recipeId, recipeTitle = "Sałatka do skopiowania", servings = 1.5f,
+                calories = 360, isCompleted = true, completedDate = today.toString()))
+            dao.insertIngredient(IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+                existingId = 0, mealPlanId = id, originalIngredientName = "Ryż", originalBaseQuantity = 80f,
+                originalUnit = "g", candidate = SubstituteCandidate("Kasza"),
+                baseQuantityPerServing = 70f, unit = "g",
+            ))
+            dao.mealById(id)!!
+        }
+        val vm = DietaViewModel(app)
+        val shopLock = DietaViewModel::class.java.getDeclaredField("shoppingMutex").apply { isAccessible = true }.get(vm) as Mutex
+        assertTrue(shopLock.tryLock())
+        try {
+            val result = AtomicReference<List<String?>?>()
+            vm.copyMeals(listOf(original.id), destination.toString(), "Kolacja") { result.set(listOf(it)) }
+            waitFor { result.get() != null }
+            assertEquals(listOf<String?>(null), result.get())
+            assertTrue(shopLock.isLocked)
+            runBlocking(Dispatchers.IO) {
+                assertEquals(original, dao.mealById(original.id))
+                val copied = dao.getAllMealPlans().first().single { it.dayOfWeek == destination.toString() }
+                assertEquals("Kolacja", copied.mealType)
+                assertEquals(original.servings, copied.servings, 0.0001f)
+                assertEquals(original.calories, copied.calories)
+                assertFalse(copied.isCompleted)
+                assertNull(copied.completedDate)
+                val sub = IngredientSubstitutionSupport.getSubstitutionsForMeal(copied.id, dao.ingredientsByRecipeId(-copied.id)).single()
+                assertEquals("Kasza", sub.replacementName)
+                assertEquals(70f, sub.baseQuantityPerServing, 0.0001f)
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+            shopLock.unlock()
         }
     }
 

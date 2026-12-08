@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.example.viewmodel.*
 
 @Composable
-fun UniversalNutritionRepairPanel(viewModel: DietaViewModel, targets: List<NutritionRepairTarget>) {
+fun UniversalNutritionRepairPanel(viewModel: DietaViewModel, targets: List<NutritionRepairTarget>, scanReady: Boolean = true) {
     val state by viewModel.nutritionRepair.collectAsState()
     val context = LocalContext.current
     val revision by viewModel.usability.revision.collectAsState()
@@ -33,7 +33,7 @@ fun UniversalNutritionRepairPanel(viewModel: DietaViewModel, targets: List<Nutri
             Text("Do bazy wysyłamy tylko nazwy lub kody produktów. Bez Gemini. Wyniki zależą od dostępności danych; różne produkty wymagają wyboru.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    Button(onClick = { viewModel.repairAllMissingNutrition(online) }, enabled = !state.running && !saving && targets.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("repair_all_nutrition")) {
+    Button(onClick = { viewModel.repairAllMissingNutrition(online, targets) }, enabled = scanReady && !state.running && !saving && targets.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("repair_all_nutrition")) {
         Text(if (state.running) "Uzupełniam wszystkie braki…" else "Uzupełnij wszystkie braki")
     }
     if (state.running) {
