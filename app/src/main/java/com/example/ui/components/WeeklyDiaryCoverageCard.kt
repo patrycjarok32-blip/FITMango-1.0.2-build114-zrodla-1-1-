@@ -26,9 +26,12 @@ internal fun WeeklyDiaryCoverageCard(viewModel: DietaViewModel) {
     }
     val ready = rows ?: return
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    WeeklyDiaryCoverage(ready, onReview = { pending = it.toString(); error = null })
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val feedback = rememberDayApprovalFeedback(viewModel)
+    WeeklyDiaryCoverage(ready, onReview = {
+        if (!feedback.saving) { pending = it.toString(); feedback.clearError() }
+    })
+    feedback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    DayApprovalSummary(feedback)
     val selection = ready.firstOrNull { it.date.toString() == pending && it.day != null }
     selection?.let { row ->
         AlertDialog(
@@ -36,12 +39,7 @@ internal fun WeeklyDiaryCoverageCard(viewModel: DietaViewModel) {
             title = { Text("Zatwierdzić zapis dnia?") },
             text = { Text("${row.date}: potwierdź, że wszystkie zjedzone posiłki są zapisane. Nie potrzeba danych o spalaniu.") },
             confirmButton = { TextButton(onClick = {
-                val key = row.date.toString()
-                val latest = viewModel.habits.days.value.firstOrNull { it.date == key }
-                error = if (latest != row.day) "Zapis się zmienił. Sprawdź ten dzień i spróbuj ponownie."
-                else runCatching {
-                    diary.confirmFood(requireNotNull(latest), LocalDate.now())
-                }.exceptionOrNull()?.let { "Nie udało się zatwierdzić dnia." }
+                row.day?.let(feedback::approve)
                 pending = null
             }) { Text("Zatwierdź dzień") } },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Anuluj") } },

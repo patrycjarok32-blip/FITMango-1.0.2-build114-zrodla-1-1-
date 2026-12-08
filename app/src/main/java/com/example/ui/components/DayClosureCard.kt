@@ -15,28 +15,32 @@ import java.time.LocalDate
 fun DayClosureCard(viewModel: DietaViewModel) {
     val days by viewModel.habits.days.collectAsStateWithLifecycle()
     val confirmations by viewModel.healthConnect.weeklyEnergy.confirmations.collectAsStateWithLifecycle()
-    val today = LocalDate.now()
+    val date by viewModel.currentDate.collectAsStateWithLifecycle()
+    val today = LocalDate.parse(date)
     val pending = DayClosureReminder.pendingYesterday(today, days, confirmations)
+    val feedback = rememberDayApprovalFeedback(viewModel)
+    val day = pending?.let { prompt -> days.firstOrNull { it.date == prompt.date } }
+    DayClosurePrompt(day, feedback)
+}
+
+@Composable
+internal fun DayClosurePrompt(day: HabitDay?, feedback: DayApprovalFeedback) {
     var dismissedDate by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    if (pending != null && dismissedDate != pending.date) {
+    if (day != null && dismissedDate != day.date) {
         Card(Modifier.fillMaxWidth().testTag("yesterday_closure_card")) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Zatwierdź wczorajszy dzień", style = MaterialTheme.typography.titleMedium)
-                Text("${pending.date} • ${pending.calories} / ${pending.targetCalories} kcal")
+                Text("${day.date} • ${day.calories} / ${day.targetCalories} kcal")
                 Text("Potwierdź, że zapisałaś wszystkie posiłki. Szacunkowe makro nie blokuje zatwierdzenia.")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                feedback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val day = days.firstOrNull { it.date == pending.date }
-                        error = runCatching {
-                            requireNotNull(day)
-                            viewModel.healthConnect.weeklyEnergy.confirmFood(day, today)
-                        }.exceptionOrNull()?.message
-                    }, modifier = Modifier.testTag("confirm_yesterday_food")) { Text("Zatwierdź dzień") }
-                    TextButton(onClick = { dismissedDate = pending.date }) { Text("Później") }
+                    Button(onClick = { feedback.approve(day) }, enabled = !feedback.saving,
+                        modifier = Modifier.testTag("confirm_yesterday_food")) { Text("Zatwierdź dzień") }
+                    TextButton(onClick = { dismissedDate = day.date }, enabled = !feedback.saving) { Text("Później") }
                 }
             }
         }
     }
+    // Stays in composition after the reminder disappears on successful approval.
+    DayApprovalSummary(feedback)
 }

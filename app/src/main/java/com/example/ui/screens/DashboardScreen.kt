@@ -87,6 +87,7 @@ fun DashboardScreen(
 
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.parse(currentDate)
+    var showShortcutRepeat by rememberSaveable { mutableStateOf(false) }
     var historyDateRequest by remember { mutableStateOf<String?>(null) }
     var historyOpenRequest by remember { mutableIntStateOf(0) }
     val targetCalories = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
@@ -241,6 +242,24 @@ fun DashboardScreen(
         ) {
             val home3Classic = homeLayout[HomeDashboardOption.CLASSIC]
             var home3Settings by rememberSaveable { mutableStateOf(false) }
+            val quickActions: @Composable () -> Unit = {
+                ResumeMealDraftCard(viewModel)
+                HomeShortcutBar(
+                    onAddWater = { viewModel.addBeverage(it) },
+                    onRepeatMeal = { showShortcutRepeat = true },
+                    onMeasurement = onNavigateToMeasurements,
+                    onRecipes = onNavigateToRecipes,
+                    onScan = onNavigateToBarcodeScanner,
+                    onSport = onNavigateToSport
+                )
+            }
+            val repeatMeal: @Composable () -> Unit = {
+                RecentMealRepeatCard(
+                    viewModel, mealPlans, recipes, today, onNavigateToMealPlan,
+                    showPicker = showShortcutRepeat,
+                    onDismissPicker = { showShortcutRepeat = false }
+                )
+            }
             if (!home3Classic) {
                 Home3Dashboard(
                     calories = consumedCalories, calorieGoal = targetCalories,
@@ -270,16 +289,19 @@ fun DashboardScreen(
                         DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
                             onNavigateToMeasurements, onNavigateToEffects)
                     },
-                    repeatMeal = { RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan) }
+                    quickActions = quickActions,
+                    repeatMeal = repeatMeal,
+                    dayClosure = { DayClosureCard(viewModel) }
                 )
             } else {
                 TextButton(onClick = { saveHomeOption(HomeDashboardOption.CLASSIC, false) },
                     modifier = Modifier.testTag("home3_back_to_new")) {
                     Text("← Wróć do nowego pulpitu")
                 }
+                quickActions()
                 DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
                     onNavigateToMeasurements, onNavigateToEffects)
-                RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan)
+                repeatMeal()
             MangoAnimatedLogo()
             if (!mangoOnline) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1326,7 +1348,9 @@ private fun Home3Dashboard(
     onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
     layout: HomeDashboardLayout, onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
     goalReview: @Composable () -> Unit,
-    repeatMeal: @Composable () -> Unit
+    quickActions: @Composable () -> Unit,
+    repeatMeal: @Composable () -> Unit,
+    dayClosure: @Composable () -> Unit
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
     val showActivity = layout[HomeDashboardOption.ACTIVITY]
@@ -1349,6 +1373,7 @@ private fun Home3Dashboard(
         }
     }
     if (settingsExpanded) HomeDashboardVisibilitySettings(layout, onLayoutChange, onClassic)
+    quickActions()
     Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1419,6 +1444,7 @@ private fun Home3Dashboard(
             }
         }
     }
+    dayClosure()
     if (showAi) Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

@@ -69,6 +69,9 @@ fun IngredientReplacementDialog(
     mealPreview: ((SubstituteCandidate, Float, String, Boolean) -> IngredientSwapNutritionPreview)? = null,
     plannedServingLabel: String? = null,
     hasOriginalRecipe: Boolean = true,
+    restoredProductDraft: MealProductEditorState? = null,
+    onProductDraftChanged: ((MealProductEditorState) -> Unit)? = null,
+    onDiscardProductDraft: (() -> Unit)? = null,
     onConfirmReplacement: (
         candidate: SubstituteCandidate,
         enteredQuantity: Float,
@@ -83,17 +86,17 @@ fun IngredientReplacementDialog(
     val initialQty = parsedOriginal.baseQuantity?.takeIf { it > 0f } ?: 100f
     val initialUnit = IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(parsedOriginal.unit)
 
-    var selectedMode by rememberSaveable { mutableStateOf(SubstituteOptionMode.OPEN_FOOD_FACTS) }
-    var showMoreSources by rememberSaveable { mutableStateOf(!isAddition) }
+    var selectedMode by rememberSaveable { mutableStateOf(restoredProductDraft?.mode ?: SubstituteOptionMode.OPEN_FOOD_FACTS) }
+    var showMoreSources by rememberSaveable { mutableStateOf(restoredProductDraft?.showMoreSources ?: !isAddition) }
     val motion = com.example.ui.screens.progressMotionEnabled()
-    var offQuery by rememberSaveable(originalName) { mutableStateOf(originalName) }
+    var offQuery by rememberSaveable(originalName) { mutableStateOf(restoredProductDraft?.query ?: originalName) }
     var lastOffSearch by remember(originalName) { mutableStateOf<String?>(null) }
-    var barcodeInput by remember { mutableStateOf("") }
-    var localSearchQuery by rememberSaveable { mutableStateOf("") }
+    var barcodeInput by remember { mutableStateOf(restoredProductDraft?.barcode.orEmpty()) }
+    var localSearchQuery by rememberSaveable { mutableStateOf(restoredProductDraft?.localQuery.orEmpty()) }
     var showFullScreenScanner by remember { mutableStateOf(false) }
 
     val quantityGuard = remember { QuantityReviewGuard() }
-    var selectedCandidate by remember { mutableStateOf<SubstituteCandidate?>(null) }
+    var selectedCandidate by remember { mutableStateOf(restoredProductDraft?.candidate) }
     fun initialRepairValue(value: Float?) = if (isNutritionRepair && selectedCandidate?.defaultUnit != initialUnit) "" else value?.toString().orEmpty()
     var repairCalories by remember(selectedCandidate) { mutableStateOf(initialRepairValue(selectedCandidate?.caloriesPer100g)) }
     var repairProtein by remember(selectedCandidate) { mutableStateOf(initialRepairValue(selectedCandidate?.proteinPer100g)) }
@@ -109,9 +112,27 @@ fun IngredientReplacementDialog(
         else listOf(it.caloriesPer100g, it.proteinPer100g, it.carbsPer100g, it.fatPer100g).all { n -> n != null && n.isFinite() && n >= 0 }
     } == true
     var quantityInput by remember(initialQty) {
-        mutableStateOf(MealPlannerSupport.formatQuantityNumber(initialQty))
+        mutableStateOf(restoredProductDraft?.quantity ?: MealPlannerSupport.formatQuantityNumber(initialQty))
     }
-    var selectedUnit by remember(initialUnit) { mutableStateOf(initialUnit) }
+    var selectedUnit by remember(initialUnit) { mutableStateOf(restoredProductDraft?.unit ?: initialUnit) }
+    val currentProductDraft = if (onProductDraftChanged != null) MealProductEditorState(
+        selectedMode, showMoreSources, offQuery, localSearchQuery, barcodeInput, quantityInput, selectedUnit, selectedCandidate
+    ) else null
+    if (currentProductDraft != null) {
+        val lastSent = remember { mutableStateOf(restoredProductDraft) }
+        SideEffect {
+            if (lastSent.value != currentProductDraft) {
+                lastSent.value = currentProductDraft
+                onProductDraftChanged?.invoke(currentProductDraft)
+            }
+        }
+    }
+    fun closeKeepingDraft() {
+        if (!saving) {
+            if (currentProductDraft != null) onProductDraftChanged?.invoke(currentProductDraft)
+            onDismiss()
+        }
+    }
     LaunchedEffect(selectedUnit) {
         if (isNutritionRepair && selectedCandidate != null && selectedCandidate?.defaultUnit != selectedUnit) {
             repairCalories = ""; repairProtein = ""; repairCarbs = ""; repairFat = ""
@@ -198,8 +219,11 @@ fun IngredientReplacementDialog(
         viewModel.resetSubstitutionTransientState()
     }
 
+    val staleInitialScan = remember { scannedProduct }
+    var seenScanReset by remember { mutableStateOf(staleInitialScan == null) }
     LaunchedEffect(scannedProduct) {
-        scannedProduct?.let { scanned ->
+        if (scannedProduct == null) seenScanReset = true
+        scannedProduct?.takeIf { seenScanReset || it != staleInitialScan }?.let { scanned ->
             selectedCandidate = scanned
         }
     }
@@ -224,7 +248,7 @@ fun IngredientReplacementDialog(
 
     MangoEditSheet(
         dismissEnabled = !saving,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeKeepingDraft() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth(0.95f)
@@ -839,11 +863,19 @@ fun IngredientReplacementDialog(
             )
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("cancel_swap_button")
-            ) {
-                Text("Anuluj", color = Color.Gray)
+            Column {
+                val hasDraft = currentProductDraft?.hasContent == true
+                TextButton(
+                    enabled = !saving,
+                    onClick = { closeKeepingDraft() },
+                    modifier = Modifier.testTag("cancel_swap_button")
+                ) {
+                    Text(if (hasDraft) "Zostaw na później" else "Anuluj", color = Color.Gray)
+                }
+                if (hasDraft && onDiscardProductDraft != null) {
+                    TextButton(enabled = !saving, onClick = onDiscardProductDraft,
+                        modifier = Modifier.testTag("discard_meal_product_draft")) { Text("Odrzuć szkic") }
+                }
             }
         }
     )

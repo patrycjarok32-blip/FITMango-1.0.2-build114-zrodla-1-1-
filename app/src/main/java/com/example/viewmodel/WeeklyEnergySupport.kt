@@ -114,9 +114,11 @@ class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
     }
     /** Food-only approval does not require Health Connect or a calorie-burn estimate. */
     @Synchronized
-    fun confirmFood(day: HabitDay, today: LocalDate) {
+    fun confirmFood(day: HabitDay, today: LocalDate): Boolean {
         require(LocalDate.parse(day.date) < today && day.meals.isNotEmpty())
-        val rows = (readConfirmations().filter { it.date != day.date } +
+        val existing = readConfirmations()
+        if (WeeklyEnergySupport.isFoodConfirmed(day, existing.firstOrNull { it.date == day.date })) return false
+        val rows = (existing.filter { it.date != day.date } +
             EnergyConfirmation(day.date, WeeklyEnergySupport.fingerprint(day), 0.0, "food", !day.nutritionComplete))
             .sortedByDescending { it.date }.take(730)
         val r = root()
@@ -125,8 +127,16 @@ class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
                 .put("burnedKcal", it.burnedKcal).put("source", it.source)
                 .put("acceptsPartial", it.acceptsPartial)) }
         })
-        prefs.edit().putString("weeklyEnergy", r.toString()).apply()
+        check(rows.any { it.date == day.date }) { "Approval would fall outside the retained history." }
+        val previous = prefs.getString("weeklyEnergy", null)
+        if (!prefs.edit().putString("weeklyEnergy", r.toString()).commit()) {
+            // SharedPreferences may have published the attempt in memory even if writing failed.
+            prefs.edit().putString("weeklyEnergy", previous).apply()
+            _confirmations.value = existing
+            error("Could not persist the day approval.")
+        }
         _confirmations.value = rows
+        return true
     }
     @Synchronized
     fun reopen(date: String) {

@@ -99,6 +99,7 @@ class MangoFitFinalUiPolishVerificationTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)
         viewModel.healthConnect.readerOverride = TestFakeHealthReader()
+        var measurementOpens = 0
 
         composeTestRule.setContent {
             DashboardScreen(
@@ -107,12 +108,14 @@ class MangoFitFinalUiPolishVerificationTest {
                 onNavigateToRecipes = {},
                 onNavigateToMealPlan = {},
                 onNavigateToBarcodeScanner = {},
-                onNavigateToMeasurements = {},
+                onNavigateToMeasurements = { measurementOpens++ },
                 onNavigateToDocuments = {}
             )
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
+        composeTestRule.onNodeWithTag("home_shortcut_MEASUREMENT").performScrollTo().performClick()
+        composeTestRule.runOnIdle { assertEquals(1, measurementOpens) }
         composeTestRule.onNodeWithTag("home3_calorie_summary").assertExists()
         composeTestRule.onNodeWithTag("home3_add_meal").assertExists()
         composeTestRule.onNodeWithTag("home3_add_water").assertExists()

@@ -7,7 +7,7 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="MangoFitSecurePrefs.xml" />
-        <exclude domain="sharedpref" path="RecipePhotoSettings.xml" />
+        <exclude domain="sharedpref" path="RecipePhotoSettings.xml" />        <exclude domain="sharedpref" path="FITMangoMealProductDrafts.xml" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

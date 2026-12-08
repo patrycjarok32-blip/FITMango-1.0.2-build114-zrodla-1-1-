@@ -74,6 +74,7 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.viewmodel.MealConvenienceSupport
 import com.example.viewmodel.MealDetailPresentation
+import com.example.viewmodel.MealDraftDestination
 import com.example.viewmodel.PlateWeightSupport
 import com.example.viewmodel.ScaledMealNutrition
 import com.example.viewmodel.SubstituteCandidate
@@ -1173,10 +1174,12 @@ fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) 
     }
 
     slotToAddProduct?.let { slot ->
+        val draftDay = remember(slot) { selectedDayName }
         MealProductAdditionDialog(viewModel, slot.canonicalName,
             onDismiss = { slotToAddProduct = null },
+            draftDestination = MealDraftDestination.slot(draftDay, slot.canonicalName),
             onSave = { candidate, quantity, unit, done ->
-                viewModel.addScannedProductToMeal(candidate, quantity, unit, selectedDayName, slot.canonicalName) { error ->
+                viewModel.addScannedProductToMeal(candidate, quantity, unit, draftDay, slot.canonicalName) { error ->
                     done(error)
                 }
             })
@@ -1490,6 +1493,7 @@ internal fun PlannedMealDetailCard(
     if (showAddProduct && viewModel != null) {
         MealProductAdditionDialog(viewModel, meal.recipeTitle,
             onDismiss = { showAddProduct = false },
+            draftDestination = MealDraftDestination.meal(meal),
             onSave = { candidate, quantity, unit, done ->
                 viewModel.addMealIngredient(meal, candidate, quantity, unit) { saved, error ->
                     done(if (saved) null else error ?: "Nie udało się zapisać produktu.")
