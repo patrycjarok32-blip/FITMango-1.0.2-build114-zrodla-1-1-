@@ -2,9 +2,9 @@ package com.example
 
 import android.app.Application
 import android.os.Looper
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.MealPlanEntity
@@ -17,8 +17,11 @@ import com.example.viewmodel.SportsData
 import com.example.viewmodel.SportsSupport
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +35,17 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TrainingWeekMealsUiTest {
     @get:Rule val compose = createComposeRule()
+    private var viewModel: DietaViewModel? = null
+
+    @Before fun isolatePlannerFixtures() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runBlocking(Dispatchers.IO) { AppDatabase.getDatabase(app).clearAllTables() }
+        SportsSupport.write(app, SportsData())
+    }
+
+    @After fun stopPlanner() {
+        viewModel?.viewModelScope?.cancel()
+    }
 
     @Test fun proposalsFollowWorkoutInPlannerButNeverSaveOnTheirOwn() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -47,12 +61,10 @@ class TrainingWeekMealsUiTest {
         val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
         val run = SportPlan(date, "Long Run testowy", false, category = "Cardio")
         SportsSupport.write(app, SportsData())
-        val vm = DietaViewModel(app)
+        val vm = DietaViewModel(app).also { viewModel = it }
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
-        waitFor(hasTestTag("training_week_day_$date"))
-        compose.onNodeWithTag("training_week_day_$date").performSemanticsAction(SemanticsActions.OnClick) { click -> click() }
         waitFor(hasTestTag("training_week_suggestion_$dinnerId"))
         compose.runOnIdle { SportsSupport.write(app, SportsData(plans = listOf(run))) }
         waitFor(hasText("Long Run testowy"))
@@ -91,12 +103,10 @@ class TrainingWeekMealsUiTest {
         SportsSupport.write(app, SportsData(plans = listOf(
             SportPlan(date, "LEGS testowy", false, category = "Siłowy")
         )))
-        val vm = DietaViewModel(app)
+        val vm = DietaViewModel(app).also { viewModel = it }
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm) } }
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("training_week_toggle"))
         compose.onNodeWithTag("training_week_toggle").performClick()
-        waitFor(hasTestTag("training_week_day_$date"))
-        compose.onNodeWithTag("training_week_day_$date").performSemanticsAction(SemanticsActions.OnClick) { click -> click() }
         val addSmoothie = "training_week_add_${date}_II śniadanie_$smoothie"
         val addDinner = "training_week_add_${date}_Kolacja_$dinner"
         waitFor(hasTestTag(addSmoothie))

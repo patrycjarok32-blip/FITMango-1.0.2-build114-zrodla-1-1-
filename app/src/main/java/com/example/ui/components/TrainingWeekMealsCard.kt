@@ -94,7 +94,10 @@ internal fun TrainingWeekMealsCard(
                 total == 0 -> "Brak nowych propozycji"
                 else -> "Propozycje: $total"
             }, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("training_week_toggle")) {
+            OutlinedButton(onClick = {
+                if (!expanded) openDay = selectedDate.toString()
+                expanded = !expanded
+            }, modifier = Modifier.testTag("training_week_toggle")) {
                 Text(if (expanded) "Zwiń tydzień" else "Pokaż tydzień")
             }
             if (expanded) {
