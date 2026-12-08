@@ -1189,6 +1189,37 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun saveTrainingWeekMeals(week: TrainingWeekMeals.Week, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val saved = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.data.PersonalDataGate.mutex.withLock {
+                        val plans = SportsSupport.read(getApplication<Application>()).plans.groupBy { it.date }
+                        val closed = healthConnect.weeklyEnergy.confirmations.value.map { it.date }.toSet()
+                        val proposals = week.days.filter { day ->
+                            day.date.toString() !in closed && day.plans == plans[day.date.toString()].orEmpty()
+                        }.flatMap { day ->
+                            day.suggestions.map {
+                                MealPlanEntity(dayOfWeek = day.date.toString(), mealType = it.slot,
+                                    recipeId = it.recipe.id, recipeTitle = it.recipe.title, calories = it.recipe.calories)
+                            }
+                        }
+                        if (proposals.isEmpty()) 0 else repository.insertTrainingWeekMeals(proposals)
+                    }
+                }
+                val expected = week.days.sumOf { it.suggestions.size }
+                onResult(when {
+                    saved == 0 -> "Nie dodano posiłków. Sprawdź aktualne propozycje."
+                    saved < expected -> "Dodano: $saved z $expected. Pominięto nieaktualne propozycje lub zajęte pory."
+                    else -> "Posiłki dodane: $saved. Wcześniejsze wpisy pozostały bez zmian."
+                })
+                if (saved > 0) refreshShoppingAfterProductChange(
+                    "Posiłki zapisano. Nie udało się odświeżyć listy zakupów.", affectedDay = week.monday)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { onResult("Nie udało się dodać propozycji. Spróbuj ponownie.") }
+        }
+    }
+
     fun saveGeneratedWeek(days: List<GeneratedDay>, onResult: (String?) -> Unit) {
         viewModelScope.launch {
             try {

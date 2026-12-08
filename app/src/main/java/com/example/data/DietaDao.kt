@@ -241,6 +241,34 @@ interface DietaDao {
         return id
     }
 
+    /** Add only to slots still empty at commit time. This path never updates saved meals. */
+    @Transaction
+    suspend fun insertTrainingWeekMeals(proposals: List<MealPlanEntity>): Int {
+        require(proposals.isNotEmpty() && proposals.size <= 28)
+        val today = java.time.LocalDate.now()
+        val occupied = mealPlansDirect().mapNotNull { meal ->
+            com.example.viewmodel.LegacyPlanDates.knownDate(meal)?.let {
+                it to com.example.viewmodel.MealPlannerSupport.normalizeMealType(meal.mealType)
+            }
+        }.toMutableSet()
+        var saved = 0
+        proposals.forEach { proposal ->
+            val date = java.time.LocalDate.parse(proposal.dayOfWeek)
+            val key = date to proposal.mealType
+            if (date >= today && key !in occupied) {
+                val recipe = recipeById(proposal.recipeId)
+                if (recipe != null && com.example.viewmodel.TrainingWeekMeals.matchesSlot(recipe, proposal.mealType)) {
+                    insertFreshRecipeMeal(MealPlanEntity(dayOfWeek = date.toString(), mealType = proposal.mealType,
+                        recipeId = recipe.id, recipeTitle = recipe.title, servings = 1f,
+                        calories = recipe.calories.coerceAtLeast(0)))
+                    occupied += key
+                    saved++
+                }
+            }
+        }
+        return saved
+    }
+
     @Query("SELECT * FROM meal_plans")
     suspend fun mealPlansDirect(): List<MealPlanEntity>
 
