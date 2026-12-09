@@ -86,6 +86,9 @@ fun DashboardScreen(
     }
 
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
+    val mangoTreeStage = remember(habitDays, currentDate) {
+        com.example.viewmodel.MangoPremium6.treeStage(habitDays.count { it.date <= currentDate })
+    }
     val today = java.time.LocalDate.parse(currentDate)
     var showShortcutRepeat by rememberSaveable { mutableStateOf(false) }
     var historyDateRequest by remember { mutableStateOf<String?>(null) }
@@ -122,13 +125,6 @@ fun DashboardScreen(
         ?: profile?.currentWeightKg
 
 
-    val mangoPhase = rememberMangoDayPhase()
-    val mangoBackground = when (mangoPhase) {
-        MangoDayPhase.MORNING -> Color(0xFFFFB547)
-        MangoDayPhase.DAY -> Color(0xFF83C890)
-        MangoDayPhase.EVENING -> Color(0xFFFF805D)
-        MangoDayPhase.NIGHT -> Color(0xFF547B6A)
-    }
     val backgroundPulse = if (reducedMangoMotion) 0.12f else {
         val backgroundMotion = rememberInfiniteTransition(label = "premium_background")
         val pulse by backgroundMotion.animateFloat(
@@ -154,6 +150,10 @@ fun DashboardScreen(
     }
     val initialHomeLayout = remember(homePreferences) { homePreferences.read() }
     val homeLayout by homePreferences.layouts.collectAsStateWithLifecycle(initialValue = initialHomeLayout)
+    LaunchedEffect(homePreferences) { homePreferences.migrateLegacyDayColors() }
+    val dayColors = homeLayout[HomeDashboardOption.DAY_COLORS]
+    val mangoPhase = if (dayColors) rememberMangoClockPhase() else null
+    val mangoBackground = mangoPhaseTint(mangoPhase ?: MangoDayPhase.DAY)
     val layoutSnackbar = remember { SnackbarHostState() }
     val layoutUiScope = rememberCoroutineScope()
     fun saveHomeOption(option: HomeDashboardOption, enabled: Boolean) {
@@ -233,7 +233,9 @@ fun DashboardScreen(
                 .imePadding()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(MaterialTheme.colorScheme.background, mangoBackground.copy(alpha = if (reducedMangoMotion) .07f else backgroundPulse * .55f).compositeOver(MaterialTheme.colorScheme.background), MaterialTheme.colorScheme.background)
+                        colors = listOf(MaterialTheme.colorScheme.background, mangoBackground.copy(alpha = if (dayColors) {
+                            if (reducedMangoMotion) .20f else .16f + backgroundPulse * .42f
+                        } else if (reducedMangoMotion) .07f else backgroundPulse * .55f).compositeOver(MaterialTheme.colorScheme.background), MaterialTheme.colorScheme.background)
                     )
                 )
                 .verticalScroll(rememberScrollState())
@@ -280,7 +282,7 @@ fun DashboardScreen(
                     onScan = onNavigateToBarcodeScanner,
                     onAddWater = { viewModel.addBeverage(250) },
                     onClassic = { saveHomeOption(HomeDashboardOption.CLASSIC, true) },
-                    layout = homeLayout,
+                    layout = homeLayout, colorPhase = mangoPhase,
                     onLayoutChange = ::saveHomeOption,
                     onSettings = { home3Settings = !home3Settings },
                     settingsExpanded = home3Settings,
@@ -291,7 +293,8 @@ fun DashboardScreen(
                     },
                     quickActions = quickActions,
                     repeatMeal = repeatMeal,
-                    dayClosure = { DayClosureCard(viewModel) }
+                    dayClosure = { DayClosureCard(viewModel) },
+                    mangoTree = { MangoTreeCard(mangoTreeStage) }
                 )
             } else {
                 TextButton(onClick = { saveHomeOption(HomeDashboardOption.CLASSIC, false) },
@@ -386,9 +389,6 @@ fun DashboardScreen(
                     }
                     TextButton(onClick = onNavigateToMeasurements) { Text("Pomiary i postępy") }
                 }
-            }
-            val mangoTreeStage = remember(habitDays, today) {
-                com.example.viewmodel.MangoPremium6.treeStage(habitDays.count { it.date <= today.toString() })
             }
             MangoTreeCard(mangoTreeStage)
             val mangoNextStep = remember(today, sportsData.plans, waterTotal, consumedCalories, targetCalories) {
@@ -753,7 +753,7 @@ fun DashboardScreen(
                     TextButton(onClick = onNavigateToEffects) { Text("Zobacz pełne postępy") }
                 }
             }
-            MangoDayPhaseSettings()
+            MangoDayPhaseSettings(dayColors) { saveHomeOption(HomeDashboardOption.DAY_COLORS, it) }
             com.example.ui.components.ReleaseNotesControl(autoShow = true)
             com.example.ui.components.MealUndoCard(viewModel)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1331,6 +1331,9 @@ internal fun HomeDashboardVisibilitySettings(
                     Text(label)
                 }
             }
+            MangoDayPhaseSettings(layout[HomeDashboardOption.DAY_COLORS]) {
+                onLayoutChange(HomeDashboardOption.DAY_COLORS, it)
+            }
             TextButton(onClick = onClassic) { Text("Otwórz pełny pulpit i ustawienia") }
         }
     }
@@ -1346,11 +1349,12 @@ private fun Home3Dashboard(
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
     onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
-    layout: HomeDashboardLayout, onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
+    layout: HomeDashboardLayout, colorPhase: MangoDayPhase?, onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
     goalReview: @Composable () -> Unit,
     quickActions: @Composable () -> Unit,
     repeatMeal: @Composable () -> Unit,
-    dayClosure: @Composable () -> Unit
+    dayClosure: @Composable () -> Unit,
+    mangoTree: @Composable () -> Unit,
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
     val showActivity = layout[HomeDashboardOption.ACTIVITY]
@@ -1367,6 +1371,13 @@ private fun Home3Dashboard(
         Column(Modifier.weight(1f)) {
             Text("Mój dzień", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(today, style = MaterialTheme.typography.bodySmall)
+            colorPhase?.let { phase ->
+                Surface(shape = RoundedCornerShape(8.dp),
+                    color = mangoPhaseTint(phase).copy(alpha = .25f).compositeOver(MaterialTheme.colorScheme.surface)) {
+                    Text(phase.label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).testTag("home_day_palette"),
+                        color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
         TextButton(onClick = onSettings, modifier = Modifier.testTag("home3_customize")) {
             Text("⚙ Dostosuj")
@@ -1460,8 +1471,7 @@ private fun Home3Dashboard(
     if (showProgress) OutlinedButton(onClick = onProgress, modifier = Modifier.fillMaxWidth()) {
         Text("📈 Waga i postępy")
     }
-    if (showMascot) Text("🥭 Małe kroki każdego dnia się liczą.",
-        style = MaterialTheme.typography.bodySmall)
+    if (showMascot) mangoTree()
     if (showCreatine) TextButton(onClick = onClassic) {
         Text("Kreatyna i szczegółowy dziennik →")
     }

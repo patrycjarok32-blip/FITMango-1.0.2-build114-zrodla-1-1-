@@ -6,6 +6,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.screens.HomeDashboardVisibilitySettings
+import com.example.ui.components.MangoDayPhase
+import com.example.ui.components.mangoPhaseAtHour
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.HomeDashboardLayout
 import com.example.viewmodel.HomeDashboardOption
@@ -31,6 +33,7 @@ class HomeDashboardPreferencesTest {
 
     @Before fun reset() {
         assertTrue(context.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE).edit().clear().commit())
+        assertTrue(context.getSharedPreferences("FITMangoPremium", Context.MODE_PRIVATE).edit().remove("automaticDayPhase").commit())
     }
 
     @Test fun layoutPreferencesReachDiskBeforeReturningAndKeepLegacyOrder() = runBlocking {
@@ -83,5 +86,48 @@ class HomeDashboardPreferencesTest {
         compose.onNodeWithTag("home3_layout_WATER").assertIsOff()
         compose.onNodeWithTag("home3_layout_MACROS").assertIsOn()
         compose.runOnIdle { assertEquals(HomeDashboardOption.WATER to false, changed) }
+    }
+
+    @Test fun dayColorsMigrateAndSurviveNewStoreBackupAndExplicitOff() = runBlocking {
+        val legacy = context.getSharedPreferences("FITMangoPremium", Context.MODE_PRIVATE)
+        assertTrue(legacy.edit().putBoolean("automaticDayPhase", true).commit())
+        val option = HomeDashboardOption.DAY_COLORS
+        val store = HomeDashboardPreferences(context)
+        assertTrue(store.read()[option])
+        store.migrateLegacyDayColors()
+        val archive = UsabilityPreferences.export(context)
+        assertTrue(archive.contains(option.key))
+        assertTrue(legacy.edit().remove("automaticDayPhase").commit())
+        assertTrue(context.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE).edit().clear().commit())
+        assertFalse(HomeDashboardPreferences(context).read()[option])
+        UsabilityPreferences.restore(context, archive)
+        assertTrue(HomeDashboardPreferences(context).read()[option])
+        assertTrue(legacy.edit().putBoolean("automaticDayPhase", true).commit())
+        assertTrue(store.save(option, false))
+        store.migrateLegacyDayColors()
+        assertFalse(HomeDashboardPreferences(context).read()[option])
+        assertTrue(store.read()[HomeDashboardOption.WATER])
+    }
+
+    @Test fun phaseChangesAtExpectedLocalHours() {
+        assertEquals(MangoDayPhase.NIGHT, mangoPhaseAtHour(4))
+        assertEquals(MangoDayPhase.MORNING, mangoPhaseAtHour(5))
+        assertEquals(MangoDayPhase.DAY, mangoPhaseAtHour(11))
+        assertEquals(MangoDayPhase.EVENING, mangoPhaseAtHour(17))
+        assertEquals(MangoDayPhase.NIGHT, mangoPhaseAtHour(21))
+    }
+
+    @Test fun dayColorSwitchInCustomizeUsesPersistedLayoutOption() {
+        val layout = mutableStateOf(HomeDashboardLayout(mapOf(HomeDashboardOption.DAY_COLORS to true)))
+        compose.setContent {
+            MojaDietaAiTheme {
+                HomeDashboardVisibilitySettings(layout.value, { option, enabled ->
+                    layout.value = HomeDashboardLayout(mapOf(option to enabled))
+                }, {})
+            }
+        }
+        compose.onNodeWithTag("home_day_colors").assertIsOn().performClick()
+        compose.onNodeWithTag("home_day_colors").assertIsOff()
+        compose.onNodeWithTag("home3_layout_WATER").assertIsOn()
     }
 }

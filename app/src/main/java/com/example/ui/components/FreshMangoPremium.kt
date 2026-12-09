@@ -18,51 +18,65 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalTime
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.viewmodel.HomeDashboardOption
+import com.example.viewmodel.HomeDashboardPreferences
 
 private val mango = Color(0xFFFFB547)
 private val coral = Color(0xFFFF805D)
 private val leaf = Color(0xFF83C890)
 
-enum class MangoDayPhase { MORNING, DAY, EVENING, NIGHT }
+enum class MangoDayPhase(val label: String) { MORNING("Poranek"), DAY("Dzień"), EVENING("Wieczór"), NIGHT("Noc") }
 
-@Composable
-fun rememberMangoDayPhase(): MangoDayPhase {
-    val context = LocalContext.current
-    val preference = remember(context) { context.getSharedPreferences("FITMangoPremium", 0) }
-    var automatic by remember { mutableStateOf(preference.getBoolean("automaticDayPhase", false)) }
-    var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
-    DisposableEffect(preference) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "automaticDayPhase") automatic = preference.getBoolean("automaticDayPhase", false)
-        }
-        preference.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { preference.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        hour = LocalTime.now().hour
-        automatic = preference.getBoolean("automaticDayPhase", false)
-    }
-    return if (!automatic) MangoDayPhase.DAY else when (hour) {
-        in 5..10 -> MangoDayPhase.MORNING
-        in 11..16 -> MangoDayPhase.DAY
-        in 17..20 -> MangoDayPhase.EVENING
-        else -> MangoDayPhase.NIGHT
-    }
+internal fun mangoPhaseAtHour(hour: Int): MangoDayPhase = when (hour) {
+    in 5..10 -> MangoDayPhase.MORNING
+    in 11..16 -> MangoDayPhase.DAY
+    in 17..20 -> MangoDayPhase.EVENING
+    else -> MangoDayPhase.NIGHT
 }
 
 @Composable
-fun MangoDayPhaseSettings() {
-    val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("FITMangoPremium", 0) }
-    var enabled by remember { mutableStateOf(prefs.getBoolean("automaticDayPhase", false)) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Kolory zależne od pory dnia", modifier = Modifier.weight(1f))
-        Switch(checked = enabled, onCheckedChange = {
-            enabled = it
-            prefs.edit().putBoolean("automaticDayPhase", it).apply()
-        })
+internal fun rememberMangoClockPhase(): MangoDayPhase {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val phase by produceState(mangoPhaseAtHour(LocalTime.now().hour), lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val now = LocalTime.now()
+                value = mangoPhaseAtHour(now.hour)
+                // Check at the next minute, also picking up timezone/manual clock changes.
+                kotlinx.coroutines.delay(60_000L - now.second * 1_000L - now.nano / 1_000_000L)
+            }
+        }
     }
-    Text("Domyślnie wyłączone; nie zmienia wybranego jasnego lub ciemnego motywu.", style = MaterialTheme.typography.bodySmall)
+    return phase
+}
+
+@Composable
+fun rememberMangoDayPhase(): MangoDayPhase {
+    val context = LocalContext.current.applicationContext
+    val prefs = remember(context) { HomeDashboardPreferences(context) }
+    val initial = remember(prefs) { prefs.read() }
+    val layout by prefs.layouts.collectAsStateWithLifecycle(initialValue = initial)
+    return if (layout[HomeDashboardOption.DAY_COLORS]) rememberMangoClockPhase() else MangoDayPhase.DAY
+}
+
+internal fun mangoPhaseTint(phase: MangoDayPhase): Color = when (phase) {
+    MangoDayPhase.MORNING -> mango
+    MangoDayPhase.DAY -> leaf
+    MangoDayPhase.EVENING -> coral
+    MangoDayPhase.NIGHT -> Color(0xFF6686B2)
+}
+
+@Composable
+internal fun MangoDayPhaseSettings(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Dostosuj kolory do pory dnia", modifier = Modifier.weight(1f))
+        Switch(checked = enabled, onCheckedChange = onEnabledChange,
+            modifier = Modifier.testTag("home_day_colors"))
+    }
+    Text("Zmienia akcenty Pulpitu, nie jasny ani ciemny motyw.", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -71,12 +85,7 @@ fun MangoLivingBackground(modifier: Modifier = Modifier, content: @Composable Bo
     val phase = rememberMangoDayPhase()
     val transition = rememberInfiniteTransition(label = "mango_background")
     val motion by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse), label = "mango_glow")
-    val light = when (phase) {
-        MangoDayPhase.MORNING -> mango
-        MangoDayPhase.DAY -> leaf
-        MangoDayPhase.EVENING -> coral
-        MangoDayPhase.NIGHT -> Color(0xFF547B6A)
-    }
+    val light = mangoPhaseTint(phase)
     Box(modifier) {
         Canvas(Modifier.matchParentSize()) {
             drawRect(Brush.verticalGradient(listOf(light.copy(alpha = .075f), Color.Transparent)))

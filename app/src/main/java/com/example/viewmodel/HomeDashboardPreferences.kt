@@ -22,7 +22,8 @@ internal enum class HomeDashboardOption(val default: Boolean) {
     GOAL_REVIEW(true),
     PROGRESS(false),
     MASCOT(true),
-    CREATINE(false);
+    CREATINE(false),
+    DAY_COLORS(false);
 
     val key: String get() = "home3_layout_v1_" + name.lowercase(java.util.Locale.ROOT)
 }
@@ -37,10 +38,24 @@ internal data class HomeDashboardLayout(
 internal class HomeDashboardPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("FITMangoUsability", Context.MODE_PRIVATE)
 
+    private val legacy = context.applicationContext.getSharedPreferences("FITMangoPremium", Context.MODE_PRIVATE)
+
+    private fun legacyDayColors() = legacy.all["automaticDayPhase"] as? Boolean
+
+    suspend fun migrateLegacyDayColors() = withContext(Dispatchers.IO) {
+        PersonalDataGate.mutex.withLock {
+            val key = HomeDashboardOption.DAY_COLORS.key
+            if (!prefs.contains(key)) legacyDayColors()?.let { prefs.edit().putBoolean(key, it).commit() }
+            Unit
+        }
+    }
+
     fun read(): HomeDashboardLayout {
         val all = prefs.all
         return HomeDashboardLayout(HomeDashboardOption.entries.associateWith { option ->
-            (all[option.key] as? Boolean) ?: option.default
+            (all[option.key] as? Boolean)
+                ?: (if (option == HomeDashboardOption.DAY_COLORS) legacyDayColors() else null)
+                ?: option.default
         })
     }
 
