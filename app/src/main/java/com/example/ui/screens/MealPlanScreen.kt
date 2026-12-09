@@ -1492,14 +1492,6 @@ internal fun PlannedMealDetailCard(
     var quickRepairInput by remember(meal.id) {
         mutableStateOf<Pair<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>, MealDetailPresentation>?>(null)
     }
-    val repairViewModel = viewModel
-    quickRepairInput?.let { (snapshot, detailSnapshot) ->
-        if (repairViewModel != null) MealQuickRepairSheet(
-            meal = snapshot.first, recipe = snapshot.second, detail = detailSnapshot, catalog = recipeIngredients,
-            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled,
-            onClose = { quickRepairInput = null },
-        )
-    }
     var repairIngredientName by rememberSaveable(meal.id) { mutableStateOf<String?>(null) }
     val macroMissing = missingIngredients.count { it in missingMacros }
     val quantityOnlyMissing = missingIngredients.size - macroMissing
@@ -1507,6 +1499,24 @@ internal fun PlannedMealDetailCard(
     var repairQuantity by rememberSaveable(meal.id) { mutableStateOf("") }
     var repairSaving by remember { mutableStateOf(false) }
     var repairError by remember { mutableStateOf<String?>(null) }
+    val repairViewModel = viewModel
+    quickRepairInput?.let { (snapshot, detailSnapshot) ->
+        if (repairViewModel != null) MealQuickRepairSheet(
+            meal = snapshot.first, recipe = snapshot.second, detail = detailSnapshot, catalog = recipeIngredients,
+            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled,
+            onDatabase = { item ->
+                quickRepairInput = null
+                onSwapIngredientClick("${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}")
+            },
+            onLabel = { item ->
+                repairIngredientName = item.originalIngredientName
+                repairError = null
+                repairQuantity = detailSnapshot.quantityInBaseUnit[item]?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
+                quickRepairInput = null
+            },
+            onClose = { quickRepairInput = null },
+        )
+    }
     val repairIngredient = resolvedIngredients.find { it.originalIngredientName == repairIngredientName }
     if (repairIngredient != null && viewModel != null) {
         com.example.ui.components.MangoEditSheet(dismissEnabled = !repairSaving, onDismissRequest = { if (!repairSaving) repairIngredientName = null }, title = { Text("Uzupełnij: ${repairIngredient.ingredientName}") }, text = {

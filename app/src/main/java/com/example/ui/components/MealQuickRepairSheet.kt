@@ -20,7 +20,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MealQuickRepairSheet(
     meal: MealPlanEntity, recipe: RecipeEntity?, detail: MealDetailPresentation, catalog: List<RecipeIngredientEntity>,
-    viewModel: DietaViewModel, isCurrent: Boolean, onClose: () -> Unit
+    viewModel: DietaViewModel, isCurrent: Boolean,
+    onDatabase: (ResolvedMealIngredientItem) -> Unit, onLabel: (ResolvedMealIngredientItem) -> Unit, onClose: () -> Unit
 ) {
     var rows by remember { mutableStateOf<List<MealRepairRow>?>(null) }
     val amounts = remember { mutableStateMapOf<String, String>() }
@@ -38,7 +39,8 @@ internal fun MealQuickRepairSheet(
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Sprawdzamy zapisaną bazę. Zapis zmieni tylko ten posiłek.")
+                Text("Zapis zmieni tylko ten posiłek. Zapisane wartości mają pierwszeństwo.")
+                if (picks.isNotEmpty()) Text("Gotowe do zapisu: ${picks.size}", style = MaterialTheme.typography.titleSmall)
                 if (!isCurrent && !saving) Text("Posiłek się zmienił. Zamknij i otwórz uzupełnianie ponownie.")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (rows == null) Text("Dopasowuję składniki…")
@@ -54,14 +56,17 @@ internal fun MealQuickRepairSheet(
                             Checkbox(checked = skipped[key] != true, enabled = !saving && isCurrent,
                                 onCheckedChange = { skipped[key] = !it })
                             Column {
-                                Text("Użyj danych z bazy")
+                                Text(if (row.suggestionIsReference) "Wartości orientacyjne · USDA" else "Dane z zapisanej bazy")
                                 Text("$values / 100 ${row.unit}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                     if (row.missingNutrition && row.suggestion == null) {
-                        Text("Brak pewnego dopasowania. Użyj Bazy lub Etykiety przy składniku.",
-                            style = MaterialTheme.typography.bodySmall)
+                        Text("Brak pewnego dopasowania", style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            TextButton(enabled = isCurrent && !saving, onClick = { onDatabase(row.ingredient) }) { Text("Baza") }
+                            TextButton(enabled = isCurrent && !saving, onClick = { onLabel(row.ingredient) }) { Text("Etykieta") }
+                        }
                     }
                     if (row.amount == null) {
                         OutlinedTextField(amounts[key].orEmpty(), { amounts[key] = it }, enabled = !saving && isCurrent,

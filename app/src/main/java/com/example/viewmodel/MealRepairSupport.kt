@@ -8,7 +8,8 @@ internal data class MealRepairRow(
     val unit: String,
     val existing: SubstituteCandidate,
     val suggestion: SubstituteCandidate?,
-    val missingNutrition: Boolean
+    val missingNutrition: Boolean,
+    val suggestionIsReference: Boolean = false
 ) {
     fun proposed(amountInput: String, applySuggestion: Boolean): MealRepairPick? {
         val resolvedAmount = amount ?: amountInput.trim().replace(',', '.').toFloatOrNull()
@@ -28,8 +29,8 @@ internal object MealRepairSupport {
             it.recipeId >= 0L && it.unit.trim().lowercase() in setOf("g", "kg", "dag", "mg", "ml", "l", "litr", "litry") &&
                 UniversalNutritionRepair.identity(it.foodName) in keys
         }
-        val candidates = (UniversalNutritionRepair.localCandidates(matchingRows) +
-            IngredientSubstitutionSupport.defaultLocalCatalog.filter { UniversalNutritionRepair.identity(it.name) in keys })
+        val saved = UniversalNutritionRepair.localCandidates(matchingRows).groupBy { UniversalNutritionRepair.identity(it.name) }
+        val defaults = IngredientSubstitutionSupport.defaultLocalCatalog.filter { UniversalNutritionRepair.identity(it.name) in keys }
             .groupBy { UniversalNutritionRepair.identity(it.name) }
         fun key(item: ResolvedMealIngredientItem) =
             IngredientSubstitutionSupport.normalizeIngredientKey(item.substitution?.originalIngredientName ?: item.originalIngredientName)
@@ -46,8 +47,18 @@ internal object MealRepairSupport {
                 fatPer100g = sub?.fatPer100g ?: profile?.fatPer100g, defaultUnit = unit)
             val target = NutritionRepairTarget(item.ingredientName, existing.barcode, unit)
             val missingNutrition = item in detail.missingMacros
-            val selected = if (missingNutrition) UniversalNutritionRepair.select(target,
-                candidates[UniversalNutritionRepair.identity(item.ingredientName)].orEmpty()).candidate else null
+            val identity = UniversalNutritionRepair.identity(item.ingredientName)
+            val savedMatches = saved[identity].orEmpty().filter {
+                UniversalNutritionRepair.matches(target, it) && UniversalNutritionRepair.values(it).any(UniversalNutritionRepair::known)
+            }
+            val defaultMatches = defaults[identity].orEmpty().filter { UniversalNutritionRepair.matches(target, it) }
+            val reference = if (missingNutrition && savedMatches.isEmpty() && defaultMatches.isEmpty() &&
+                existing.brand.isBlank() && UniversalNutritionRepair.values(existing).none { UniversalNutritionRepair.known(it) }) {
+                MealRepairReferenceFoods.candidate(target)
+            } else null
+            val selected = if (!missingNutrition) null else if (savedMatches.isNotEmpty()) {
+                UniversalNutritionRepair.select(target, savedMatches).candidate
+            } else UniversalNutritionRepair.select(target, defaultMatches).candidate ?: reference
             val suggestion = selected?.let { candidate ->
                 val before = UniversalNutritionRepair.values(existing)
                 val proposed = UniversalNutritionRepair.values(candidate)
@@ -59,7 +70,7 @@ internal object MealRepairSupport {
                 } else null
             }
             MealRepairRow(item, detail.quantityInBaseUnit[item]?.takeIf { it.isFinite() && it > 0f },
-                unit, existing, suggestion, missingNutrition)
+                unit, existing, suggestion, missingNutrition, suggestion != null && selected === reference)
         }
     }
 }

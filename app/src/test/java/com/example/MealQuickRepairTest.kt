@@ -52,4 +52,28 @@ class MealQuickRepairTest {
         assertEquals(row.existing, pick.candidate)
         assertNull(row.suggestion)
     }
+
+    @Test fun referenceFoodsFromReportedMealAreReadyTogetherWithoutReplacingPortions() {
+        val reported = recipe.copy(ingredients = "Pomarańcza — 120 g\nSałata lodowa — 50 g\nOrzechy włoskie — 20 g\nMiód — 10 g\nSok z cytryny — 15 ml")
+        val detail = MealDetailPresentation.build(meal.copy(servings = 1f), reported, emptyList())
+        val catalogWithoutValues = listOf(catalog(name = "Pomarańcza").copy(caloriesPer100g = -1f,
+            proteinPer100g = -1f, carbsPer100g = -1f, fatPer100g = -1f))
+        val picks = MealRepairSupport.build(detail, catalogWithoutValues).mapNotNull { it.proposed("", true) }
+        assertEquals(listOf(120f, 50f, 20f, 10f, 15f), picks.map { it.quantity })
+        assertTrue(picks.all { it.row.suggestionIsReference })
+        assertEquals("ml", picks.last().candidate.defaultUnit)
+        assertEquals(22f * (244f / 236.588f), requireNotNull(picks.last().candidate.caloriesPer100g), .001f)
+    }
+
+    @Test fun referencesDoNotHideSavedOrBrandSpecificResults() {
+        val detail = MealDetailPresentation.build(meal, recipe.copy(ingredients = "Miód — 10 g"), emptyList())
+        val row = MealRepairSupport.build(detail, listOf(catalog(name = "Miód", calories = 320f))).single()
+        assertEquals(320f, requireNotNull(row.suggestion?.caloriesPer100g), 0.001f)
+        assertFalse(row.suggestionIsReference)
+        assertNull(MealRepairSupport.build(detail, listOf(catalog(name = "Miód"), catalog(name = "Miód", calories = 200f))).single().suggestion)
+        assertNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Sok z cytryny z cukrem")))
+        assertNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Miód", barcode = "1234567890123")))
+        assertNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Orzechy włoskie", basis = "ml")))
+        assertNotNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Sałaty lodowej")))
+    }
 }
