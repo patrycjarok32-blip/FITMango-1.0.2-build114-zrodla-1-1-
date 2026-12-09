@@ -23,15 +23,24 @@ internal data class MealRepairRow(
 internal data class MealRepairPick(val row: MealRepairRow, val quantity: Float, val candidate: SubstituteCandidate)
 
 internal object MealRepairSupport {
-    fun build(detail: MealDetailPresentation, catalog: List<RecipeIngredientEntity>): List<MealRepairRow> {
-        val keys = detail.missing.map { UniversalNutritionRepair.identity(it.ingredientName) }.filter { it.isNotBlank() }.toSet()
-        val matchingRows = catalog.filter {
-            it.recipeId >= 0L && it.unit.trim().lowercase() in setOf("g", "kg", "dag", "mg", "ml", "l", "litr", "litry") &&
-                UniversalNutritionRepair.identity(it.foodName) in keys
-        }
-        val saved = UniversalNutritionRepair.localCandidates(matchingRows).groupBy { UniversalNutritionRepair.identity(it.name) }
-        val defaults = IngredientSubstitutionSupport.defaultLocalCatalog.filter { UniversalNutritionRepair.identity(it.name) in keys }
-            .groupBy { UniversalNutritionRepair.identity(it.name) }
+    internal data class Catalog(
+        val saved: Map<String, List<SubstituteCandidate>>,
+        val defaults: Map<String, List<SubstituteCandidate>>,
+    )
+
+    fun index(rows: List<RecipeIngredientEntity>): Catalog {
+        val validUnits = setOf("g", "kg", "dag", "mg", "ml", "l", "litr", "litry")
+        val matchingRows = rows.filter { it.recipeId >= 0L && it.unit.trim().lowercase() in validUnits }
+        return Catalog(
+            UniversalNutritionRepair.localCandidates(matchingRows).groupBy { UniversalNutritionRepair.identity(it.name) },
+            IngredientSubstitutionSupport.defaultLocalCatalog.groupBy { UniversalNutritionRepair.identity(it.name) }
+        )
+    }
+
+    fun build(detail: MealDetailPresentation, catalog: List<RecipeIngredientEntity>): List<MealRepairRow> =
+        build(detail, index(catalog))
+
+    fun build(detail: MealDetailPresentation, catalog: Catalog): List<MealRepairRow> {
         fun key(item: ResolvedMealIngredientItem) =
             IngredientSubstitutionSupport.normalizeIngredientKey(item.substitution?.originalIngredientName ?: item.originalIngredientName)
         val counts = detail.ingredients.groupingBy(::key).eachCount()
@@ -48,10 +57,10 @@ internal object MealRepairSupport {
             val target = NutritionRepairTarget(item.ingredientName, existing.barcode, unit)
             val missingNutrition = item in detail.missingMacros
             val identity = UniversalNutritionRepair.identity(item.ingredientName)
-            val savedMatches = saved[identity].orEmpty().filter {
+            val savedMatches = catalog.saved[identity].orEmpty().filter {
                 UniversalNutritionRepair.matches(target, it) && UniversalNutritionRepair.values(it).any(UniversalNutritionRepair::known)
             }
-            val defaultMatches = defaults[identity].orEmpty().filter { UniversalNutritionRepair.matches(target, it) }
+            val defaultMatches = catalog.defaults[identity].orEmpty().filter { UniversalNutritionRepair.matches(target, it) }
             val reference = if (missingNutrition && savedMatches.isEmpty() && defaultMatches.isEmpty() &&
                 existing.brand.isBlank() && UniversalNutritionRepair.values(existing).none { UniversalNutritionRepair.known(it) }) {
                 MealRepairReferenceFoods.candidate(target)

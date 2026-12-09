@@ -17,7 +17,7 @@ internal data class MealDetailPresentation(
     val batchWeight: Float?,
 ) {
     companion object {
-        fun build(meal: MealPlanEntity, recipe: RecipeEntity?, allRows: List<RecipeIngredientEntity>): MealDetailPresentation {
+        fun build(meal: MealPlanEntity, recipe: RecipeEntity?, allRows: List<RecipeIngredientEntity>, includeLabels: Boolean = true): MealDetailPresentation {
             val scoped = allRows.filter {
                 it.recipeId == recipe?.id || (meal.id > 0L && it.recipeId == -meal.id)
             }
@@ -34,7 +34,7 @@ internal data class MealDetailPresentation(
                 !IngredientSubstitutionSupport.isIgnoredSeasoning(item.ingredientName) &&
                     (quantity[item]?.let { it.isFinite() && it > 0 } != true || item in missingMacros)
             }
-            val labels = resolved.associateWith {
+            val labels = if (!includeLabels) emptyMap() else resolved.associateWith {
                 IngredientSubstitutionSupport.ingredientEnergyLabel(it.ingredientName, it.quantityForMeal, it.unit, structured, it.substitution)
             }
             return MealDetailPresentation(scoped, structured, nutrition, resolved, missing, missingMacros, quantity,

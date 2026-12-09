@@ -14,6 +14,7 @@ class MealUndoStore(private val database: AppDatabase) {
     private data class State(val meal: MealPlanEntity?, val ingredients: List<RecipeIngredientEntity>, val recipe: RecipeEntity?, val baseIngredients: List<RecipeIngredientEntity>)
     private sealed interface Action {
         data class Edit(val id: Long, val recipeId: Long, val before: State, val after: State) : Action
+        data class Edits(val changes: List<Edit>) : Action
         data class AddedMeal(val meal: MealPlanEntity) : Action
         data class AddedIngredient(val mealId: Long, val ingredient: RecipeIngredientEntity) : Action
     }
@@ -39,6 +40,24 @@ class MealUndoStore(private val database: AppDatabase) {
             if (before == after) null else Action.Edit(id, recipeId, before, after)
         }
         if (change != null) record(label, change)
+    }
+
+    /** Apply bulk completion atomically and record a single guarded undo action. */
+    internal suspend fun editMany(ids: List<Long>, label: String, mutation: suspend (Long) -> Boolean): Int = mutex.withLock {
+        val changes = database.withTransaction {
+            val result = mutableListOf<Action.Edit>()
+            for (id in ids.distinct()) {
+                val current = dao.mealPlanById(id) ?: continue
+                val recipeId = dao.recipeForMeal(current)?.id ?: current.recipeId
+                val before = state(id, recipeId)
+                if (!mutation(id)) continue
+                val after = state(id, recipeId)
+                if (before != after) result.add(Action.Edit(id, recipeId, before, after))
+            }
+            result
+        }
+        if (changes.isNotEmpty()) record(label, Action.Edits(changes))
+        changes.size
     }
 
     suspend fun addMeal(label: String, insert: suspend () -> Long): Long = mutex.withLock {
@@ -107,6 +126,7 @@ class MealUndoStore(private val database: AppDatabase) {
                     }
                 }
                 is Action.Edit -> restoreEdit(saved)
+                is Action.Edits -> saved.changes.forEach { restoreEdit(it) }
             }
             Unit
         }

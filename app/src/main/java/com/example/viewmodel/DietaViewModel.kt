@@ -1901,27 +1901,70 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     rows.sortedBy { it.id } == expectedRows.sortedBy { it.id }) {
                     "Posiłek się zmienił. Otwórz uzupełnianie ponownie."
                 }
-                val servings = MealPlannerSupport.safeServings(current.servings)
-                val updates = picks.map { pick ->
-                    val item = pick.row.ingredient
-                    val sub = item.substitution
-                    IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
-                        existingId = sub?.entityId ?: 0L,
-                        mealPlanId = current.id,
-                        originalIngredientName = sub?.originalIngredientName ?: item.originalIngredientName,
-                        originalBaseQuantity = sub?.originalBaseQuantity ?: item.originalBaseQuantity ?: 0f,
-                        originalUnit = sub?.originalUnit ?: item.originalUnit,
-                        candidate = pick.candidate,
-                        baseQuantityPerServing = pick.quantity / servings,
-                        unit = pick.row.unit,
-                    )
-                }
-                updates.forEach { repository.insertIngredient(it) }
-                val refreshed = repository.ingredientsForRecipe(-current.id) + rows.filter { it.recipeId >= 0L }
-                IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, currentRecipe, refreshed)
-                    .calories?.let { repository.updateMealPlan(current.copy(calories = it)) }
+                applyMealRepair(current, currentRecipe, rows, picks)
             }
             onResult(saved, if (saved) null else _mealUndoMessage.value)
+        }
+    }
+
+    private suspend fun applyMealRepair(
+        current: MealPlanEntity,
+        currentRecipe: RecipeEntity?,
+        rows: List<RecipeIngredientEntity>,
+        picks: List<MealRepairPick>,
+    ) {
+        val servings = MealPlannerSupport.safeServings(current.servings)
+        val updates = picks.map { pick ->
+            val item = pick.row.ingredient
+            val sub = item.substitution
+            IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+                existingId = sub?.entityId ?: 0L,
+                mealPlanId = current.id,
+                originalIngredientName = sub?.originalIngredientName ?: item.originalIngredientName,
+                originalBaseQuantity = sub?.originalBaseQuantity ?: item.originalBaseQuantity ?: 0f,
+                originalUnit = sub?.originalUnit ?: item.originalUnit,
+                candidate = pick.candidate,
+                baseQuantityPerServing = pick.quantity / servings,
+                unit = pick.row.unit,
+            )
+        }
+        updates.forEach { repository.insertIngredient(it) }
+        val refreshed = repository.ingredientsForRecipe(-current.id) + rows.filter { it.recipeId >= 0L }
+        IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, currentRecipe, refreshed)
+            .calories?.let { repository.updateMealPlan(current.copy(calories = it)) }
+    }
+
+    internal suspend fun previewMealRepairBatch(): MealRepairBatch {
+        val (recipes, meals, rows) = readNutritionRepairSnapshot()
+        return withContext(kotlinx.coroutines.Dispatchers.Default) { MealRepairBatchSupport.preview(recipes, meals, rows) }
+    }
+
+    internal fun saveMealRepairBatch(entries: List<MealRepairBatchEntry>, onResult: (Int?, String?) -> Unit) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val updated = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val byId = entries.associateBy { it.meal.id }
+                    mealUndoStore.editMany(byId.keys.toList(), "Uzupełniono składniki w jadłospisie") { id ->
+                        val expected = byId.getValue(id)
+                        val current = repository.mealById(id) ?: return@editMany false
+                        if (current != expected.meal) return@editMany false
+                        val recipe = repository.recipeForMeal(current)
+                        fun comparable(value: RecipeEntity?) = value?.copy(imageUrl = "", description = "", isFavorite = false)
+                        if (comparable(recipe) != comparable(expected.recipe)) return@editMany false
+                        val rows = repository.ingredientsForRecipe(-id) + recipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
+                        if (rows.sortedBy { it.id } != expected.rows.sortedBy { it.id }) return@editMany false
+                        applyMealRepair(current, recipe, rows, expected.picks)
+                        true
+                    }
+                }
+                if (updated > 0) refreshShoppingAfterProductChange("Składniki zapisano. Nie udało się odświeżyć listy zakupów.")
+                onResult(updated, null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onResult(null, "Nie udało się zapisać. Żadnego posiłku nie zmieniono.")
+            }
         }
     }
 

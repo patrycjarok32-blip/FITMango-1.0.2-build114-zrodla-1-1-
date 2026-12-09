@@ -130,6 +130,8 @@ internal fun MealPlanScreen(
     val recipeIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()
+    var showMealRepairBatch by remember { mutableStateOf(false) }
+    if (showMealRepairBatch) MealRepairBatchSheet(viewModel) { showMealRepairBatch = false }
     var showAiPlanOptions by remember { mutableStateOf(false) }
     val motion = progressMotionEnabled()
 
@@ -699,6 +701,8 @@ internal fun MealPlanScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     com.example.ui.components.ChangeHistoryCard(viewModel)
+                                    OutlinedButton(onClick = { showMealRepairBatch = true },
+                                        modifier = Modifier.fillMaxWidth().testTag("open_meal_repair_batch")) { Text("Uzupełnij cały jadłospis") }
                                     com.example.ui.components.NutritionAttentionCard(viewModel)
                                     com.example.ui.components.SavedMealSetsCard(viewModel, selectedDayName)
                                     com.example.ui.components.QuickMealsCard(viewModel, selectedDayName)
