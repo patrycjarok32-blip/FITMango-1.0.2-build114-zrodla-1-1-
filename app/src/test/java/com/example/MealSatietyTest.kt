@@ -7,7 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
-import com.example.ui.components.MealSatietyDialog
+import com.example.ui.components.MealSatietyEditor
 import com.example.ui.components.MealSatietyEstimateLine
 import com.example.ui.components.MealSatietyHint
 import com.example.ui.theme.MojaDietaAiTheme
@@ -83,12 +83,12 @@ class MealSatietyTest {
         var result: SatietyBand? = null
         compose.setContent {
             MojaDietaAiTheme {
-                MealSatietyDialog("Zupa", null, false, null, {}, { band, _ -> result = band })
+                MealSatietyEditor("Zupa", null, false, null, {}, { band, _ -> result = band })
             }
         }
         compose.onNodeWithTag("satiety_save").assertIsNotEnabled()
         compose.onNodeWithText("Pamiętam tylko zakres").performClick()
-        compose.onNodeWithTag("satiety_band_TWO_TO_THREE").performClick()
+        compose.onNodeWithTag("satiety_band_TWO_TO_THREE").performScrollTo().performClick()
         compose.runOnIdle { assertNull(result) }
         compose.onNodeWithTag("satiety_save").performClick()
         compose.runOnIdle { assertEquals(SatietyBand.TWO_TO_THREE, result) }
@@ -122,7 +122,7 @@ class MealSatietyTest {
         var result: Int? = null
         compose.setContent {
             MojaDietaAiTheme {
-                MealSatietyDialog("Zupa", null, false, null, {}, { _, exact -> result = exact })
+                MealSatietyEditor("Zupa", null, false, null, {}, { _, exact -> result = exact })
             }
         }
         compose.onNodeWithTag("satiety_save").assertIsNotEnabled()
