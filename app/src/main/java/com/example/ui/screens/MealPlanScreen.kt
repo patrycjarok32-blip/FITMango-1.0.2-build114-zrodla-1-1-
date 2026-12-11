@@ -140,24 +140,36 @@ internal fun MealPlanScreen(
     var selectedDayName by remember(currentDate) { mutableStateOf(today.toString()) }
     val selectedDate = MealPlannerSupport.dateForDay(selectedDayName, today) ?: today
     if (showAiPlanOptions) {
+        val missing = remember(selectedDate, mealPlans) {
+            com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans)
+        }
         AlertDialog(
             onDismissRequest = { showAiPlanOptions = false },
             title = { Text("Generuj z moich przepisów") },
-            text = { Text("Wybierz 1, 3 lub 7 dni. Każdego dnia zaplanujemy 4 posiłki: śniadanie, II śniadanie, obiad i kolację. Korzystamy z Twoich zapisanych przepisów. Jeśli są podobnie dopasowane opcje, wybieramy te rzadziej używane w okolicznych dniach. Uzupełniamy tylko wolne pory, bez zmiany zapisanych posiłków. Działa bez internetu.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (missing.isEmpty()) {
+                        Text("Na ten dzień wszystkie cztery pory są już uzupełnione.")
+                    } else {
+                        Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Dodamy przepisy tylko w brakujących porach. Zapisane i zjedzone posiłki zostaną bez zmian.")
+                }
+            },
             confirmButton = {
                 Column {
+                    TextButton(enabled = !isLoading && missing.isNotEmpty(), onClick = {
+                        showAiPlanOptions = false
+                        viewModel.generateAiMealPlan(selectedDate.toString())
+                    }) { Text("Uzupełnij ten dzień") }
                     TextButton(enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
-                        viewModel.generateAiMealPlan(selectedDayName)
-                    }) { Text("1 dzień") }
+                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3)
+                    }) { Text("Uzupełnij 3 dni") }
                     TextButton(enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDayName, 3)
-                    }) { Text("3 dni") }
-                    TextButton(enabled = !isLoading, onClick = {
-                        showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDayName, 7)
-                    }) { Text("7 dni") }
+                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7)
+                    }) { Text("Uzupełnij 7 dni") }
                 }
             },
             dismissButton = { TextButton(onClick = { showAiPlanOptions = false }) { Text("Anuluj") } }
@@ -357,7 +369,7 @@ internal fun MealPlanScreen(
                     IconButton(onClick = { showAiPlanOptions = true }) {
                         Icon(
                             imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Generuj cztery posiłki z moich przepisów",
+                            contentDescription = "Uzupełnij brakujące posiłki z moich przepisów",
                             tint = GoldAccent
                         )
                     }

@@ -102,4 +102,41 @@ class LocalFourMealPlannerTest {
             .single { it.mealType == "Kolacja" }
         assertEquals(9L, dinner.recipeId)
     }
+
+    @Test fun aFrequentlyChosenTurkeyLunchYieldsToOtherCompatibleMainDishes() {
+        val turkey = recipes[2].copy(title = "Ryż z indykiem", calories = 595)
+        val fish = turkey.copy(id = 8, title = "Dorsz z ziemniakami", category = "Dania główne", calories = 445)
+        val stew = turkey.copy(id = 9, title = "Gulasz warzywny", category = "Main dishes", calories = 760)
+        val tinySoup = turkey.copy(id = 10, title = "Mała zupa", category = "Zupy", calories = 180)
+        val options = recipes.filterNot { it.id == turkey.id } + listOf(turkey, fish, stew, tinySoup)
+        val recent = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
+            recipeId = turkey.id, recipeTitle = turkey.title, calories = turkey.calories)
+        val dinner = MealPlanEntity(dayOfWeek = start.toString(), mealType = "Kolacja",
+            recipeId = 4, recipeTitle = "Sałatka", calories = 400)
+        val first = LocalFourMealPlanner.generate(start, 1, options, listOf(recent, dinner), 1700)
+        val second = LocalFourMealPlanner.generate(start.plusDays(1), 1, options, listOf(recent, dinner) + first, 1700)
+        assertEquals(fish.id, first.single { it.mealType == "Obiad" }.recipeId)
+        assertEquals(stew.id, second.single { it.mealType == "Obiad" }.recipeId)
+        assertTrue(first.none { it.mealType == "Kolacja" })
+    }
+
+    @Test fun uzuplniaTylkoBrakujacePoryWWybranychDniach() {
+        fun entry(date: LocalDate, mealType: String, complete: Boolean = false) =
+            MealPlanEntity(dayOfWeek = date.toString(), mealType = mealType, recipeId = 1,
+                recipeTitle = "Własny posiłek", calories = 400, isCompleted = complete,
+                completedDate = date.toString().takeIf { complete })
+        val tomorrow = start.plusDays(1)
+        val thirdDay = start.plusDays(2)
+        val oldBreakfast = entry(start, "Breakfast", true).copy(dayOfWeek = "Poniedziałek")
+        val todayEntries = listOf(oldBreakfast, entry(start, "Lunch"), entry(start, "Przekąska"))
+        val fullTomorrow = LocalFourMealPlanner.SLOTS.map { entry(tomorrow, it) }
+        val existing = todayEntries + fullTomorrow + entry(thirdDay, "Second breakfast")
+        assertEquals(listOf("II śniadanie", "Kolacja"), LocalFourMealPlanner.missingSlots(start, existing))
+        assertTrue(LocalFourMealPlanner.generate(tomorrow, 1, emptyList(), existing, 1700).isEmpty())
+        val added = LocalFourMealPlanner.generate(start, 3, recipes, existing, 1700)
+        assertEquals(listOf("II śniadanie", "Kolacja"), added.filter { it.dayOfWeek == start.toString() }.map { it.mealType })
+        assertTrue(added.none { it.dayOfWeek == tomorrow.toString() })
+        assertEquals(listOf("Śniadanie", "Obiad", "Kolacja"),
+            added.filter { it.dayOfWeek == thirdDay.toString() }.map { it.mealType })
+    }
 }

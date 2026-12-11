@@ -134,21 +134,21 @@ class TrainingWeekMealsUiTest {
         }
     }
 
-    @Test fun generateButtonPrefersADifferentDinnerWithoutChangingSavedMeals() {
+    @Test fun generateButtonAddsOnlyTheMissingLunchAndRotatesAwayFromTurkey() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()
         val today = LocalDate.now()
-        val dinner = RecipeEntity(title = "Sałatka z tuńczykiem", description = "",
-            ingredients = "Tuńczyk", instructions = "Wymieszaj.", calories = 500,
-            protein = 25, carbs = 30, fat = 17, category = "Kolacja")
+        val turkey = RecipeEntity(title = "Ryż z indykiem", description = "",
+            ingredients = "Ryż, indyk", instructions = "Ugotuj.", calories = 700,
+            protein = 35, carbs = 70, fat = 20, category = "Obiad")
         val alternativeId = runBlocking(Dispatchers.IO) {
-            val previousId = dao.insertRecipe(dinner)
-            val nextId = dao.insertRecipe(dinner.copy(title = "Omlet z warzywami", calories = 520))
-            dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Kolacja",
-                recipeId = previousId, recipeTitle = dinner.title, calories = 500))
-            for (slot in listOf("Śniadanie", "II śniadanie", "Obiad")) {
+            val previousId = dao.insertRecipe(turkey)
+            val nextId = dao.insertRecipe(turkey.copy(title = "Dorsz z ziemniakami", calories = 530, category = "Dania główne"))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Obiad",
+                recipeId = previousId, recipeTitle = turkey.title, calories = 700))
+            for (slot in listOf("Breakfast", "II śniadanie", "Kolacja")) {
                 dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.toString(), mealType = slot,
-                    recipeTitle = "Zapisany posiłek", calories = 400))
+                    recipeTitle = "Zapisany posiłek", calories = 400, isCompleted = true, completedDate = today.toString()))
             }
             nextId
         }
@@ -158,8 +158,8 @@ class TrainingWeekMealsUiTest {
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()
-        waitFor(hasText("Generuj z moich przepisów"))
-        compose.onNodeWithText("1 dzień").performClick()
+        waitFor(hasText("Brakuje: Obiad."))
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.mealPlans.value.any { it.dayOfWeek == today.toString() && it.recipeId == alternativeId }
@@ -167,8 +167,13 @@ class TrainingWeekMealsUiTest {
         val after = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
         assertTrue(after.containsAll(before))
         val added = (after - before.toSet()).single()
-        assertEquals("Kolacja", added.mealType)
+        assertEquals("Obiad", added.mealType)
         assertEquals(alternativeId, added.recipeId)
+
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        waitFor(hasText("Na ten dzień wszystkie cztery pory są już uzupełnione."))
+        compose.onNodeWithText("Uzupełnij ten dzień").assertIsNotEnabled()
     }
 
     private fun waitFor(matcher: SemanticsMatcher) {
