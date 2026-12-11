@@ -50,4 +50,56 @@ class LocalFourMealPlannerTest {
         assertEquals(4, result.size)
         assertTrue(result.all { it.recipeId == 1L })
     }
+
+    @Test fun independentDailyRunsRotateAgainstThePersistedPlanAndCanEventuallyReuse() {
+        val alternatives = recipes + recipes.last().copy(id = 8L, title = "Omlet", calories = 460)
+        val saved = mutableListOf<MealPlanEntity>()
+        repeat(3) { offset ->
+            val date = start.plusDays(offset.toLong())
+            val result = LocalFourMealPlanner.generate(date, 1, alternatives, saved.toList(), 1700)
+            saved += result
+            assertEquals(4, saved.count { it.dayOfWeek == date.toString() })
+        }
+        assertEquals(listOf(4L, 8L, 4L), saved.filter { it.mealType == "Kolacja" }.map { it.recipeId })
+    }
+
+    @Test fun oneWeeklyRunAlsoRotatesAndPreservesDatedNeighbors() {
+        val alternatives = recipes + listOf(
+            recipes.last().copy(id = 8L, title = "Omlet", calories = 460),
+            recipes.last().copy(id = 9L, title = "Zapiekanka", calories = 470, category = "Kolacje")
+        )
+        val existing = MealPlanEntity(dayOfWeek = start.plusDays(1).toString(), mealType = "Kolacja",
+            recipeId = 4, recipeTitle = "Sałatka", calories = 400, isCompleted = true)
+        val result = LocalFourMealPlanner.generate(start, 7, alternatives, listOf(existing), 1700)
+        assertEquals(27, result.size)
+        val dinners = result.filter { it.mealType == "Kolacja" }
+        assertEquals(listOf(8L, 9L), dinners.take(2).map { it.recipeId })
+        assertTrue(dinners.none { it.dayOfWeek == existing.dayOfWeek })
+        assertEquals(setOf(4L, 8L, 9L), dinners.map { it.recipeId }.toSet())
+    }
+
+    @Test fun diversityDoesNotReplaceAReasonableDinnerWithAPoorFitOrTheWrongCategory() {
+        val recent = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Kolacja",
+            recipeId = 4, recipeTitle = "Sałatka", calories = 400)
+        val alternatives = recipes + listOf(
+            recipes.last().copy(id = 8, title = "Mała porcja", calories = 90),
+            recipes.last().copy(id = 9, title = "Kanapka na śniadanie", calories = 425, category = "Śniadanie"),
+            recipes.last().copy(id = 10, title = "Bez kcal", calories = 0)
+        )
+        val dinner = LocalFourMealPlanner.generate(start, 1, alternatives, listOf(recent), 1700)
+            .single { it.mealType == "Kolacja" }
+        assertEquals(4L, dinner.recipeId)
+    }
+
+    @Test fun aReimportedSameTitleDoesNotCountAsADifferentDinner() {
+        val recent = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Kolacja",
+            recipeId = 40, recipeTitle = "  SAŁATKA ", calories = 400)
+        val alternatives = recipes + listOf(
+            recipes.last().copy(id = 8, title = "Sałatka", calories = 425),
+            recipes.last().copy(id = 9, title = "Omlet", calories = 470)
+        )
+        val dinner = LocalFourMealPlanner.generate(start, 1, alternatives, listOf(recent), 1700)
+            .single { it.mealType == "Kolacja" }
+        assertEquals(9L, dinner.recipeId)
+    }
 }

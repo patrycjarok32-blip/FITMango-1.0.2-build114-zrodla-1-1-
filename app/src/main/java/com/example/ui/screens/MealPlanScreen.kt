@@ -143,7 +143,7 @@ internal fun MealPlanScreen(
         AlertDialog(
             onDismissRequest = { showAiPlanOptions = false },
             title = { Text("Generuj z moich przepisów") },
-            text = { Text("Wybierz 1, 3 lub 7 dni. Każdego dnia zaplanujemy 4 posiłki: śniadanie, II śniadanie, obiad i kolację. Wykorzystamy wyłącznie przepisy z Twojej bazy. Istniejące posiłki pozostaną bez zmian; uzupełnimy tylko brakujące pory. Generowanie działa bez internetu.") },
+            text = { Text("Wybierz 1, 3 lub 7 dni. Każdego dnia zaplanujemy 4 posiłki: śniadanie, II śniadanie, obiad i kolację. Korzystamy z Twoich zapisanych przepisów. Jeśli są podobnie dopasowane opcje, wybieramy te rzadziej używane w okolicznych dniach. Uzupełniamy tylko wolne pory, bez zmiany zapisanych posiłków. Działa bez internetu.") },
             confirmButton = {
                 Column {
                     TextButton(enabled = !isLoading, onClick = {

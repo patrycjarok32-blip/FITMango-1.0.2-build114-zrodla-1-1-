@@ -540,12 +540,15 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         _mealPlanError.value = null
         viewModelScope.launch {
             try {
-                val available = repository.allRecipes.first()
-                val existing = repository.allMealPlans.first()
                 val target = (userProfile.value?.targetCalories ?: 2000).coerceAtLeast(1)
-                val additions = LocalFourMealPlanner.generate(start, days, available, existing, target)
-                if (additions.isNotEmpty()) repository.insertMealPlans(additions)
-                else _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
+                val db = AppDatabase.getDatabase(getApplication<Application>())
+                val saved = db.withTransaction {
+                    val additions = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
+                        db.dietaDao().mealPlansDirect(), target)
+                    if (additions.isNotEmpty()) repository.insertMealPlans(additions)
+                    additions.isNotEmpty()
+                }
+                if (!saved) _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 _mealPlanError.value = e.message ?: "Nie udało się wygenerować jadłospisu z Twojej bazy przepisów."

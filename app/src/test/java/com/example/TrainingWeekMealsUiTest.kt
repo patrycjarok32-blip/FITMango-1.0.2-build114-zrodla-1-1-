@@ -134,6 +134,43 @@ class TrainingWeekMealsUiTest {
         }
     }
 
+    @Test fun generateButtonPrefersADifferentDinnerWithoutChangingSavedMeals() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now()
+        val dinner = RecipeEntity(title = "Sałatka z tuńczykiem", description = "",
+            ingredients = "Tuńczyk", instructions = "Wymieszaj.", calories = 500,
+            protein = 25, carbs = 30, fat = 17, category = "Kolacja")
+        val alternativeId = runBlocking(Dispatchers.IO) {
+            val previousId = dao.insertRecipe(dinner)
+            val nextId = dao.insertRecipe(dinner.copy(title = "Omlet z warzywami", calories = 520))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Kolacja",
+                recipeId = previousId, recipeTitle = dinner.title, calories = 500))
+            for (slot in listOf("Śniadanie", "II śniadanie", "Obiad")) {
+                dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.toString(), mealType = slot,
+                    recipeTitle = "Zapisany posiłek", calories = 400))
+            }
+            nextId
+        }
+        val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        waitFor(hasText("Generuj z moich przepisów"))
+        compose.onNodeWithText("1 dzień").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.dayOfWeek == today.toString() && it.recipeId == alternativeId }
+        }
+        val after = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        assertTrue(after.containsAll(before))
+        val added = (after - before.toSet()).single()
+        assertEquals("Kolacja", added.mealType)
+        assertEquals(alternativeId, added.recipeId)
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
