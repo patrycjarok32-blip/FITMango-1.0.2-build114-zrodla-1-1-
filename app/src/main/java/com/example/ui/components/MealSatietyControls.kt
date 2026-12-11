@@ -2,12 +2,15 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,39 +20,69 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.MealSatietyEstimate
+import com.example.viewmodel.MealSatietyNote
+import com.example.viewmodel.MealSatietySupport
+import com.example.viewmodel.formatSatietyDuration
 import com.example.viewmodel.SatietyBand
 import com.example.viewmodel.SatietySummary
 
 @Composable
 internal fun MealSatietyDialog(
     mealTitle: String,
-    current: SatietyBand?,
+    current: MealSatietyNote?,
     saving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onSave: (SatietyBand?) -> Unit,
+    onSave: (SatietyBand?, Int?) -> Unit,
 ) {
-    var picked by rememberSaveable(mealTitle, current) { mutableStateOf(current) }
+    val oldMinutes = current?.exactMinutes
+    var exact by rememberSaveable(mealTitle, current?.band, oldMinutes) {
+        mutableStateOf(current == null || oldMinutes != null)
+    }
+    var picked by rememberSaveable(mealTitle, current?.band, oldMinutes) { mutableStateOf(current?.band) }
+    var hours by rememberSaveable(mealTitle, oldMinutes) { mutableStateOf(oldMinutes?.let { (it / 60).toString() }.orEmpty()) }
+    var minutes by rememberSaveable(mealTitle, oldMinutes) { mutableStateOf(oldMinutes?.let { (it % 60).toString() }.orEmpty()) }
+    val elapsed = MealSatietySupport.durationMinutes(hours, minutes)
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("Po jakim czasie wrócił głód?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(mealTitle, style = MaterialTheme.typography.titleSmall)
-                Text("Policz od końca posiłku. Jeśli głód jeszcze nie wrócił lub po drodze coś zjadłaś, zostaw wpis pusty.")
-                SatietyBand.entries.forEach { band ->
-                    FilterChip(
-                        modifier = Modifier.fillMaxWidth().testTag("satiety_band_" + band.name),
-                        selected = band == picked,
-                        enabled = !saving,
-                        onClick = { picked = band },
-                        label = { Text(band.label) },
-                    )
+                Text("Policz od końca posiłku do pierwszego wyraźnego głodu. Jeśli po drodze coś zjadłaś, pomiń obserwację.")
+                FilterChip(selected = exact, enabled = !saving, onClick = { exact = true },
+                    label = { Text("Znam godziny i minuty") })
+                FilterChip(selected = !exact, enabled = !saving, onClick = { exact = false },
+                    label = { Text("Pamiętam tylko zakres") })
+                if (exact) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = hours, onValueChange = { hours = it.filter(Char::isDigit).take(2) },
+                            modifier = Modifier.weight(1f).testTag("satiety_hours"), label = { Text("Godziny") },
+                            singleLine = true, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit).take(2) },
+                            modifier = Modifier.weight(1f).testTag("satiety_minutes"), label = { Text("Minuty") },
+                            singleLine = true, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
+                    if (elapsed == null && (hours.isNotEmpty() || minutes.isNotEmpty())) {
+                        Text("Podaj od 1 minuty do 24 godzin. W polu „Minuty” wpisz od 0 do 59.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    SatietyBand.entries.forEach { band ->
+                        FilterChip(
+                            modifier = Modifier.fillMaxWidth().testTag("satiety_band_" + band.name),
+                            selected = band == picked,
+                            enabled = !saving,
+                            onClick = { picked = band },
+                            label = { Text(band.label) },
+                        )
+                    }
                 }
                 if (current != null) {
-                    TextButton(enabled = !saving, onClick = { onSave(null) }) { Text("Usuń obserwację") }
+                    TextButton(enabled = !saving, onClick = { onSave(null, null) }) { Text("Usuń obserwację") }
                 }
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
@@ -57,8 +90,11 @@ internal fun MealSatietyDialog(
         confirmButton = {
             TextButton(
                 modifier = Modifier.testTag("satiety_save"),
-                enabled = !saving && picked != null,
-                onClick = { picked?.let { onSave(it) } },
+                enabled = !saving && (if (exact) elapsed != null else picked != null),
+                onClick = {
+                    if (exact) elapsed?.let { onSave(null, it) }
+                    else picked?.let { onSave(it, null) }
+                },
             ) { Text(if (saving) "Zapisuję…" else "Zapisz") }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Anuluj") } },
@@ -68,14 +104,23 @@ internal fun MealSatietyDialog(
 @Composable
 internal fun MealSatietyHint(summary: SatietySummary, modifier: Modifier = Modifier) {
     if (summary.count == 0) return
+    val observedRange = summary.observedRange
+    val lastExact = summary.lastExactMinutes
     val line = when {
+        observedRange != null -> {
+            val from = formatSatietyDuration(observedRange.first)
+            val to = formatSatietyDuration(observedRange.last)
+            "Po tej porcji: ${if (from == to) from else "$from – $to"} (${summary.exactCount} zapisów z minutami)."
+        }
+        lastExact != null -> "Ostatni zapis: głód wrócił po ${formatSatietyDuration(lastExact)}."
         summary.typical != null -> "Podobna porcja: zwykle ${summary.typical.label.lowercase()} do powrotu głodu."
         summary.count < 3 && summary.last != null -> "Ostatnio: ${summary.last.label.lowercase()} do powrotu głodu."
         else -> "Czas sytości po tej porcji był różny."
     }
     Column(modifier.testTag("satiety_hint"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("Twoje obserwacje", style = MaterialTheme.typography.labelLarge)
         Text(line, style = MaterialTheme.typography.bodyMedium)
-        Text("Twoje obserwacje: ${summary.count}. To nie prognoza.", style = MaterialTheme.typography.bodySmall,
+        Text("Zapisów dla tej porcji: ${summary.count}. To nie prognoza.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -84,7 +129,7 @@ internal fun MealSatietyHint(summary: SatietySummary, modifier: Modifier = Modif
 internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: Modifier = Modifier) {
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            if (estimate != null) "Szacowana sytość: ${estimate.range}"
+            if (estimate != null) "Szacunek z porcji: ${estimate.range}"
             else "Czas sytości: nie można oszacować z danych tej porcji.",
             style = MaterialTheme.typography.labelLarge,
         )

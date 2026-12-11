@@ -9,6 +9,7 @@ import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 import com.example.ui.components.MealSatietyDialog
 import com.example.ui.components.MealSatietyEstimateLine
+import com.example.ui.components.MealSatietyHint
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.MealSatietyEstimate
 import com.example.viewmodel.MealPlannerSupport
@@ -18,6 +19,7 @@ import com.example.viewmodel.MealSatietyJournal
 import com.example.viewmodel.MealSatietyNote
 import com.example.viewmodel.MealSatietySupport
 import com.example.viewmodel.SatietyBand
+import com.example.viewmodel.SatietySummary
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -79,10 +81,11 @@ class MealSatietyTest {
         var result: SatietyBand? = null
         compose.setContent {
             MojaDietaAiTheme {
-                MealSatietyDialog("Zupa", null, false, null, {}, { result = it })
+                MealSatietyDialog("Zupa", null, false, null, {}, { band, _ -> result = band })
             }
         }
         compose.onNodeWithTag("satiety_save").assertIsNotEnabled()
+        compose.onNodeWithText("Pamiętam tylko zakres").performClick()
         compose.onNodeWithTag("satiety_band_TWO_TO_THREE").performClick()
         compose.runOnIdle { assertNull(result) }
         compose.onNodeWithTag("satiety_save").performClick()
@@ -113,13 +116,87 @@ class MealSatietyTest {
         assertTrue(sameCaloriesLessProtein.minimumMinutes < sameCaloriesMoreProtein.minimumMinutes)
     }
 
+    @Test fun actualMinutesAreOnlySavedAfterConfirmation() {
+        var result: Int? = null
+        compose.setContent {
+            MojaDietaAiTheme {
+                MealSatietyDialog("Zupa", null, false, null, {}, { _, exact -> result = exact })
+            }
+        }
+        compose.onNodeWithTag("satiety_save").assertIsNotEnabled()
+        compose.onNodeWithTag("satiety_hours").performTextInput("2")
+        compose.onNodeWithTag("satiety_minutes").performTextInput("15")
+        compose.runOnIdle { assertNull(result) }
+        compose.onNodeWithTag("satiety_save").performClick()
+        compose.runOnIdle { assertEquals(135, result) }
+    }
+
+    @Test fun legacyBandsAreNotConvertedToMinuteObservations() {
+        val band = SatietyBand.TWO_TO_THREE
+        val notes = listOf(
+            MealSatietyNote("a", "base", band, 135),
+            MealSatietyNote("b", "base", band, 158),
+            MealSatietyNote("c", "base", band),
+            MealSatietyNote("d", "base", band, 122),
+            MealSatietyNote("deleted", "base", band, 178),
+        )
+        val two = MealSatietySupport.summarize(notes, "base", setOf("a", "b", "c"))
+        assertEquals(2, two.exactCount)
+        assertEquals(135, two.lastExactMinutes)
+        assertNull(two.observedRange)
+        val three = MealSatietySupport.summarize(notes, "base", setOf("a", "b", "c", "d"))
+        assertEquals(3, three.exactCount)
+        assertEquals(122..158, three.observedRange)
+    }
+
+    @Test fun minuteInputRejectsInvalidDurations() {
+        assertNull(MealSatietySupport.durationMinutes("", ""))
+        assertNull(MealSatietySupport.durationMinutes("1", "60"))
+        assertNull(MealSatietySupport.durationMinutes("24", "1"))
+        assertNull(MealSatietySupport.durationMinutes("0", "0"))
+        assertEquals(135, MealSatietySupport.durationMinutes("2", "15"))
+        assertEquals(30, MealSatietySupport.durationMinutes("", "30"))
+        assertEquals(60, MealSatietySupport.durationMinutes("1", ""))
+    }
+
+    @Test fun journalReadsLegacyEntryAndPersistsMinuteObservation() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("FITMangoMealSatiety", Context.MODE_PRIVATE)
+        prefs.edit().putString("journal_v1", """[{"entry":"legacy","meal":"base","band":"TWO_TO_THREE"}]""").commit()
+        try {
+            val journal = MealSatietyJournal(context)
+            assertNull(journal.read().single().exactMinutes)
+            journal.record("precise", "base", null, 135)
+            val rows = MealSatietyJournal(context).read()
+            assertEquals("2 godz. 15 min", rows.first().durationLabel)
+            assertEquals(SatietyBand.TWO_TO_THREE, rows.last().band)
+            assertNull(rows.last().exactMinutes)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test fun observedTimeIsLabelledSeparatelyFromAnEstimate() {
+        compose.setContent {
+            MojaDietaAiTheme {
+                androidx.compose.foundation.layout.Column {
+                    MealSatietyEstimateLine(estimateMealSatiety(ScaledMealNutrition(480, 25, 52, 16)))
+                    MealSatietyHint(SatietySummary(1, null, SatietyBand.TWO_TO_THREE, 135, exactCount = 1))
+                }
+            }
+        }
+        compose.onNodeWithText("Szacunek z porcji: 2 godz. – 3 godz. 30 min").assertExists()
+        compose.onNodeWithText("Twoje obserwacje").assertExists()
+        compose.onNodeWithText("Ostatni zapis: głód wrócił po 2 godz. 15 min.").assertExists()
+    }
+
     @Test fun automaticTimeShowsWithoutAnyPriorObservations() {
         compose.setContent {
             MojaDietaAiTheme {
                 MealSatietyEstimateLine(estimateMealSatiety(ScaledMealNutrition(480, 25, 52, 16)))
             }
         }
-        compose.onNodeWithText("Szacowana sytość: 2 godz. – 3 godz. 30 min").assertExists()
+        compose.onNodeWithText("Szacunek z porcji: 2 godz. – 3 godz. 30 min").assertExists()
         compose.onNodeWithText("Dla tej porcji: 480 kcal · 25 g białka.").assertExists()
         compose.onNodeWithText("Od końca posiłku.", substring = true).assertExists()
     }

@@ -811,11 +811,11 @@ internal fun MealPlanScreen(
                         }
                         val occurrence = remember(meal) { MealSatietySupport.occurrence(meal) }
                         if (occurrence != null && satietyNotes != null) {
-                            val band = satietyNotes?.firstOrNull { it.occurrence == occurrence }?.band
+                            val note = satietyNotes?.firstOrNull { it.occurrence == occurrence }
                             TextButton(
                                 onClick = { satietyMealId = meal.id; satietySaveError = null },
                                 modifier = Modifier.testTag("meal_satiety_${meal.id}"),
-                            ) { Text(if (band == null) "Zapisz czas sytości" else "Sytość: ${band.label} · edytuj") }
+                            ) { Text(if (note == null) "Zapisz, kiedy wrócił głód" else "Twój zapis: ${note.durationLabel} · edytuj") }
                         }
                         com.example.ui.components.CopyMealButton(viewModel, meal)
                     } }
@@ -830,11 +830,11 @@ internal fun MealPlanScreen(
         val current = satietyNotes?.firstOrNull { it.occurrence == occurrence }
         if (occurrence != null) MealSatietyDialog(
             mealTitle = satietyMeal.recipeTitle,
-            current = current?.band,
+            current = current,
             saving = savingSatiety,
             error = satietySaveError,
             onDismiss = { satietyMealId = null },
-            onSave = { band ->
+            onSave = { band, minutes ->
                 if (!savingSatiety) {
                     savingSatiety = true
                     satietySaveError = null
@@ -844,7 +844,7 @@ internal fun MealPlanScreen(
                                 MealSatietySupport.comparable(
                                     satietyMeal, recipes.firstOrNull { it.id == satietyMeal.recipeId }, recipeIngredients)
                             }
-                            satietyNotes = satietyJournal.record(occurrence, comparable, band)
+                            satietyNotes = satietyJournal.record(occurrence, comparable, band, minutes)
                             satietyMealId = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled

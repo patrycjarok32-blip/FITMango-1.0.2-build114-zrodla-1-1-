@@ -28,13 +28,13 @@ internal data class MealSatietyEstimate(
     val range: String
         get() = if (minimumMinutes % 60 == 0 && maximumMinutes % 60 == 0) {
             "${minimumMinutes / 60}–${maximumMinutes / 60} godz."
-        } else "${formatTime(minimumMinutes)} – ${formatTime(maximumMinutes)}"
+        } else "${formatSatietyDuration(minimumMinutes)} – ${formatSatietyDuration(maximumMinutes)}"
+}
 
-    private fun formatTime(minutes: Int): String = when {
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0 -> "${minutes / 60} godz."
-        else -> "${minutes / 60} godz. ${minutes % 60} min"
-    }
+internal fun formatSatietyDuration(minutes: Int): String = when {
+    minutes < 60 -> "$minutes min"
+    minutes % 60 == 0 -> "${minutes / 60} godz."
+    else -> "${minutes / 60} godz. ${minutes % 60} min"
 }
 
 private val mealSatietyRanges = listOf(
@@ -59,18 +59,43 @@ internal enum class SatietyBand(val label: String) {
     ONE_TO_TWO("1–2 godz."),
     TWO_TO_THREE("2–3 godz."),
     THREE_TO_FOUR("3–4 godz."),
-    FOUR_PLUS("4 godz. lub dłużej"),
+    FOUR_PLUS("4 godz. lub dłużej");
+
+    companion object {
+        fun fromMinutes(minutes: Int): SatietyBand = when {
+            minutes < 60 -> UNDER_ONE
+            minutes < 120 -> ONE_TO_TWO
+            minutes < 180 -> TWO_TO_THREE
+            minutes < 240 -> THREE_TO_FOUR
+            else -> FOUR_PLUS
+        }
+    }
 }
 
 internal data class MealSatietyNote(
     val occurrence: String,
     val comparable: String?,
     val band: SatietyBand,
+    val exactMinutes: Int? = null,
+) {
+    val durationLabel: String get() = exactMinutes?.let(::formatSatietyDuration) ?: band.label
+}
+
+internal data class SatietySummary(
+    val count: Int, val typical: SatietyBand?, val last: SatietyBand? = null,
+    val lastExactMinutes: Int? = null,
+    val observedRange: IntRange? = null,
+    val exactCount: Int = 0,
 )
 
-internal data class SatietySummary(val count: Int, val typical: SatietyBand?, val last: SatietyBand? = null)
-
 internal object MealSatietySupport {
+    fun durationMinutes(hours: String, minutes: String): Int? {
+        if (hours.isBlank() && minutes.isBlank()) return null
+        val h = hours.ifBlank { "0" }.toIntOrNull()?.takeIf { it in 0..24 } ?: return null
+        val m = minutes.ifBlank { "0" }.toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+        return (60 * h + m).takeIf { it in 1..1440 }
+    }
+
     /** Tie a note to the logged portion, not the displayed day or the recipe name alone. */
     fun occurrence(meal: MealPlanEntity): String? {
         val day = meal.completedDate ?: return null
@@ -100,7 +125,11 @@ internal object MealSatietySupport {
                 val lower = it[(it.size - 1) / 2]
                 lower.takeIf { band -> band == it[it.size / 2] }
             }
-        return SatietySummary(values.size, typical, recent.firstOrNull()?.band)
+        // Old self-reported ranges stay ranges: never use their midpoints as minute observations.
+        val exact = recent.mapNotNull { it.exactMinutes }
+        val observed = if (exact.size >= 3) exact.min()..exact.max() else null
+        val last = recent.firstOrNull()
+        return SatietySummary(values.size, typical, last?.band, last?.exactMinutes, observed, exact.size)
     }
 
     private fun fingerprint(parts: List<Any>): String {
@@ -119,14 +148,20 @@ internal class MealSatietyJournal(context: Context) {
 
     suspend fun read(): List<MealSatietyNote> = withContext(Dispatchers.IO) { mutex.withLock { readLocked() } }
 
-    suspend fun record(occurrence: String, comparable: String?, band: SatietyBand?): List<MealSatietyNote> =
+    suspend fun record(
+        occurrence: String, comparable: String?, band: SatietyBand?, exactMinutes: Int? = null,
+    ): List<MealSatietyNote> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val old = readLocked().filterNot { it.occurrence == occurrence }
-                val rows = if (band == null) old else (listOf(MealSatietyNote(occurrence, comparable, band)) + old).take(300)
+                require(exactMinutes == null || exactMinutes in 1..1440)
+                val savedBand = exactMinutes?.let { SatietyBand.fromMinutes(it) } ?: band
+                val rows = if (savedBand == null) old
+                    else (listOf(MealSatietyNote(occurrence, comparable, savedBand, exactMinutes)) + old).take(300)
                 val body = JSONArray().apply {
                     rows.forEach { row -> put(JSONObject().put("entry", row.occurrence)
-                        .put("meal", row.comparable ?: JSONObject.NULL).put("band", row.band.name)) }
+                        .put("meal", row.comparable ?: JSONObject.NULL).put("band", row.band.name)
+                        .put("minutes", row.exactMinutes ?: JSONObject.NULL)) }
                 }
                 check(app.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, body.toString()).commit())
                 rows
@@ -139,7 +174,8 @@ internal class MealSatietyJournal(context: Context) {
         return (0 until body.length()).map { index ->
             val row = body.getJSONObject(index)
             MealSatietyNote(row.getString("entry"), if (row.isNull("meal")) null else row.getString("meal"),
-                SatietyBand.valueOf(row.getString("band")))
+                SatietyBand.valueOf(row.getString("band")),
+                row.optInt("minutes", -1).takeIf { it in 1..1440 })
         }
     }
 
