@@ -21,6 +21,9 @@ pluginManagement {
     System.getenv("FITMANGO_COMPOSE_MAVEN")?.let { composeMaven ->
       maven(composeMaven) {
         name = "VerifiedLocalComposeCompiler"
+        // The CI prefetch verifies and supplies Gradle metadata for this exact version.
+        // Read it directly rather than first resolving the Maven POM and its BOM.
+        metadataSources { gradleMetadata() }
         content { includeModule("org.jetbrains.kotlin", "compose-compiler-gradle-plugin") }
       }
     }
