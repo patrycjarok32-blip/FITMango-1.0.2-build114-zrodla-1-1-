@@ -11,6 +11,7 @@ import com.example.ui.components.MealSatietyDialog
 import com.example.ui.components.MealSatietyEstimateLine
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.MealSatietyEstimate
+import com.example.viewmodel.MealPlannerSupport
 import com.example.viewmodel.ScaledMealNutrition
 import com.example.viewmodel.estimateMealSatiety
 import com.example.viewmodel.MealSatietyJournal
@@ -89,13 +90,27 @@ class MealSatietyTest {
     }
 
     @Test fun automaticEstimateUsesTheActualPortionAndDoesNotGuessMissingData() {
-        val small = ScaledMealNutrition(210, 10, 22, 9)
-        val larger = ScaledMealNutrition(480, 25, 52, 16)
-        assertEquals(MealSatietyEstimate.LIGHT, estimateMealSatiety(small))
-        assertEquals(MealSatietyEstimate.SUBSTANTIAL, estimateMealSatiety(larger))
-        assertEquals(MealSatietyEstimate.MIDDLE, estimateMealSatiety(larger.copy(protein = 8)))
-        assertNull(estimateMealSatiety(larger.copy(protein = null)))
-        assertNull(estimateMealSatiety(larger.copy(isPartial = true)))
+        val half = MealPlannerSupport.calculateScaledNutrition(meal.copy(servings = .5f), recipe)
+        val one = MealPlannerSupport.calculateScaledNutrition(meal, recipe)
+        val two = MealPlannerSupport.calculateScaledNutrition(meal.copy(servings = 2f), recipe)
+        assertEquals(MealSatietyEstimate(60, 150, 160, 13), estimateMealSatiety(half))
+        assertEquals(MealSatietyEstimate(90, 180, 320, 25), estimateMealSatiety(one))
+        assertEquals(MealSatietyEstimate(180, 240, 640, 50), estimateMealSatiety(two))
+        assertNull(estimateMealSatiety(one.copy(protein = null)))
+        assertNull(estimateMealSatiety(one.copy(calories = null)))
+        assertNull(estimateMealSatiety(one.copy(isPartial = true)))
+        assertNull(estimateMealSatiety(one.copy(protein = 100)))
+    }
+
+    @Test fun commonMealsPreviouslyCollapsedIntoSameBandNowDiffer() {
+        fun estimate(calories: Int, protein: Int) =
+            requireNotNull(estimateMealSatiety(ScaledMealNutrition(calories, protein, 40, 10)))
+        val examples = listOf(estimate(240, 7), estimate(320, 20), estimate(405, 30), estimate(650, 16))
+        assertEquals(listOf(60, 90, 120, 150), examples.map { it.minimumMinutes })
+        assertTrue(examples.zipWithNext().all { (left, right) -> left.maximumMinutes > right.minimumMinutes })
+        val sameCaloriesLessProtein = estimate(320, 5)
+        val sameCaloriesMoreProtein = estimate(320, 30)
+        assertTrue(sameCaloriesLessProtein.minimumMinutes < sameCaloriesMoreProtein.minimumMinutes)
     }
 
     @Test fun automaticTimeShowsWithoutAnyPriorObservations() {
@@ -104,7 +119,8 @@ class MealSatietyTest {
                 MealSatietyEstimateLine(estimateMealSatiety(ScaledMealNutrition(480, 25, 52, 16)))
             }
         }
-        compose.onNodeWithText("Szacowana sytość: 2–4 godz.").assertExists()
+        compose.onNodeWithText("Szacowana sytość: 2 godz. – 3 godz. 30 min").assertExists()
+        compose.onNodeWithText("Dla tej porcji: 480 kcal · 25 g białka.").assertExists()
         compose.onNodeWithText("Od końca posiłku.", substring = true).assertExists()
     }
 

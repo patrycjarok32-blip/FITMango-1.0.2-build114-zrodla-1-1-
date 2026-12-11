@@ -85,12 +85,20 @@ internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: M
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             if (estimate != null) "Szacowana sytość: ${estimate.range}"
-            else "Czas sytości: za mało danych o porcji.",
+            else "Czas sytości: nie można oszacować z danych tej porcji.",
             style = MaterialTheme.typography.labelLarge,
         )
-        if (estimate != null) Text(
-            "Od końca posiłku. Szacunek z kalorii i białka; możesz zgłodnieć wcześniej lub później.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (estimate != null) {
+            Text(
+                "Dla tej porcji: ${estimate.calories} kcal · ${estimate.proteinGrams} g białka.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Od końca posiłku. Głód może wrócić wcześniej lub później.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
