@@ -27,9 +27,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], qualifiers = "w360dp-h800dp")
+@Config(sdk = [36], qualifiers = "w390dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MealSatietyTest {
     @get:Rule val compose = createComposeRule()
     private val day = "2026-12-07"
