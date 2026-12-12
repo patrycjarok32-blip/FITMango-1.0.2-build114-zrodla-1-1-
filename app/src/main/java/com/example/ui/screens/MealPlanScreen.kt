@@ -220,11 +220,11 @@ internal fun MealPlanScreen(
     var satietyMealId by rememberSaveable(selectedDayName) { mutableStateOf<Long?>(null) }
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
-    val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName == currentDate) {
+    val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName) {
         mutableStateOf<Map<Long, MealSatietyEstimate?>>(emptyMap())
     }
     LaunchedEffect(eatenSatiety) {
-        if (!showEatenHistory || selectedDayName != currentDate) return@LaunchedEffect
+        if (!showEatenHistory) return@LaunchedEffect
         eatenSatiety.value = withContext(Dispatchers.Default) {
             eatenMeals.associate { meal ->
                 val recipe = recipes.firstOrNull { it.id == meal.recipeId }
@@ -232,6 +232,13 @@ internal fun MealPlanScreen(
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
                 meal.id to estimateMealSatiety(nutrition)
             }
+        }
+    }
+    var satietyNow by remember(showEatenHistory) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(showEatenHistory) {
+        if (showEatenHistory) while (true) {
+            satietyNow = System.currentTimeMillis()
+            delay(60_000L - satietyNow % 60_000L)
         }
     }
     val nextSatietyMeal = remainingMeals.firstOrNull()
@@ -834,6 +841,12 @@ internal fun MealPlanScreen(
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
                         if (eatenSatiety.value.containsKey(meal.id)) {
                             MealSatietyEstimateLine(eatenSatiety.value[meal.id], Modifier.padding(top = 4.dp))
+                        }
+                        androidx.compose.runtime.key(meal.id) {
+                            com.example.ui.components.MealSatietyCountdown(
+                                meal.completedAtMillis, eatenSatiety.value[meal.id], satietyNow,
+                                onSaveTime = { h, m, done -> viewModel.saveMealFinishTime(meal, h, m, done) },
+                            )
                         }
                         val occurrence = remember(meal) { MealSatietySupport.occurrence(meal) }
                         if (occurrence != null && satietyNotes != null) {

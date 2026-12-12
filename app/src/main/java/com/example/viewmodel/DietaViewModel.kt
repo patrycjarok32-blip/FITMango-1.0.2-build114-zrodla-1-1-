@@ -1495,7 +1495,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val date = MealPlannerSupport.dateForDay(latest.dayOfWeek)?.toString()
                     ?: error("Nieprawidłowy dzień posiłku.")
                 repository.updateMealPlan(latest.copy(servings = servings, calories = calories,
-                    isCompleted = true, completedDate = date))
+                    isCompleted = true, completedDate = date,
+                    completedAtMillis = MealSatietyClock.markedNow(date, System.currentTimeMillis(),
+                        java.time.ZoneId.systemDefault(), latest.completedAtMillis.takeIf { latest.isCompleted && latest.completedDate == date })))
             }
             onResult(saved, if (saved) null else _mealUndoMessage.value ?: "Nie udało się zapisać ilości.")
         }
@@ -2189,9 +2191,26 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, recipe, repository.allRecipeIngredients.first())
                 event = MealMotionEvent(current.id, date, completed)
                 repository.updateMealPlan(current.copy(calories = nutrition.calories ?: current.calories,
-                    isCompleted = completed, completedDate = if (completed) date else null))
+                    isCompleted = completed, completedDate = if (completed) date else null,
+                    completedAtMillis = if (completed) MealSatietyClock.markedNow(date, System.currentTimeMillis(),
+                        java.time.ZoneId.systemDefault()) else null))
             }
             } finally { _mealStatusBusy.value = _mealStatusBusy.value - meal.id }
+        }
+    }
+
+    internal fun saveMealFinishTime(meal: MealPlanEntity, hour: String, minute: String, done: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            val saved = undoableMealEdit(meal.id, "Zapisano godzinę zakończenia posiłku") {
+                val current = repository.mealById(meal.id) ?: error("Posiłek został usunięty.")
+                require(current.isCompleted && current.completedDate == meal.completedDate) { "Status posiłku się zmienił." }
+                val date = current.completedDate ?: error("Brak daty posiłku.")
+                val time = MealSatietyClock.enteredTime(date, hour, minute, System.currentTimeMillis(),
+                    java.time.ZoneId.systemDefault(), current.completedAtMillis)
+                    ?: error("Podaj prawidłową godzinę, nie późniejszą niż teraz.")
+                repository.updateMealPlan(current.copy(completedAtMillis = time))
+            }
+            done(saved, if (saved) null else _mealUndoMessage.value ?: "Nie udało się zapisać godziny.")
         }
     }
 

@@ -165,3 +165,66 @@ internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: M
         }
     }
 }
+
+
+/** The clock describes the portion estimate, not a schedule for when to eat. */
+@Composable
+internal fun MealSatietyCountdown(
+    finishedAt: Long?,
+    estimate: MealSatietyEstimate?,
+    now: Long,
+    onSaveTime: (String, String, (Boolean, String?) -> Unit) -> Unit,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+) {
+    val clock = com.example.viewmodel.MealSatietyClock
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val initial = finishedAt?.let { clock.timeLabel(it, zone) }.orEmpty()
+    var hour by rememberSaveable(initial) { mutableStateOf(initial.substringBefore(':')) }
+    var minute by rememberSaveable(initial) { mutableStateOf(initial.substringAfter(':', "")) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by androidx.compose.runtime.remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth().testTag("satiety_countdown"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (finishedAt != null) {
+            Text("Koniec posiłku: ${clock.timeLabel(finishedAt, zone)}", style = MaterialTheme.typography.bodyMedium)
+            if (estimate != null) {
+                Text("Orientacyjnie: ${clock.window(finishedAt, estimate, zone)}", style = MaterialTheme.typography.bodyMedium)
+                clock.remaining(finishedAt, estimate, now)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (!editing) {
+            TextButton(onClick = { editing = true; error = null },
+                modifier = Modifier.testTag("satiety_finish_edit")) {
+                Text(if (finishedAt == null) "Podaj godzinę zakończenia" else "Zmień godzinę zakończenia")
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(hour, { hour = it.filter { c -> c in '0'..'9' }.take(2); error = null },
+                    modifier = Modifier.weight(1f).testTag("satiety_finish_hour"),
+                    label = { Text("Godzina") }, singleLine = true, enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(minute, { minute = it.filter { c -> c in '0'..'9' }.take(2); error = null },
+                    modifier = Modifier.weight(1f).testTag("satiety_finish_minute"),
+                    label = { Text("Minuty") }, singleLine = true, enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row {
+                TextButton(onClick = {
+                    hour = initial.substringBefore(':'); minute = initial.substringAfter(':', "")
+                    error = null; editing = false
+                }, enabled = !saving) { Text("Anuluj") }
+                TextButton(onClick = {
+                    saving = true
+                    onSaveTime(hour, minute) { ok, message ->
+                        saving = false
+                        if (ok) editing = false else error = message ?: "Nie udało się zapisać godziny."
+                    }
+                }, enabled = !saving && (hour.toIntOrNull() ?: -1) in 0..23 && (minute.toIntOrNull() ?: -1) in 0..59,
+                    modifier = Modifier.testTag("satiety_finish_save")) { Text("Zapisz godzinę") }
+            }
+        }
+    }
+}

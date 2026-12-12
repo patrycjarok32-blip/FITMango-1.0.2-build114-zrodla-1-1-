@@ -39,6 +39,44 @@ class MealSatietyTest {
     private val recipe = RecipeEntity(9, "Zupa", "", "Soczewica", "", 320, 25, 40, 5, "Lunch")
     private val ingredient = RecipeIngredientEntity(id = 1, recipeId = 9, foodName = "Soczewica")
 
+    @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
+        val clock = com.example.viewmodel.MealSatietyClock
+        val zone = java.time.ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-12-07T23:10:00Z").toEpochMilli()
+        val estimate = MealSatietyEstimate(120, 210, 485, 22)
+        assertEquals("01:10 (08.12)–02:40 (08.12)", clock.window(start, estimate, zone))
+        assertEquals("Orientacyjnie zostało: 1 godz. 45 min – 3 godz. 15 min",
+            clock.remaining(start, estimate, start + 15 * 60_000L))
+        assertTrue(clock.remaining(start, estimate, start + 120 * 60_000L)!!.startsWith("Trwa"))
+        assertEquals("Orientacyjny przedział minął", clock.remaining(start, estimate, start + 210 * 60_000L))
+        assertNull(clock.remaining(start, estimate, start - 1))
+        assertNull(clock.markedNow("2026-12-06", start, zone))
+        assertEquals(start, clock.markedNow(day, start, zone))
+        assertNull(clock.enteredTime(day, "23", "11", start, zone))
+        assertEquals(start, clock.enteredTime(day, "23", "10", start, zone))
+        assertNull(clock.enteredTime("2026-03-29", "01", "30", start, java.time.ZoneId.of("Europe/London")))
+    }
+
+    @Test fun countdownEditorLetsAnOlderMealReceiveItsActualFinishTime() {
+        val zone = java.time.ZoneId.of("UTC")
+        val now = java.time.Instant.parse("2026-12-07T13:10:00Z").toEpochMilli()
+        var submitted: Pair<String, String>? = null
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.MealSatietyCountdown(null, null, now, { h, m, done ->
+                    submitted = h to m
+                    done(true, null)
+                }, zone)
+            }
+        }
+        compose.onNodeWithTag("satiety_finish_edit").performClick()
+        compose.onNodeWithTag("satiety_finish_save").assertIsNotEnabled()
+        compose.onNodeWithTag("satiety_finish_hour").performTextInput("12")
+        compose.onNodeWithTag("satiety_finish_minute").performTextInput("30")
+        compose.onNodeWithTag("satiety_finish_save").performClick()
+        compose.runOnIdle { assertEquals("12" to "30", submitted) }
+    }
+
     @Test fun onlyMatchingRecipePortionsWithoutOverridesAreComparable() {
         val first = MealSatietySupport.comparable(meal, recipe, listOf(ingredient))
         assertNotNull(first)

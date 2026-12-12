@@ -1,0 +1,51 @@
+package com.example.viewmodel
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+internal object MealSatietyClock {
+    private const val MINUTE_MS = 60_000L
+    private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+    private val dayFormat = DateTimeFormatter.ofPattern("dd.MM")
+
+    fun markedNow(date: String, now: Long, zone: ZoneId, previous: Long? = null): Long? =
+        previous ?: now.takeIf { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() == date }
+
+    fun enteredTime(date: String, hour: String, minute: String, now: Long, zone: ZoneId, previous: Long? = null): Long? {
+        val h = hour.toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+        val m = minute.toIntOrNull()?.takeIf { it in 0..59 } ?: return null
+        val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
+        val local = day.atTime(LocalTime.of(h, m))
+        val possible = zone.rules.getValidOffsets(local).map { local.toInstant(it).toEpochMilli() }.filter { it <= now }
+        return previous?.takeIf { it <= now && Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime().withSecond(0).withNano(0) == local }
+            ?: possible.firstOrNull()
+    }
+
+    fun timeLabel(time: Long, zone: ZoneId): String = Instant.ofEpochMilli(time).atZone(zone).format(timeFormat)
+
+    fun window(start: Long, estimate: MealSatietyEstimate, zone: ZoneId): String {
+        val from = Instant.ofEpochMilli(start + estimate.minimumMinutes * MINUTE_MS).atZone(zone)
+        val until = Instant.ofEpochMilli(start + estimate.maximumMinutes * MINUTE_MS).atZone(zone)
+        val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+        fun label(time: java.time.ZonedDateTime): String = time.format(timeFormat) +
+            if (time.toLocalDate() == day) "" else " (" + time.format(dayFormat) + ")"
+        return label(from) + "–" + label(until)
+    }
+
+    fun remaining(start: Long, estimate: MealSatietyEstimate, now: Long): String? {
+        if (now < start) return null
+        val elapsed = now - start
+        val earliest = estimate.minimumMinutes * MINUTE_MS
+        val latest = estimate.maximumMinutes * MINUTE_MS
+        fun minutes(left: Long) = ((left + MINUTE_MS - 1L) / MINUTE_MS).toInt()
+        return when {
+            elapsed < earliest -> "Orientacyjnie zostało: " + formatSatietyDuration(minutes(earliest - elapsed)) +
+                " – " + formatSatietyDuration(minutes(latest - elapsed))
+            elapsed < latest -> "Trwa orientacyjny przedział · do końca ok. " + formatSatietyDuration(minutes(latest - elapsed))
+            else -> "Orientacyjny przedział minął"
+        }
+    }
+}

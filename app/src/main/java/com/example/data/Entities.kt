@@ -44,7 +44,8 @@ data class MealPlanEntity(
     val servings: Float = 1.0f,
     val calories: Int,
     val isCompleted: Boolean = false,
-    val completedDate: String? = null
+    val completedDate: String? = null,
+    val completedAtMillis: Long? = null
 )
 
 @Entity(tableName = "shopping_items")
