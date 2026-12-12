@@ -64,12 +64,22 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
         try {
             val english = RecipePhotoMatching.englishSearchQuery(query)
                 ?: error("Wpisz krótką nazwę potrawy po angielsku lub wybierz zdjęcie z telefonu.")
-            val found = if (usePixabay) withContext(Dispatchers.IO) {
+            suspend fun find(term: String) = if (usePixabay) withContext(Dispatchers.IO) {
                 RecipePhotoService(cacheDirectory = File(context.cacheDir, "pixabay_search_cache"))
-                    .searchPixabay(english, RecipePhotoSettings(context).token("pixabay"))
-            } else RecipePhotoSearch.search(english)
-            val ranked = withContext(Dispatchers.Default) {
+                    .searchPixabay(term, RecipePhotoSettings(context).token("pixabay"))
+            } else RecipePhotoSearch.search(term)
+            val terms = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients)
+            val found = find(english)
+            var ranked = withContext(Dispatchers.Default) {
                 RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found)
+            }
+            val fallback = terms.getOrNull(1)?.takeIf { english == terms.firstOrNull() }
+            if (ranked.close.isEmpty() && fallback != null) {
+                val more = try { find(fallback) } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { emptyList() }
+                ranked = withContext(Dispatchers.Default) {
+                    RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found + more)
+                }
             }
             candidates = ranked
             if (ranked.close.isEmpty() && ranked.other.isEmpty()) {

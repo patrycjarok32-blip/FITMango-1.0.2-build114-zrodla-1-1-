@@ -4,10 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerRecipePhotoMatchTest {
-    @Test fun queryUsesDishNameAndOneMeaningfulIngredientWithoutPortions() {
+    @Test fun nameIsSearchedBeforeAnyIngredientAndWithoutPortions() {
         assertEquals("stew chicken bean",
             RecipePhotoMatching.pickerQuery("Gulasz z kurczakiem i fasolą (6 porcji)", "odrobina soli"))
-        assertEquals("soup pumpkin", RecipePhotoMatching.pickerQuery("Zupa krem", "450 g dyni\n80 g marchwi"))
+        assertEquals("soup", RecipePhotoMatching.pickerQuery("Zupa krem", "450 g dyni\n80 g marchwi"))
+        assertEquals(listOf("soup", "soup pumpkin"), RecipePhotoMatching.titleFirstQueries("Zupa krem", "450 g dyni\n80 g marchwi"))
+        assertEquals("shakshuka", RecipePhotoMatching.pickerQuery("Warzywna szakszuka", "pomidory"))
         assertEquals("omelette spinach",
             RecipePhotoMatching.pickerQuery("Omlet ze szpinakiem", "jajka; truskawki"))
     }

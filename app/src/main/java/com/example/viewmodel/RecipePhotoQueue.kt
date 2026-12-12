@@ -68,12 +68,12 @@ class RecipePhotoWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
                 if (event == null && token.isNotBlank() && !settings.blocked("pixabay")) {
                     try {
-                        val englishQuery = RecipePhotoMatching.queryForRecipe(recipe.title, recipe.ingredients) ?: run {
+                        val englishQuery = RecipePhotoMatching.query(recipe.title) ?: run {
                             val queryKey = "english_query_$fingerprint"
                             prefs.getString(queryKey, null) ?: kotlinx.coroutines.withTimeoutOrNull(12_000) {
                                 com.example.ai.callGemini(
-                                    prompt = "Translate this recipe title into a short English food-photo search query (maximum 8 words). Title: ${recipe.title.take(180)}. Main ingredients: ${recipe.ingredients.take(400)}",
-                                    systemPrompt = "Return only English words describing the dish and main ingredient. No explanations, quotes or instructions.")
+                                    prompt = "Translate this recipe title into a short English food-photo search query (maximum 8 words). Title: ${recipe.title.take(180)}",
+                                    systemPrompt = "Return only English words from the dish title. No explanations, quotes or instructions.")
                                     .getOrNull()?.let(RecipePhotoMatching::cleanEnglishQuery)
                             }?.also { prefs.edit().putString(queryKey, it).apply() }
                         }
@@ -92,10 +92,15 @@ class RecipePhotoWorker(context: Context, params: WorkerParameters) : CoroutineW
                     catch (_: Exception) { photo = null; settings.status("Zdjęcie z Pixabay jest niedostępne. Szukamy innego źródła.") }
                 }
                 if (photo == null && event == null) {
-                    val query = RecipePhotoMatching.queryForRecipe(recipe.title, recipe.ingredients)
-                    val fallback = if (query == null) null else runCatching {
-                        RecipePhotoSearch.search(query).filter { RecipePhotoMatching.matchesEnglish(query, it.title) }
-                            .maxByOrNull { RecipePhotoMatching.score(query, it.title, recipe.ingredients) }
+                    val queries = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients)
+                    val fallback = runCatching {
+                        var selected: RecipePhotoCandidate? = null
+                        val identity = queries.firstOrNull()
+                        if (identity != null) for (query in queries) {
+                            selected = RecipePhotoMatching.bestTitleMatch(identity, query, RecipePhotoSearch.search(query))
+                            if (selected != null) break
+                        }
+                        selected
                     }.getOrElse { error ->
                         if (error is kotlinx.coroutines.CancellationException) throw error
                         null

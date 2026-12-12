@@ -35,12 +35,13 @@ class RecipePhotoService(
         }
     }
     fun pixabay(recipe: RecipeEntity, token: String, englishQuery: String? = null): AutomaticPhoto? {
-        val query = englishQuery ?: RecipePhotoMatching.queryForRecipe(recipe.title, recipe.ingredients) ?: return null
-        val photo = searchPixabay(query, token).filter {
-            if (englishQuery == null) RecipePhotoMatching.matches(recipe.title, it.title)
-            else RecipePhotoMatching.matchesEnglish(query, it.title)
-        }.maxByOrNull { RecipePhotoMatching.score(query, it.title, recipe.ingredients) } ?: return null
-        return AutomaticPhoto(photo.imageUrl, "Zdjęcie: poglądowe Pixabay; ${photo.author}; ${photo.pageUrl}; ${photo.licenseUrl}", false)
+        val queries = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients, englishQuery)
+        val identity = queries.firstOrNull() ?: return null
+        for (query in queries) {
+            val photo = RecipePhotoMatching.bestTitleMatch(identity, query, searchPixabay(query, token)) ?: continue
+            return AutomaticPhoto(photo.imageUrl, "Zdjęcie: poglądowe Pixabay; ${photo.author}; ${photo.pageUrl}; ${photo.licenseUrl}", false)
+        }
+        return null
     }
 
     /** Cache even empty searches for 24 hours; download only the selected photo. */
@@ -187,6 +188,8 @@ object RecipePhotoMatching {
         listOf("gnocchi") to "gnocchi",
         listOf("pierog", "dumpling") to "dumplings",
         listOf("risotto") to "risotto",
+        listOf("szakszuk", "shakshuka") to "shakshuka",
+        listOf("gofr", "waffle") to "waffles",
         listOf("gulasz", "stew") to "stew",
         listOf("placusz", "placki", "racuch") to "pancakes",
         listOf("szarlot", "apple pie") to "pie",
@@ -252,19 +255,24 @@ object RecipePhotoMatching {
         return combined.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
-    /** Add at most one known ingredient to a generic dish, never expose the full recipe as a query. */
-    internal fun pickerQuery(title: String, recipeIngredients: String): String {
-        val known = terms(title)
-        if (known.size >= 2) return known.joinToString(" ")
-        if (known.size == 1) {
-            val ingredient = recipeIngredients.lineSequence().flatMap { it.split(',',';').asSequence() }
-                .map { normalize(it) }
-                .flatMap { line -> ingredients.asSequence().filter { (names, _) -> names.any { it in line } } }
-                .map { it.second }.firstOrNull { it != known.first() }
-            return (known + listOfNotNull(ingredient)).joinToString(" ")
-        }
-        return RecipePhotoSearch.suggestedQuery(title)
+    /** Search the dish title alone, then try an ingredient expansion only if it fails. */
+    internal fun titleFirstQueries(title: String, recipeIngredients: String, translatedTitle: String? = null): List<String> {
+        val first = query(title) ?: translatedTitle?.let(::cleanEnglishQuery)
+            ?: RecipePhotoSearch.suggestedQuery(title).takeIf { it.isNotBlank() }?.let(::cleanEnglishQuery)
+            ?: return emptyList()
+        val normalized = normalize(recipeIngredients)
+        val firstWords = first.split(' ')
+        val extra = ingredients.firstOrNull { (names, term) -> term !in firstWords && names.any { it in normalized } }?.second
+        val expanded = extra?.let { cleanEnglishQuery("$first $it") }
+        return listOfNotNull(first, expanded)
     }
+
+    internal fun pickerQuery(title: String, recipeIngredients: String): String =
+        titleFirstQueries(title, recipeIngredients).firstOrNull().orEmpty()
+
+    internal fun bestTitleMatch(identity: String, searched: String, candidates: List<RecipePhotoCandidate>): RecipePhotoCandidate? =
+        candidates.filter { matchesEnglish(identity, it.title) && matchesEnglish(searched, it.title) }
+            .maxByOrNull { score(identity, it.title) }
 
     data class PickerMatches(val close: List<RecipePhotoCandidate>, val other: List<RecipePhotoCandidate>)
 
@@ -273,7 +281,9 @@ object RecipePhotoMatching {
         candidates: List<RecipePhotoCandidate>): PickerMatches {
         val identity = this.query(recipeTitle) ?: query
         val ranked = candidates.filterNot { forbiddenMetadata(it.title) }.distinctBy { it.imageUrl }
-            .sortedByDescending { score(query, it.title, recipeIngredients) }
+            .sortedWith(compareByDescending<RecipePhotoCandidate> { matchesEnglish(identity, it.title) }
+                .thenByDescending { score(identity, it.title) }
+                .thenByDescending { score(query, it.title, recipeIngredients) })
         val (close, other) = ranked.partition { matchesEnglish(identity, it.title) && matchesEnglish(query, it.title) }
         return PickerMatches(close, other)
     }
@@ -293,7 +303,7 @@ object RecipePhotoMatching {
         if (forbiddenMetadata(text)) return false
         val preparedDish = setOf("waffles", "waffle", "pancakes", "pancake", "soup", "stew", "salad", "omelette", "omelet",
             "sandwich", "toast", "pizza", "cake", "pie", "casserole", "cutlet", "smoothie", "bread", "fries", "risotto", "gnocchi",
-            "dumplings", "meatballs", "scrambled", "oatmeal", "porridge", "cereal")
+            "dumplings", "meatballs", "scrambled", "oatmeal", "porridge", "cereal", "shakshuka", "pasta", "rice")
         val hasDish = words.any { it in preparedDish }
         val plated = listOf("cooked", "grilled", "baked", "roasted", "fried", "dish", "meal", "plate", "bowl")
             .any { containsFoodWord(text, it) }
