@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -527,7 +529,10 @@ class IngredientSubstitutionVerificationTest {
         composeTestRule.onNodeWithTag("swap_delta_protein").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("swap_scope_this_meal").performScrollTo().assertIsSelected()
         composeTestRule.onNodeWithTag("save_to_original_recipe_checkbox").performScrollTo().performClick().assertIsSelected()
-        composeTestRule.onNodeWithTag("swap_scope_this_meal").performScrollTo().performClick().assertIsSelected()
+        // Select the radio action itself: physical taps can hit a moving preview after async layout.
+        composeTestRule.onNodeWithTag("swap_scope_this_meal").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.onNodeWithTag("swap_scope_this_meal").assertIsSelected()
         composeTestRule.waitUntil(timeoutMillis = 5000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             composeTestRule.onAllNodesWithTag("swap_meal_nutrition_preview").fetchSemanticsNodes().isNotEmpty()

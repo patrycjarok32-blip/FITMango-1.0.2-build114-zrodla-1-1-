@@ -87,7 +87,12 @@ class WeeklyShoppingTest {
                 it.execSQL("INSERT INTO shopping_items_v8 (id,itemName,category,isChecked,amount) SELECT id,itemName,category,isChecked,amount FROM shopping_items")
                 it.execSQL("DROP TABLE shopping_items")
                 it.execSQL("ALTER TABLE shopping_items_v8 RENAME TO shopping_items")
-                it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
+                // Robolectric's SDK 33 SQLite fixture cannot remove columns with ALTER TABLE.
+                it.execSQL("CREATE TABLE meal_plans_v8 (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dayOfWeek TEXT NOT NULL, mealType TEXT NOT NULL, recipeId INTEGER NOT NULL, recipeTitle TEXT NOT NULL, servings REAL NOT NULL, calories INTEGER NOT NULL, isCompleted INTEGER NOT NULL, completedDate TEXT)")
+                val mealCols = "id, dayOfWeek, mealType, recipeId, recipeTitle, servings, calories, isCompleted, completedDate"
+                it.execSQL("INSERT INTO meal_plans_v8 ($mealCols) SELECT $mealCols FROM meal_plans")
+                it.execSQL("DROP TABLE meal_plans")
+                it.execSQL("ALTER TABLE meal_plans_v8 RENAME TO meal_plans")
                 it.version = 8
             }
             db = Room.databaseBuilder(app, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
