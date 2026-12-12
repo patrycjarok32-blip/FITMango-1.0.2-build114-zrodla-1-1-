@@ -68,18 +68,18 @@ class IntakePersistenceTest {
             dao.insertMealPlan(MealPlanEntity(dayOfWeek = "Poniedziałek", mealType = "Kolacja", recipeId = id, recipeTitle = "Zachowany przepis", calories = 100))
             dao.insertShoppingItem(ShoppingItemEntity(itemName = "Ryż", category = "Zboża", isChecked = true))
             db.close()
-            // Version 6 has precisely the same existing tables; remove only the two new tables
-            // to create a version 6 schema fixture, then run the actual Room migration/validation.
+            // Remove newer columns and tables to recreate the version 6 fixture.
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN weekStart")
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN isManual")
+                it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedDate")
                 it.execSQL("DROP TABLE beverage_logs")
                 it.execSQL("DROP TABLE creatine_logs")
                 it.version = 6
             }
             db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
+                .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             val migrated = db.dietaDao()
             assertEquals(id, migrated.getAllRecipes().first().single().id)
             assertEquals("/saved/photo.jpg", migrated.getAllRecipes().first().single().imageUrl)
@@ -106,15 +106,43 @@ class IntakePersistenceTest {
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN weekStart")
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN isManual")
+                it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedDate"); it.version = 7
             }
-            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             val migrated = db.dietaDao()
             val meal = migrated.getAllMealPlans().first().single()
-            assertTrue(meal.isCompleted); assertNull(meal.completedDate)
+            assertTrue(meal.isCompleted); assertNull(meal.completedDate); assertNull(meal.completedAtMillis)
             assertEquals(id, migrated.getAllRecipes().first().single().id)
             assertEquals(250, migrated.getBeverageLogs().first().single().amountMl)
             assertEquals(5000, migrated.getCreatineLogs().first().single().amountMg)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun migrationNinePreservesEatenDayWithoutInventingAnHour(): Unit = runBlocking {
+        val name = "meal-finish-time-migration.db"
+        val date = "2026-12-07"
+        context.deleteDatabase(name)
+        var db = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        try {
+            db.dietaDao().insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Obiad", recipeId = 0,
+                recipeTitle = "Zupa", calories = 240, isCompleted = true, completedDate = date))
+            db.close()
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
+                it.version = 9
+            }
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_9_10).build()
+            val migrated = db.dietaDao().getAllMealPlans().first().single()
+            assertTrue(migrated.isCompleted)
+            assertEquals(date, migrated.completedDate)
+            assertEquals(240, migrated.calories)
+            assertNull(migrated.completedAtMillis)
+            val finish = java.time.Instant.parse("2026-12-07T12:30:00Z").toEpochMilli()
+            db.dietaDao().updateMealPlan(migrated.copy(completedAtMillis = finish))
+            db.close()
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+            assertEquals(finish, db.dietaDao().getAllMealPlans().first().single().completedAtMillis)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

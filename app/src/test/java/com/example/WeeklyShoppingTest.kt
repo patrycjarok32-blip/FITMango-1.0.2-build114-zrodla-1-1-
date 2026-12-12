@@ -87,9 +87,10 @@ class WeeklyShoppingTest {
                 it.execSQL("INSERT INTO shopping_items_v8 (id,itemName,category,isChecked,amount) SELECT id,itemName,category,isChecked,amount FROM shopping_items")
                 it.execSQL("DROP TABLE shopping_items")
                 it.execSQL("ALTER TABLE shopping_items_v8 RENAME TO shopping_items")
+                it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.version = 8
             }
-            db = Room.databaseBuilder(app, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9).build()
+            db = Room.databaseBuilder(app, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
             val row = db.dietaDao().getAllShoppingItems().first().single()
             assertEquals("", row.weekStart); assertFalse(row.isManual)
             assertTrue(row.isChecked); assertEquals("200 g", row.amount)
