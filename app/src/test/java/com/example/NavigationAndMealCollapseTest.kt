@@ -102,7 +102,8 @@ class NavigationAndMealCollapseTest {
         }
         compose.onNodeWithTag("match_meal_photo_$mealId").performClick()
         compose.onNodeWithTag("recipe_photo_picker").assertExists()
-        compose.onNodeWithTag("recipe_photo_query").assertTextContains("soup pumpkin")
+        compose.onNodeWithTag("recipe_photo_query").assertTextContains("soup")
+        compose.onNodeWithTag("recipe_photo_query").assert(!hasText("soup pumpkin", substring = true))
         compose.onNodeWithText("Zapisz zdjęcie").assertDoesNotExist()
         compose.onNodeWithText("Zamknij").performScrollTo().performClick()
         org.junit.Assert.assertEquals(meal, runBlocking { repo.mealById(mealId) })
