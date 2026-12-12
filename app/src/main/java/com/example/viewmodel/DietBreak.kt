@@ -25,7 +25,7 @@ internal data class DietBreak(val start: LocalDate, val through: LocalDate) {
                 DietBreak(LocalDate.parse(dates[0]), LocalDate.parse(dates[1]))
                     .takeIf { it.start >= LocalDate.of(2000, 1, 1) && it.through <= LocalDate.of(9999, 12, 30) }
             }.getOrNull()
-        }.distinct().sortedBy { it.start }.takeLast(60).toList()
+        }.distinct().sortedBy { it.start }.toList().takeLast(60)
 
         fun pausedDays(ranges: List<DietBreak>, from: LocalDate, count: Int): Set<LocalDate> =
             (0 until count).map { from.plusDays(it.toLong()) }.filter { day -> ranges.any { day in it } }.toSet()
