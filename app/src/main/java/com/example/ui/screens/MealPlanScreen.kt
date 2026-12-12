@@ -139,6 +139,13 @@ internal fun MealPlanScreen(
     val today = java.time.LocalDate.parse(currentDate)
     var selectedDayName by remember(currentDate) { mutableStateOf(today.toString()) }
     val selectedDate = MealPlannerSupport.dateForDay(selectedDayName, today) ?: today
+    val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val selectedBreak = dietBreaks.firstOrNull { selectedDate in it }
+    val upcomingBreak = dietBreaks.firstOrNull { it.through >= today }
+    var managingBreak by rememberSaveable { mutableStateOf(false) }
+    if (managingBreak) {
+        com.example.ui.components.DietBreakDialog(viewModel.dietBreaks, today, upcomingBreak) { managingBreak = false }
+    }
     if (showAiPlanOptions) {
         val missing = remember(selectedDate, mealPlans) {
             com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans)
@@ -148,17 +155,22 @@ internal fun MealPlanScreen(
             title = { Text("Generuj z moich przepisów") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (missing.isEmpty()) {
+                    if (selectedBreak != null) {
+                        Text("W wybranym dniu trwa przerwa od diety.")
+                    } else if (missing.isEmpty()) {
                         Text("Na ten dzień wszystkie cztery pory są już uzupełnione.")
                     } else {
                         Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
                     }
                     Text("Dodamy przepisy tylko w brakujących porach. Zapisane i zjedzone posiłki zostaną bez zmian.")
+                    if (com.example.viewmodel.DietBreak.pausedDays(dietBreaks, selectedDate, 7).isNotEmpty()) {
+                        Text("Przy planowaniu kilku dni pominiemy dni przerwy.")
+                    }
                 }
             },
             confirmButton = {
                 Column {
-                    TextButton(enabled = !isLoading && missing.isNotEmpty(), onClick = {
+                    TextButton(enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
                         showAiPlanOptions = false
                         viewModel.generateAiMealPlan(selectedDate.toString())
                     }) { Text("Uzupełnij ten dzień") }
@@ -543,6 +555,11 @@ internal fun MealPlanScreen(
                                 }
                                 val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
                                 val consumed = eatenMeals.sumOf { it.calories }
+                                if (selectedBreak != null) {
+                                    com.example.ui.components.DietBreakStatus(selectedBreak, selectedDate)
+                                    Text("Posiłki możesz nadal zapisywać. Cel kalorii i makro są wstrzymane.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                } else {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column { Text("${consumed} kcal", fontWeight = FontWeight.Bold, color = LeafGreen)
                                         Text("Zjedzone", style = MaterialTheme.typography.labelSmall) }
@@ -558,6 +575,7 @@ internal fun MealPlanScreen(
                                 LinearProgressIndicator(progress = { (consumed.toFloat() / target).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                                     color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
+                                }
                                 if (dayMeals.isNotEmpty()) {
                                     dailyNutrition?.let { AnimatedMealNutrition(it, "daily_nutrition_summary", prefix = "W planie: ") }
                                         ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("daily_nutrition_summary"),
@@ -567,6 +585,12 @@ internal fun MealPlanScreen(
                             }
                         }
 
+                        if (upcomingBreak != null && selectedBreak == null) {
+                            com.example.ui.components.DietBreakStatus(upcomingBreak, today)
+                        }
+                        TextButton(onClick = { managingBreak = true }, modifier = Modifier.testTag("diet_break_manage")) {
+                            Text(if (upcomingBreak == null) "Zaplanuj przerwę od diety" else "Zarządzaj przerwą od diety")
+                        }
                         if (onShopping != null) {
                             OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth().testTag("meal_plan_shopping")) {
                                 Text("🛒 Lista zakupów")
@@ -687,7 +711,9 @@ internal fun MealPlanScreen(
                         selectedDate = selectedDate, today = today, plans = sportData.plans,
                         recipes = recipes, meals = mealPlans, shopping = shoppingItems,
                         finishedByDate = finishedWorkouts, targetCalories = profile?.targetCalories,
-                        closedDates = closedDates, onSave = viewModel::saveTrainingWeekMeals,
+                        closedDates = closedDates + com.example.viewmodel.DietBreak.pausedDays(
+                            dietBreaks, com.example.viewmodel.TrainingWeekMeals.monday(selectedDate), 7).map { it.toString() },
+                        onSave = viewModel::saveTrainingWeekMeals,
                     )
                 }
                 item("planner_tools") {

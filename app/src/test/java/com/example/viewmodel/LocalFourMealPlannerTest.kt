@@ -139,4 +139,15 @@ class LocalFourMealPlannerTest {
         assertEquals(listOf("Śniadanie", "Obiad", "Kolacja"),
             added.filter { it.dayOfWeek == thirdDay.toString() }.map { it.mealType })
     }
+
+    @Test fun mixedRunSkipsBreakDaysWithoutAddingOrChangingMealsInThem() {
+        val paused = setOf(start.plusDays(1))
+        val existing = listOf(MealPlanEntity(dayOfWeek = start.plusDays(1).toString(),
+            mealType = "Obiad", recipeId = 3, recipeTitle = "Zapisany obiad", calories = 600))
+        val result = LocalFourMealPlanner.generate(start, 3, recipes, existing, 1700, paused)
+        assertEquals(8, result.size)
+        assertEquals(setOf(start.toString(), start.plusDays(2).toString()), result.map { it.dayOfWeek }.toSet())
+        assertTrue(LocalFourMealPlanner.generate(start.plusDays(1), 1, emptyList(), existing, 1700, paused).isEmpty())
+        assertEquals("Zapisany obiad", existing.single().recipeTitle)
+    }
 }

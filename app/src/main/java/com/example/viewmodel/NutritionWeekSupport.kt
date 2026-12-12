@@ -25,11 +25,12 @@ object NutritionWeekSupport {
     }
 
     fun review(profile: UserProfileEntity?, days: List<HabitDay>, confirmations: List<EnergyConfirmation>,
-        from: LocalDate, until: LocalDate, today: LocalDate): NutritionWeekReview {
+        from: LocalDate, until: LocalDate, today: LocalDate, pausedDates: Set<LocalDate> = emptySet()): NutritionWeekReview {
         val end = minOf(until, today.minusDays(1))
         val length = (ChronoUnit.DAYS.between(from, end).toInt() + 1).coerceAtLeast(0)
+        val eligibleDays = length - pausedDates.count { it in from..end }
         fun accepted(start: LocalDate, finish: LocalDate) = days.distinctBy { it.date }.filter { d ->
-            runCatching { LocalDate.parse(d.date) in start..finish }.getOrDefault(false) &&
+            runCatching { val date = LocalDate.parse(d.date); date in start..finish && date !in pausedDates }.getOrDefault(false) &&
                 WeeklyEnergySupport.isFoodConfirmed(d, confirmations.find { it.date == d.date })
         }.sortedBy { it.date }
         val approved = if (length == 0) emptyList() else accepted(from, end)
@@ -51,13 +52,14 @@ object NutritionWeekSupport {
         val strengths = mutableListOf<String>()
         val observations = mutableListOf<String>()
         val actions = mutableListOf<String>()
-        if (approved.isNotEmpty()) strengths += "${approved.size}/$length dni: pełny zapis potwierdzony przez Ciebie."
+        if (approved.isNotEmpty()) strengths += "${approved.size}/$eligibleDays dni: pełny zapis potwierdzony przez Ciebie."
         if (target != null && proteinDays != null && proteinDays > 0)
             strengths += "Cel białka z aktualnego profilu osiągnięty w $proteinDays/${approved.size} zatwierdzonych dni."
         if (produceAtGoal > 0) strengths += "Zapisany cel warzyw i owoców osiągnięty w $produceAtGoal/${measuredProduce.size} dni z gramaturą."
         if (difference != null) observations += "Średnia różnica względem celów kalorii zapisanych dla dni: ${difference.roundToInt()} kcal/dzień (${calorieDays.size} dni). To nie bilans względem zapotrzebowania."
         if (estimated > 0) observations += "Zapis dnia jest pełny i potwierdzony. W $estimated dniach wartości odżywcze są przybliżone."
-        if (approved.isEmpty()) actions += "Zatwierdź zakończone dni, które mają pełny zapis jedzenia."
+        if (eligibleDays == 0 && length > 0) actions += "Wszystkie dni tego okresu były objęte przerwą od diety."
+        else if (approved.isEmpty()) actions += "Zatwierdź zakończone dni, które mają pełny zapis jedzenia."
         if (target != null && protein != null && protein < target)
             actions += "Przy planowaniu posiłków porównaj białko z aktualnym celem $target g; średnia wyniosła ${protein.roundToInt()} g."
         if (measuredProduce.isNotEmpty() && measuredProduce.any { it.produceGoal > 0 && it.produceGrams < it.produceGoal })
@@ -68,7 +70,7 @@ object NutritionWeekSupport {
         if (previous.isNotEmpty() && approved.isNotEmpty() && previous.size != approved.size)
             observations += "Porównanie okresów obejmuje różną liczbę zatwierdzonych dni: ${previous.size} i ${approved.size}; nie jest porównaniem pełnych tygodni."
         if (actions.isEmpty()) actions += "Utrzymaj sprawdzone elementy planu i porównaj wyniki po kolejnym tygodniu."
-        return NutritionWeekReview(approved, previous, length, estimated, kcal, protein, difference, target, proteinDays,
+        return NutritionWeekReview(approved, previous, eligibleDays, estimated, kcal, protein, difference, target, proteinDays,
             produceMean, measuredProduce.size, produceAtGoal, drinks, drinksAtGoal,
             mean(previous) { it.calories.toDouble() }, mean(previous) { it.protein.toDouble() }, strengths, observations, actions.take(3))
     }

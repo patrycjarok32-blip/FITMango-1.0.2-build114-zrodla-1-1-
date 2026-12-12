@@ -19,9 +19,12 @@ fun NutritionWeekCard(viewModel: DietaViewModel) {
     val profile by viewModel.userProfile.collectAsState()
     val date by viewModel.currentDate.collectAsState()
     val today = LocalDate.parse(date)
-    val review by produceState<NutritionWeekReview?>(null, days, approvals, profile, date) {
+    val breaks by viewModel.dietBreaks.ranges.collectAsState(initial = emptyList())
+    val paused = remember(breaks, today) { DietBreak.pausedDays(breaks, today.minusDays(14), 14) }
+    val pausedThisWeek = paused.count { it >= today.minusDays(7) }
+    val review by produceState<NutritionWeekReview?>(null, days, approvals, profile, date, paused) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            NutritionWeekSupport.review(profile, days, approvals, today.minusDays(7), today.minusDays(1), today)
+            NutritionWeekSupport.review(profile, days, approvals, today.minusDays(7), today.minusDays(1), today, paused)
         }
     }
     var details by rememberSaveable(date) { mutableStateOf(false) }
@@ -29,6 +32,7 @@ fun NutritionWeekCard(viewModel: DietaViewModel) {
         val r = review
         if (r == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
             Text("${today.minusDays(7)} – ${today.minusDays(1)}", style = MaterialTheme.typography.titleMedium)
+            if (pausedThisWeek > 0) Text("Dni przerwy pominięte w ocenie jadłospisu: $pausedThisWeek.", style = MaterialTheme.typography.bodySmall)
             Text("Pełne dni potwierdzone przez Ciebie: ${r.approved.size}/${r.periodDays}", modifier = Modifier.testTag("nutrition_approved_complete"))
             LinearProgressIndicator(progress = { r.approved.size.toFloat() / r.periodDays.coerceAtLeast(1) },
                 modifier = Modifier.fillMaxWidth(), color = LeafGreen, trackColor = WarmBrown)

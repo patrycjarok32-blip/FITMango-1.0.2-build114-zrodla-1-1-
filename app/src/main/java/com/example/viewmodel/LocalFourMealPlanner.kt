@@ -25,7 +25,7 @@ object LocalFourMealPlanner {
     private data class Candidate(val recipe: RecipeEntity, val key: String, val categories: Set<String>)
 
     fun generate(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
-        existing: List<MealPlanEntity>, targetCalories: Int): List<MealPlanEntity> {
+        existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet()): List<MealPlanEntity> {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
         val lastPlannedDay = start.plusDays(days - 1L)
@@ -35,10 +35,8 @@ object LocalFourMealPlanner {
             // Only dates recoverable from the entry itself are allowed to occupy slots.
             LegacyPlanDates.knownDate(meal)?.takeIf { it in firstDay..lastDay }?.let { it to meal }
         }.groupBy({ it.first }, { it.second })
-        val gapsByDate = (0 until days).associate { offset ->
-            val date = start.plusDays(offset.toLong())
-            date to missingSlots(mealsByDate[date].orEmpty())
-        }
+        val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
+            .associateWith { date -> missingSlots(mealsByDate[date].orEmpty()) }
         if (gapsByDate.values.all { it.isEmpty() }) return emptyList()
         require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
 

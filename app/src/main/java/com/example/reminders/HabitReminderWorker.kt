@@ -19,6 +19,7 @@ import com.example.data.AppDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.LocalDateTime
+import com.example.viewmodel.DietBreakStore
 
 object HabitNotifications {
     const val CHANNEL = "fitmango_habits"
@@ -65,6 +66,7 @@ class HabitReminderWorker(context: Context, params: WorkerParameters) : Coroutin
                     if (dao.getBeverageLogs().first().filter { it.date == today }.sumOf { it.amountMl } >= goal) continue
                 }
                 if (ReminderSupport.read(applicationContext) != settings || ReminderSupport.quiet(LocalDateTime.now().toLocalTime(), settings)) break
+                if (kind == "day" && DietBreakStore(applicationContext).read().any { now.toLocalDate() in it }) continue
                 if (HabitNotifications.show(applicationContext, kind)) prefs.edit().putString("sent_$kind", slot).commit()
             }
             return Result.success()

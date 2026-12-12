@@ -90,6 +90,9 @@ fun DashboardScreen(
         com.example.viewmodel.MangoPremium6.treeStage(habitDays.count { it.date <= currentDate })
     }
     val today = java.time.LocalDate.parse(currentDate)
+    val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val dietBreak = dietBreaks.firstOrNull { today in it }
+    val dietPaused = dietBreak != null
     var showShortcutRepeat by rememberSaveable { mutableStateOf(false) }
     var historyDateRequest by remember { mutableStateOf<String?>(null) }
     var historyOpenRequest by remember { mutableIntStateOf(0) }
@@ -242,6 +245,9 @@ fun DashboardScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            dietBreak?.let {
+                com.example.ui.components.DietBreakStatus(it, today, onNavigateToMealPlan)
+            }
             val home3Classic = homeLayout[HomeDashboardOption.CLASSIC]
             var home3Settings by rememberSaveable { mutableStateOf(false) }
             val quickActions: @Composable () -> Unit = {
@@ -268,7 +274,7 @@ fun DashboardScreen(
                     protein = consumedProtein, proteinGoal = targetProtein,
                     fat = consumedFat, fatGoal = targetFat,
                     carbs = consumedCarbs, carbsGoal = targetCarbs,
-                    nutritionPartial = incompleteNutrition,
+                    nutritionPartial = incompleteNutrition, dietPaused = dietPaused,
                     water = waterTotal,
                     waterGoal = habitDays.find { it.date == currentDate }?.waterGoal ?: 2500,
                     steps = activity.steps,
@@ -302,7 +308,7 @@ fun DashboardScreen(
                     Text("← Wróć do nowego pulpitu")
                 }
                 quickActions()
-                DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
+                if (!dietPaused) DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
                     onNavigateToMeasurements, onNavigateToEffects)
                 repeatMeal()
             MangoAnimatedLogo()
@@ -360,7 +366,7 @@ fun DashboardScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("📅 Mój dzień • szybka oś", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold)
-                    Text("🥗 Posiłki • ${consumedCalories} / ${targetCalories} kcal",
+                    Text(if (dietPaused) "🥗 Posiłki • zapis opcjonalny" else "🥗 Posiłki • ${consumedCalories} / ${targetCalories} kcal",
                         style = MaterialTheme.typography.bodyMedium)
                     Text("💧 Woda • ${waterTotal} ml", style = MaterialTheme.typography.bodyMedium)
                     val todayTrainings = sportsData.plans.filter {
@@ -396,7 +402,7 @@ fun DashboardScreen(
                     today, sportsData.plans, waterTotal,
                     (targetCalories - consumedCalories).coerceAtLeast(0))
             }
-            Card(modifier = Modifier.fillMaxWidth().testTag("mango_daily_coach"),
+            if (!dietPaused) Card(modifier = Modifier.fillMaxWidth().testTag("mango_daily_coach"),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -419,7 +425,7 @@ fun DashboardScreen(
                     }
                 }
             }
-            if (smartSuggestions.isNotEmpty()) {
+            if (!dietPaused && smartSuggestions.isNotEmpty()) {
                 var showSmartSuggestions by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { showSmartSuggestions = !showSmartSuggestions },
                     modifier = Modifier.fillMaxWidth().testTag("dashboard_suggestions_toggle")) {
@@ -483,7 +489,7 @@ fun DashboardScreen(
                 }
 
             }
-            if (!compactDashboard && showDashboardTips) Card(
+            if (!dietPaused && !compactDashboard && showDashboardTips) Card(
                 modifier = Modifier.fillMaxWidth().testTag("fresh_mango_3_companion"),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -538,19 +544,19 @@ fun DashboardScreen(
                 )
             }
             var showDailyGreeting by rememberSaveable { mutableStateOf(false) }
-            if (!compactDashboard) TextButton(onClick = { showDailyGreeting = !showDailyGreeting },
+            if (!dietPaused && !compactDashboard) TextButton(onClick = { showDailyGreeting = !showDailyGreeting },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 modifier = Modifier.testTag("dashboard_daily_greeting_toggle")) {
                 Text(if (showDailyGreeting) "Ukryj motywację −" else "Motywacja dnia +")
             }
-            if (!compactDashboard && showDailyGreeting) MangoDailyGreeting(
+            if (!dietPaused && !compactDashboard && showDailyGreeting) MangoDailyGreeting(
                 today = today,
                 activeDates = habitDays.map { it.date },
                 waterMl = waterTotal,
                 consumed = consumedCalories,
                 calorieGoal = targetCalories
             )
-            Card(
+            if (!dietPaused) Card(
                 modifier = Modifier.fillMaxWidth().testTag("fresh_mango_calorie_hero"),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -695,7 +701,7 @@ fun DashboardScreen(
                 }.getOrDefault(false)
             }
             val mangoMood = when {
-                consumedCalories >= targetCalories * 0.95f && consumedCalories <= targetCalories -> "🥭 Brawo! Twój dzisiejszy cel jest blisko."
+                !dietPaused && consumedCalories >= targetCalories * 0.95f && consumedCalories <= targetCalories -> "🥭 Brawo! Twój dzisiejszy cel jest blisko."
                 waterTotal > 0 && weeklyActiveDays >= 3 -> "🥭 Świetna regularność! Małe kroki się liczą."
                 consumedCalories > 0 -> "🥭 Dobrze, że zapisujesz posiłki. Tak trzymaj!"
                 else -> "🥭 Cześć! Zacznij od małego kroku dla siebie."
@@ -783,7 +789,7 @@ fun DashboardScreen(
                 } } },
                 "calories" to {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.example.ui.components.EnergyExplanationButton(viewModel, currentDate)
+            if (!dietPaused) com.example.ui.components.EnergyExplanationButton(viewModel, currentDate)
 
                     }
                 },
@@ -960,7 +966,7 @@ fun DashboardScreen(
                             }
                         }
                     }
-                    HealthConnectInsights(
+                    if (!dietPaused) HealthConnectInsights(
                         sync = healthSync,
                         eatenCalories = consumedCalories,
                         calorieGoal = targetCalories,
@@ -983,7 +989,7 @@ fun DashboardScreen(
                 },
                 "suggestions" to {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            WhatToEatCard(viewModel)
+            if (!dietPaused) WhatToEatCard(viewModel)
                     }
                 },
                 "badges" to {
@@ -1343,7 +1349,7 @@ internal fun HomeDashboardVisibilitySettings(
 private fun Home3Dashboard(
     calories: Int, calorieGoal: Int, protein: Int, proteinGoal: Int,
     fat: Int, fatGoal: Int, carbs: Int, carbsGoal: Int,
-    nutritionPartial: Boolean, water: Int, waterGoal: Int, steps: Long?, trainingMinutes: Long,
+    nutritionPartial: Boolean, dietPaused: Boolean, water: Int, waterGoal: Int, steps: Long?, trainingMinutes: Long,
     plannedSessions: Int, today: String, nextMeal: com.example.data.MealPlanEntity?,
     onMeal: () -> Unit, onSport: () -> Unit, onAi: () -> Unit,
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
@@ -1388,6 +1394,10 @@ private fun Home3Dashboard(
     Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (dietPaused) {
+                Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.titleMedium)
+                Text("Posiłki możesz zapisywać jak zwykle.", style = MaterialTheme.typography.bodySmall)
+            } else {
             Text("Dzisiejszy bilans", style = MaterialTheme.typography.titleMedium)
             Text("${(calorieGoal - calories).coerceAtLeast(0)} kcal pozostało",
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -1407,12 +1417,13 @@ private fun Home3Dashboard(
                     Text("W: $carbs/$carbsGoal g", style = MaterialTheme.typography.labelSmall)
                 }
             }
+            }
             Button(onClick = onMeal, modifier = Modifier.fillMaxWidth().testTag("home3_add_meal")) {
                 Text("＋ Dodaj posiłek")
             }
         }
     }
-    if (showGoalReview) goalReview()
+    if (showGoalReview && !dietPaused) goalReview()
     repeatMeal()
     if (showWater || showActivity) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1441,7 +1452,7 @@ private fun Home3Dashboard(
         }
     }
     if (showNextMeal) {
-        if (nextMeal != null || plannedSessions == 0) {
+        if (nextMeal != null || (plannedSessions == 0 && !dietPaused)) {
             DashboardNextMealCard(nextMeal, onMeal)
         }
         if (plannedSessions > 0) Card(Modifier.fillMaxWidth()) {

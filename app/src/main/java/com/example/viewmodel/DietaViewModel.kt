@@ -72,6 +72,7 @@ data class ParsedRecipe(
 
 class DietaViewModel(application: Application) : AndroidViewModel(application) {
     val usability = UsabilityPreferences(application)
+    internal val dietBreaks = DietBreakStore(application)
     private val shoppingMutex = Mutex()
     private val repository: DietaRepository
 
@@ -542,11 +543,15 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val target = (userProfile.value?.targetCalories ?: 2000).coerceAtLeast(1)
                 val db = AppDatabase.getDatabase(getApplication<Application>())
-                val saved = db.withTransaction {
-                    val additions = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
-                        db.dietaDao().mealPlansDirect(), target)
-                    if (additions.isNotEmpty()) repository.insertMealPlans(additions)
-                    additions.isNotEmpty()
+                val saved = com.example.data.PersonalDataGate.mutex.withLock {
+                    val paused = DietBreak.pausedDays(dietBreaks.read(), start, days)
+                    require(paused.size < days) { "Wybrane dni obejmuje przerwa od diety. Nadal możesz dodać posiłek ręcznie." }
+                    db.withTransaction {
+                        val additions = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
+                            db.dietaDao().mealPlansDirect(), target, paused)
+                        if (additions.isNotEmpty()) repository.insertMealPlans(additions)
+                        additions.isNotEmpty()
+                    }
                 }
                 if (!saved) _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -1199,8 +1204,9 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     com.example.data.PersonalDataGate.mutex.withLock {
                         val plans = SportsSupport.read(getApplication<Application>()).plans.groupBy { it.date }
                         val closed = healthConnect.weeklyEnergy.confirmations.value.map { it.date }.toSet()
+                        val breaks = dietBreaks.read()
                         val proposals = week.days.filter { day ->
-                            day.date.toString() !in closed && day.plans == plans[day.date.toString()].orEmpty()
+                            breaks.none { day.date in it } && day.date.toString() !in closed && day.plans == plans[day.date.toString()].orEmpty()
                         }.flatMap { day ->
                             day.suggestions.map {
                                 MealPlanEntity(dayOfWeek = day.date.toString(), mealType = it.slot,

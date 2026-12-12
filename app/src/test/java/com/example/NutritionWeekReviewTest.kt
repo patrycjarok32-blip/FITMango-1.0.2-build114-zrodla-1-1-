@@ -86,4 +86,18 @@ class NutritionWeekReviewTest {
         assertEquals(1800.0, r.meanCalories!!, .001)
         assertNull(r.proposedDelta); assertNull(r.referenceIntake)
     }
+
+    @Test fun breakDoesNotCountAsMissingAndDoesNotShiftThePreviousCalendarWeek() {
+        val normal = day(1, 1800)
+        val breakDay = day(2, 4000)
+        val previous = day(8, 1900)
+        val days = listOf(normal, breakDay, previous)
+        val paused = setOf(today.minusDays(2), today.minusDays(3))
+        val r = NutritionWeekSupport.review(profile, days, days.map(::approval),
+            today.minusDays(7), today.minusDays(1), today, paused)
+        assertEquals(5, r.periodDays)
+        assertEquals(listOf(normal), r.approved)
+        assertEquals(listOf(previous), r.previous)
+        assertEquals(1800.0, r.meanCalories!!, .001)
+    }
 }
