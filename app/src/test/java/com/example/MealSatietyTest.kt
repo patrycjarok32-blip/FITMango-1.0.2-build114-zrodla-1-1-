@@ -57,6 +57,38 @@ class MealSatietyTest {
         assertNull(clock.enteredTime("2026-03-29", "01", "30", start, java.time.ZoneId.of("Europe/London")))
     }
 
+    @Test fun clockUsesTheLatestActualFinishAndNeverAPlannedOrDifferentDayMeal() {
+        val begin = 1_800_000_000_000L
+        val soon = meal.copy(id = 2, completedAtMillis = begin + 60_000)
+        val earlier = meal.copy(completedAtMillis = begin)
+        val future = meal.copy(id = 3, completedAtMillis = begin + 180_000)
+        val planned = meal.copy(id = 4, isCompleted = false, completedAtMillis = begin + 90_000)
+        val otherDay = meal.copy(id = 5, completedDate = "2026-12-06", completedAtMillis = begin + 90_000)
+        val missing = meal.copy(id = 6, completedAtMillis = null)
+        val clock = com.example.viewmodel.MealSatietyClock
+        assertEquals(soon, clock.latestFinished(listOf(earlier, future, planned, soon, otherDay, missing),
+            day, begin + 120_000))
+        assertNull(clock.latestFinished(listOf(future, planned, otherDay, missing), day, begin + 120_000))
+        val estimate = MealSatietyEstimate(120, 210, 485, 22)
+        assertEquals(0.5f, clock.elapsedFraction(begin, estimate, begin + 105 * 60_000L), 0.001f)
+        assertEquals(1f, clock.elapsedFraction(begin, estimate, begin + 300 * 60_000L), 0.001f)
+    }
+
+    @Test fun clockPresentsAPlainTextRangeAndDoesNotTellWhenToEat() {
+        val zone = java.time.ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-12-07T12:30:00Z").toEpochMilli()
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.MealSatietyClockFace("Zupa", start,
+                    MealSatietyEstimate(120, 210, 485, 22), start + 30 * 60_000L, zone, reducedMotion = true)
+            }
+        }
+        compose.onNodeWithTag("meal_satiety_live_clock").assertIsDisplayed()
+        compose.onNodeWithText("Szacunek: 14:30–16:00").assertIsDisplayed()
+        compose.onNodeWithText("Orientacyjnie zostało: 1 godz. 30 min – 3 godz.").assertIsDisplayed()
+        compose.onNodeWithText("To nie odliczanie do następnego posiłku.").assertIsDisplayed()
+    }
+
     @Test fun countdownEditorLetsAnOlderMealReceiveItsActualFinishTime() {
         val zone = java.time.ZoneId.of("UTC")
         val now = java.time.Instant.parse("2026-12-07T13:10:00Z").toEpochMilli()

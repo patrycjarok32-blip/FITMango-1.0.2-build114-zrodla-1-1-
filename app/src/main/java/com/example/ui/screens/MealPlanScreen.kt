@@ -241,6 +241,21 @@ internal fun MealPlanScreen(
             delay(60_000L - satietyNow % 60_000L)
         }
     }
+    val lastFinishedMeal = remember(selectedDayName, currentDate, eatenMeals) {
+        if (selectedDayName != currentDate) null
+        else com.example.viewmodel.MealSatietyClock.latestFinished(eatenMeals, currentDate, System.currentTimeMillis())
+    }
+    val lastFinishedClock by produceState<Pair<MealPlanEntity, MealSatietyEstimate>?>(null,
+        lastFinishedMeal, recipes, recipeIngredients) {
+        value = null
+        val meal = lastFinishedMeal ?: return@produceState
+        value = withContext(Dispatchers.Default) {
+            val recipe = recipes.firstOrNull { it.id == meal.recipeId }
+            val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
+            val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
+            estimateMealSatiety(nutrition)?.let { meal to it }
+        }
+    }
     val nextSatietyMeal = remainingMeals.firstOrNull()
     val nextSatietyState = remember(nextSatietyMeal, recipes, recipeIngredients, mealPlans, satietyNotes) {
         mutableStateOf(SatietySummary(0, null))
@@ -298,8 +313,8 @@ internal fun MealPlanScreen(
             val categoryIndex = displayedCategories.indexOfFirst {
                 MealPlannerSupport.matchesMealCategory(nextCategory.orEmpty(), it.canonicalName)
             }
-            // The scrollable balance and the queue heading precede meal categories; the hint is optional.
-            val target = if (categoryIndex < 0) 1
+            // Keep a newly logged meal's clock visible. Otherwise go straight to the next category.
+            val target = if (categoryIndex < 0 || lastFinishedMeal != null) 1
                 else 2 + (if (nextSatietyState.value.count > 0) 1 else 0) + categoryIndex
             val index = target.coerceAtMost((plannerListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             if (reducedMotion) plannerListState.scrollToItem(index) else plannerListState.animateScrollToItem(index)
@@ -329,6 +344,20 @@ internal fun MealPlanScreen(
     var mealForIngredientSwap by remember { mutableStateOf<MealPlanEntity?>(null) }
     var swapSaving by remember { mutableStateOf(false) }
     var swapError by remember { mutableStateOf<String?>(null) }
+    var returnFromQuickRepair by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    fun openIngredientSwap(meal: MealPlanEntity, line: String, onReturn: ((Boolean) -> Unit)? = null) {
+        mealForIngredientSwap = meal
+        ingredientToSwap = line
+        returnFromQuickRepair = onReturn
+        swapError = null
+        showSwapDialog = true
+    }
+    fun closeIngredientSwap(saved: Boolean) {
+        showSwapDialog = false
+        val onReturn = returnFromQuickRepair
+        returnFromQuickRepair = null
+        onReturn?.invoke(saved)
+    }
 
     var showQuickAdd by remember { mutableStateOf(false) }
     var quickAddProduct by remember { mutableStateOf(false) }
@@ -606,30 +635,38 @@ internal fun MealPlanScreen(
                     }
                 }
                 item("meal_queue_heading") {
-                    if (remainingMeals.isEmpty() && eatenMeals.isNotEmpty()) {
-                        Card(Modifier.fillMaxWidth().testTag("meal_completed_day_summary"),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = LeafGreen)
-                                    Text("Wszystkie zaplanowane posiłki zjedzone",
-                                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                }
-                                dailyNutrition?.let { AnimatedMealNutrition(it, "completed_day_nutrition", prefix = "Bilans dnia: ") }
-                                    ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("completed_day_nutrition"),
-                                        style = MaterialTheme.typography.bodySmall)
-                                Text("Zjedzone posiłki: ${eatenMeals.size} • możesz dodać kolejny posiłek.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { showEatenHistory = true }, modifier = Modifier.testTag("show_eaten_history")) {
-                                    Text("Zobacz zjedzone (${eatenMeals.size})")
-                                }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        lastFinishedClock?.takeIf { it.first == lastFinishedMeal }?.let { (meal, estimate) ->
+                            key(meal.id) {
+                                MealSatietyClockCard(meal.recipeTitle, requireNotNull(meal.completedAtMillis), estimate,
+                                    reducedMotion = reducedMotion)
                             }
                         }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Do zjedzenia: ${remainingMeals.size}", modifier = Modifier.weight(1f))
-                            if (eatenMeals.isNotEmpty()) TextButton(onClick = { showEatenHistory = true },
-                                modifier = Modifier.testTag("show_eaten_history")) { Text("Zjedzone (${eatenMeals.size})") }
+                        if (remainingMeals.isEmpty() && eatenMeals.isNotEmpty()) {
+                            Card(Modifier.fillMaxWidth().testTag("meal_completed_day_summary"),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = LeafGreen)
+                                        Text("Wszystkie zaplanowane posiłki zjedzone",
+                                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                    dailyNutrition?.let { AnimatedMealNutrition(it, "completed_day_nutrition", prefix = "Bilans dnia: ") }
+                                        ?: Text("Przeliczam bilans…", modifier = Modifier.testTag("completed_day_nutrition"),
+                                            style = MaterialTheme.typography.bodySmall)
+                                    Text("Zjedzone posiłki: ${eatenMeals.size} • możesz dodać kolejny posiłek.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { showEatenHistory = true }, modifier = Modifier.testTag("show_eaten_history")) {
+                                        Text("Zobacz zjedzone (${eatenMeals.size})")
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Do zjedzenia: ${remainingMeals.size}", modifier = Modifier.weight(1f))
+                                if (eatenMeals.isNotEmpty()) TextButton(onClick = { showEatenHistory = true },
+                                    modifier = Modifier.testTag("show_eaten_history")) { Text("Zjedzone (${eatenMeals.size})") }
+                            }
                         }
                     }
                 }
@@ -683,12 +720,8 @@ internal fun MealPlanScreen(
                             customServingsText = MealPlannerSupport.formatQuantityNumber(meal.servings)
                             mealToEditServings = meal
                         },
-                        onSwapIngredientClick = { meal, formattedIng ->
-                            mealForIngredientSwap = meal
-                            ingredientToSwap = formattedIng
-                            showSwapDialog = true
-                            swapError = null
-                        },
+                        onSwapIngredientClick = { meal, line -> openIngredientSwap(meal, line) },
+                        onQuickRepairDatabase = { meal, line, onReturn -> openIngredientSwap(meal, line, onReturn) },
                         onViewInstructionsClick = { meal ->
                             mealForInstructions = meal
                         },
@@ -1293,14 +1326,14 @@ internal fun MealPlanScreen(
             recipeTitle = targetMealForSwap.recipeTitle,
             isForPlannedMeal = true,
             viewModel = viewModel,
-            onDismiss = { if (!swapSaving) showSwapDialog = false },
+            onDismiss = { if (!swapSaving) closeIngredientSwap(false) },
             saving = swapSaving,
             preparingMeal = snapshot == null,
             saveError = swapError,
             mealPreview = preview,
             plannedServingLabel = MealPlannerSupport.formatServingsLabel(targetMealForSwap.servings),
-            hasOriginalRecipe = swapRecipe != null,
-            isNutritionRepair = snapshot?.first == true,
+            hasOriginalRecipe = swapRecipe != null && returnFromQuickRepair == null,
+            isNutritionRepair = returnFromQuickRepair != null || snapshot?.first == true,
             onConfirmReplacement = { candidate, enteredQuantity, enteredUnit, alsoSaveToOriginalRecipe ->
                 if (swapSaving || snapshot == null) return@IngredientReplacementDialog
                 swapSaving = true; swapError = null
@@ -1311,7 +1344,7 @@ internal fun MealPlanScreen(
                     enteredQuantity = enteredQuantity,
                     enteredUnit = enteredUnit,
                     alsoSaveToOriginalRecipe = alsoSaveToOriginalRecipe,
-                    onResult = { saved, error -> swapSaving = false; swapError = error; if (saved) showSwapDialog = false }
+                    onResult = { saved, error -> swapSaving = false; swapError = error; if (saved) closeIngredientSwap(true) }
                 )
             }
         )
@@ -1332,6 +1365,7 @@ private fun MealCategorySection(
     onIncreaseServings: (MealPlanEntity) -> Unit,
     onEditServingsClick: (MealPlanEntity) -> Unit,
     onSwapIngredientClick: (MealPlanEntity, String) -> Unit,
+    onQuickRepairDatabase: (MealPlanEntity, String, (Boolean) -> Unit) -> Unit,
     onViewInstructionsClick: (MealPlanEntity) -> Unit,
     onChangeRecipeClick: (MealPlanEntity) -> Unit,
     onMoveMealClick: (MealPlanEntity) -> Unit,
@@ -1468,6 +1502,7 @@ private fun MealCategorySection(
                     onIncreaseServings = { onIncreaseServings(meal) },
                     onEditServingsClick = { onEditServingsClick(meal) },
                     onSwapIngredientClick = { ingLine -> onSwapIngredientClick(meal, ingLine) },
+                    onQuickRepairDatabase = { line, onReturn -> onQuickRepairDatabase(meal, line, onReturn) },
                     onViewInstructionsClick = { onViewInstructionsClick(meal) },
                     onChangeRecipeClick = { onChangeRecipeClick(meal) },
                     onMoveMealClick = { onMoveMealClick(meal) },
@@ -1505,6 +1540,7 @@ internal fun PlannedMealDetailCard(
     interactionsEnabled: Boolean = true,
     isUpcoming: Boolean = false,
     detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    onQuickRepairDatabase: ((String, (Boolean) -> Unit) -> Unit)? = null,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
     var expanded by remember(meal.id) { mutableStateOf(false) }
@@ -1544,8 +1580,15 @@ internal fun PlannedMealDetailCard(
     val nutrition = detail?.nutrition
     val missingIngredients = detail?.missing.orEmpty()
     val missingMacros = detail?.missingMacros.orEmpty()
-    var quickRepairInput by remember(meal.id) {
-        mutableStateOf<Pair<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>, MealDetailPresentation>?>(null)
+    var quickRepairOpen by remember(meal.id, meal.recipeId) { mutableStateOf(false) }
+    var quickRepairInDatabase by remember(meal.id, meal.recipeId) { mutableStateOf(false) }
+    var awaitingRepairInput by remember(meal.id, meal.recipeId) {
+        mutableStateOf<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>?>(null)
+    }
+    LaunchedEffect(input, awaitingRepairInput) {
+        val previous = awaitingRepairInput ?: return@LaunchedEffect
+        if (previous == input) delay(1800) // A save can be a no-op; do not leave the sheet disabled.
+        awaitingRepairInput = null
     }
     var repairIngredientName by rememberSaveable(meal.id) { mutableStateOf<String?>(null) }
     val macroMissing = missingIngredients.count { it in missingMacros }
@@ -1555,21 +1598,32 @@ internal fun PlannedMealDetailCard(
     var repairSaving by remember { mutableStateOf(false) }
     var repairError by remember { mutableStateOf<String?>(null) }
     val repairViewModel = viewModel
-    quickRepairInput?.let { (snapshot, detailSnapshot) ->
-        if (repairViewModel != null) MealQuickRepairSheet(
+    if (quickRepairOpen && repairViewModel != null) projection?.let { (snapshot, detailSnapshot) ->
+        MealQuickRepairSheet(
             meal = snapshot.first, recipe = snapshot.second, detail = detailSnapshot, catalog = recipeIngredients,
-            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled,
+            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled && awaitingRepairInput == null,
+            visible = !quickRepairInDatabase && repairIngredientName == null,
             onDatabase = { item ->
-                quickRepairInput = null
-                onSwapIngredientClick("${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}")
+                val line = "${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}"
+                val openDatabase = onQuickRepairDatabase
+                if (openDatabase == null) {
+                    quickRepairOpen = false
+                    onSwapIngredientClick(line)
+                } else {
+                    quickRepairInDatabase = true
+                    openDatabase(line) { saved ->
+                        if (saved) awaitingRepairInput = snapshot
+                        quickRepairInDatabase = false
+                    }
+                }
             },
             onLabel = { item ->
                 repairIngredientName = item.originalIngredientName
                 repairError = null
                 repairQuantity = detailSnapshot.quantityInBaseUnit[item]?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
-                quickRepairInput = null
             },
-            onClose = { quickRepairInput = null },
+            onSaved = { awaitingRepairInput = snapshot },
+            onClose = { quickRepairOpen = false; awaitingRepairInput = null },
         )
     }
     val repairIngredient = resolvedIngredients.find { it.originalIngredientName == repairIngredientName }
@@ -1587,7 +1641,13 @@ internal fun PlannedMealDetailCard(
                         viewModel.replaceIngredientInMealPlan(meal,
                             "${repairIngredient.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((repairIngredient.originalBaseQuantity ?: 1f) * meal.servings)} ${repairIngredient.originalUnit}",
                             product, quantity, product.defaultUnit,
-                            onResult = { saved, error -> repairSaving = false; repairError = error; if (saved) repairIngredientName = null })
+                            onResult = { saved, error ->
+                                repairSaving = false; repairError = error
+                                if (saved) {
+                                    if (quickRepairOpen) awaitingRepairInput = input
+                                    repairIngredientName = null
+                                }
+                            })
                     }
                 }, canSubmit = ingredientActionsEnabled && quantity != null && !repairSaving, saveMessage = if (repairSaving) "Zapisywanie…" else if (quantity == null) "Podaj poprawną ilość składnika u góry." else null)
                 }
@@ -1872,7 +1932,7 @@ internal fun PlannedMealDetailCard(
             }
             if (expanded) Text("Rozpoznane produkty dostają kalorie i makro automatycznie, także po odmianie nazwy. Szacunki z tabeli oraz masy jajek i ząbków są oznaczone. Zapisane przez Ciebie wartości mają pierwszeństwo.", color = GoldAccent, fontSize = 12.sp)
             if (viewModel != null && missingIngredients.isNotEmpty()) {
-                OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairInput = projection },
+                OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairOpen = true },
                     modifier = Modifier.fillMaxWidth().testTag("meal_quick_repair_${meal.id}")) { Text("Uzupełnij ten posiłek") }
             }
             if (expanded && missingIngredients.isNotEmpty()) {

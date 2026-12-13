@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import com.example.data.MealPlanEntity
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -34,6 +35,14 @@ internal object MealSatietyClock {
             if (time.toLocalDate() == day) "" else " (" + time.format(dayFormat) + ")"
         return label(from) + "–" + label(until)
     }
+
+    fun latestFinished(meals: List<MealPlanEntity>, date: String, now: Long): MealPlanEntity? =
+        meals.asSequence().filter { meal ->
+            meal.isCompleted && meal.completedDate == date && meal.completedAtMillis?.let { it in 1L..now } == true
+        }.maxWithOrNull(compareBy<MealPlanEntity> { it.completedAtMillis }.thenBy { it.id })
+
+    fun elapsedFraction(start: Long, estimate: MealSatietyEstimate, now: Long): Float =
+        ((now - start).toDouble() / (estimate.maximumMinutes * MINUTE_MS)).coerceIn(0.0, 1.0).toFloat()
 
     fun remaining(start: Long, estimate: MealSatietyEstimate, now: Long): String? {
         if (now < start) return null

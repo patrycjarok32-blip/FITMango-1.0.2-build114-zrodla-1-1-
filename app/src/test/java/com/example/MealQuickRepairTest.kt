@@ -76,4 +76,19 @@ class MealQuickRepairTest {
         assertNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Orzechy włoskie", basis = "ml")))
         assertNotNull(MealRepairReferenceFoods.candidate(NutritionRepairTarget("Sałaty lodowej")))
     }
+    @Test fun refreshedMealOnlyOffersTheRemainingIngredientAfterDatabaseSave() {
+        val two = recipe.copy(ingredients = "Produkt próbny A — 90 g\nProdukt próbny B — 40 g")
+        val before = MealDetailPresentation.build(meal, two, emptyList())
+        assertEquals(2, MealRepairSupport.build(before, emptyList()).size)
+        val saved = IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+            mealPlanId = meal.id, originalIngredientName = "Produkt próbny A", originalBaseQuantity = 90f,
+            originalUnit = "g", candidate = SubstituteCandidate(name = "Produkt próbny A", caloriesPer100g = 130f,
+                proteinPer100g = 2f, carbsPer100g = 20f, fatPer100g = 1f), baseQuantityPerServing = 90f, unit = "g",
+        )
+        val refreshed = MealDetailPresentation.build(meal, two, listOf(saved))
+        val remaining = MealRepairSupport.build(refreshed, emptyList()).single()
+        assertEquals("Produkt próbny B", remaining.ingredient.originalIngredientName)
+        assertEquals(80f, remaining.amount ?: -1f, .001f)
+    }
+
 }

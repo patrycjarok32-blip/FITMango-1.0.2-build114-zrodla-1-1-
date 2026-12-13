@@ -21,14 +21,18 @@ import kotlinx.coroutines.withContext
 internal fun MealQuickRepairSheet(
     meal: MealPlanEntity, recipe: RecipeEntity?, detail: MealDetailPresentation, catalog: List<RecipeIngredientEntity>,
     viewModel: DietaViewModel, isCurrent: Boolean,
-    onDatabase: (ResolvedMealIngredientItem) -> Unit, onLabel: (ResolvedMealIngredientItem) -> Unit, onClose: () -> Unit
+    onDatabase: (ResolvedMealIngredientItem) -> Unit, onLabel: (ResolvedMealIngredientItem) -> Unit, onClose: () -> Unit,
+    visible: Boolean = true, onSaved: () -> Unit = {},
 ) {
-    var rows by remember { mutableStateOf<List<MealRepairRow>?>(null) }
+    var rows by remember(detail, catalog) { mutableStateOf<List<MealRepairRow>?>(null) }
     val amounts = remember { mutableStateMapOf<String, String>() }
     val skipped = remember { mutableStateMapOf<String, Boolean>() }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { rows = withContext(Dispatchers.Default) { MealRepairSupport.build(detail, catalog) } }
+    LaunchedEffect(detail, catalog, visible) {
+        if (visible) rows = withContext(Dispatchers.Default) { MealRepairSupport.build(detail, catalog) }
+    }
+    if (!visible) return
     val picks = rows.orEmpty().mapNotNull { row ->
         val key = row.ingredient.originalIngredientName
         row.proposed(amounts[key].orEmpty(), skipped[key] != true)
@@ -41,10 +45,12 @@ internal fun MealQuickRepairSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Zapis zmieni tylko ten posiłek. Zapisane wartości mają pierwszeństwo.")
                 if (picks.isNotEmpty()) Text("Gotowe do zapisu: ${picks.size}", style = MaterialTheme.typography.titleSmall)
-                if (!isCurrent && !saving) Text("Posiłek się zmienił. Zamknij i otwórz uzupełnianie ponownie.")
+                if (!isCurrent && !saving) Text("Odświeżam składniki…")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (rows == null) Text("Dopasowuję składniki…")
-                if (rows?.isEmpty() == true) Text("Te składniki uzupełnij pojedynczo przez Bazę lub Etykietę.")
+                if (rows?.isEmpty() == true && isCurrent) Text(if (detail.missing.isEmpty()) "Wszystkie braki uzupełnione."
+                    else "Pozostałe składniki uzupełnij w szczegółach posiłku.")
+                if (rows?.isNotEmpty() == true && isCurrent) Text("Pozostało: ${rows?.size}", style = MaterialTheme.typography.bodySmall)
                 rows.orEmpty().forEach { row ->
                     val key = row.ingredient.originalIngredientName
                     Text(row.ingredient.ingredientName, style = MaterialTheme.typography.titleSmall)
@@ -85,7 +91,7 @@ internal fun MealQuickRepairSheet(
                     error = null
                     viewModel.saveQuickMealRepair(meal, recipe, detail.scopedRows, picks) { success, message ->
                         saving = false
-                        if (success) onClose() else error = message ?: "Nie udało się zapisać."
+                        if (success) onSaved() else error = message ?: "Nie udało się zapisać."
                     }
                 }) { Text(if (saving) "Zapisywanie…" else "Zapisz (${picks.size})") }
         },
