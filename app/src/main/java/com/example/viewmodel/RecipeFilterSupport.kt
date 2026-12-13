@@ -1,6 +1,8 @@
 package com.example.viewmodel
 
 import com.example.data.RecipeEntity
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 object RecipeFilterSupport {
     val preparationOptions = listOf("Wszystkie czasy", "Do 15 minut", "Do 30 minut", "Bez gotowania", "Do pracy", "Brak czasu")
@@ -102,6 +104,26 @@ object RecipeFilterSupport {
         val source: RecipeLibrarySource = RecipeLibrarySource.classify(recipe.source))
     fun index(recipe: RecipeEntity, minutes: Int?, noCook: Boolean, work: Boolean) =
         Indexed(recipe, searchable(recipe), RecipeCategories.categories(recipe.category), minutes, noCook, work)
+
+    /** Literal matching for the meal planner. Keep the same filters without re-indexing on each keystroke. */
+    internal suspend fun filterPlannerPicker(index: List<Indexed>, query: String, category: String,
+        preparation: String): List<Indexed> {
+        val context = currentCoroutineContext()
+        val words = RecipeCategories.normalized(query).split(' ').filter { it.isNotBlank() }
+        val selected = if (category == "Wszystkie") null else RecipeCategories.canonical(category)
+        return index.filter { entry ->
+            context.ensureActive()
+            (selected == null || selected in entry.categories) &&
+                (when (preparation) {
+                    "Do 15 minut" -> entry.minutes != null && entry.minutes <= 15
+                    "Do 30 minut" -> entry.minutes != null && entry.minutes <= 30
+                    "Bez gotowania" -> entry.noCook
+                    "Do pracy" -> entry.work
+                    "Brak czasu" -> entry.minutes == null
+                    else -> true
+                }) && words.all { it in entry.text }
+        }
+    }
 
     fun filter(index: List<Indexed>, query: String, category: String, preparation: String, favoritesOnly: Boolean,
         source: RecipeLibrarySource = RecipeLibrarySource.ALL): List<RecipeEntity> {

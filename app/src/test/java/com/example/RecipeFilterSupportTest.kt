@@ -3,6 +3,7 @@ package com.example
 import com.example.data.RecipeEntity
 import com.example.viewmodel.RecipeCategories
 import com.example.viewmodel.RecipeFilterSupport
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,6 +27,24 @@ class RecipeFilterSupportTest {
         assertTrue(RecipeFilterSupport.matches(recipe(), "sniadania jablko", "Wszystkie", "Wszystkie czasy", null, false, false))
         assertTrue(RecipeFilterSupport.matches(recipe(), "  platki   owsiane ", "Śniadanie", "Wszystkie czasy", null, false, false))
         assertFalse(RecipeFilterSupport.matches(recipe(), "kurczak", "Wszystkie", "Wszystkie czasy", null, false, false))
+    }
+
+    @Test fun plannerUsesLiteralIndexedSearchThatPreservesFiltersAndOrder() = runBlocking {
+        val first = recipe().copy(id = 1)
+        val second = recipe().copy(id = 2, category = "Lunch")
+        val entries = listOf(
+            RecipeFilterSupport.index(first, 12, noCook = true, work = false),
+            RecipeFilterSupport.index(second, null, noCook = false, work = true),
+        )
+        suspend fun ids(query: String, category: String = "Wszystkie", time: String = "Wszystkie czasy") =
+            RecipeFilterSupport.filterPlannerPicker(entries, query, category, time).map { it.recipe.id }
+        assertEquals(listOf(1L, 2L), ids(""))
+        assertEquals(listOf(1L), ids("  platki   JABŁKO ", "Śniadania", "Do 15 minut"))
+        assertEquals(listOf(2L), ids("jablko", time = "Do pracy"))
+        assertEquals(listOf(2L), ids("jablko", time = "Brak czasu"))
+        assertTrue(ids("gulasz").isEmpty())
+        // Unlike smart search, the planner treats "do pracy" in the text field as literal words.
+        assertTrue(ids("do pracy").isEmpty())
     }
 
     @Test fun durationHandlesMinutesHoursRangesAndIsoSourceValues() {

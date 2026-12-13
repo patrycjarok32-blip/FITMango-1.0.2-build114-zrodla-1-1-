@@ -50,6 +50,34 @@ class TrainingWeekMealsUiTest {
         sportViewModel?.viewModelScope?.cancel()
     }
 
+    @Test fun plannerRecipePickerUsesLatestTextAndAddsOnlyTheChosenRecipe() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val sample = RecipeEntity(title = "Zupa z dyni", ingredients = "Dynia", description = "",
+            instructions = "Ugotuj.", calories = 400, protein = 10, carbs = 50, fat = 12, category = "Obiad")
+        val (soupId, oatsId) = runBlocking(Dispatchers.IO) {
+            dao.insertRecipe(sample) to dao.insertRecipe(sample.copy(
+                title = "Owsianka z jabłkiem", ingredients = "Płatki i jabłko", category = "Śniadanie"))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("fresh_mango_quick_add").performClick()
+        compose.onNodeWithTag("quick_add_slot_Obiad").performClick()
+        val search = compose.onNodeWithTag("planner_recipe_search")
+        search.performTextReplacement("zupa")
+        search.performTextReplacement("ows")
+        search.performTextReplacement("owsianka jablko")
+        waitFor(hasTestTag("pick_recipe_$oatsId"))
+        compose.onNodeWithTag("pick_recipe_$soupId").assertDoesNotExist()
+        assertTrue(runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.isEmpty())
+        compose.onNodeWithTag("pick_recipe_$oatsId").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.mealType == "Obiad" && it.recipeId == oatsId }
+        }
+    }
+
     @Test fun proposalsFollowWorkoutInPlannerButNeverSaveOnTheirOwn() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()

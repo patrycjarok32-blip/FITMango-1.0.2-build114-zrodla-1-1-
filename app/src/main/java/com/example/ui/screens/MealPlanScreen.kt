@@ -81,10 +81,13 @@ import com.example.viewmodel.SubstituteCandidate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.viewmodel.QuickUseSupport
+import com.example.viewmodel.RecipeFilterSupport
 import com.example.data.RecipeIngredientEntity
 import com.example.ui.components.*
 import com.example.ui.theme.*
@@ -101,6 +104,8 @@ import com.example.viewmodel.MealSatietySupport
 import com.example.viewmodel.SatietySummary
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private class PlannerRecipeCatalog(val entries: List<RecipeFilterSupport.Indexed>, val unknownTimes: Int)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -325,8 +330,6 @@ internal fun MealPlanScreen(
     // Dialog states
     var mealToChangeRecipe by remember { mutableStateOf<MealPlanEntity?>(null) }
     var slotToAddRecipe by remember { mutableStateOf<MealCategorySpec?>(null) }
-    var recipePickerSearch by remember { mutableStateOf("") }
-    val recipeFilterRevision by viewModel.usability.revision.collectAsStateWithLifecycle()
     var slotToAddProduct by remember { mutableStateOf<MealCategorySpec?>(null) }
 
     var mealToMove by remember { mutableStateOf<MealPlanEntity?>(null) }
@@ -376,7 +379,7 @@ internal fun MealPlanScreen(
                         OutlinedButton(onClick = {
                             if (quickAddProduct) slotToAddProduct = category else slotToAddRecipe = category
                             showQuickAdd = false
-                        }, modifier = Modifier.fillMaxWidth()) {
+                        }, modifier = Modifier.fillMaxWidth().testTag("quick_add_slot_${category.canonicalName}")) {
                             Text(category.canonicalName)
                         }
                     }
@@ -694,7 +697,6 @@ internal fun MealPlanScreen(
                         recipes = recipes,
                         recipeIngredients = recipeIngredients,
                         onAddRecipeToSlot = {
-                            recipePickerSearch = ""
                             slotToAddRecipe = categorySpec
                         },
                         onAddProductToSlot = { slotToAddProduct = categorySpec },
@@ -726,7 +728,6 @@ internal fun MealPlanScreen(
                             mealForInstructions = meal
                         },
                         onChangeRecipeClick = { meal ->
-                            recipePickerSearch = ""
                             mealToChangeRecipe = meal
                         },
                         onMoveMealClick = { meal ->
@@ -934,12 +935,13 @@ internal fun MealPlanScreen(
     // 1. Change Recipe or Add Recipe to Category Dialog
     if (mealToChangeRecipe != null || slotToAddRecipe != null) {
         val editingMeal = mealToChangeRecipe
-        val originalForSwap = editingMeal?.let { meal ->
-            recipes.firstOrNull { it.id == meal.recipeId }
-        }
-        val smartAlternatives = remember(recipes, originalForSwap) {
-            originalForSwap?.let { com.example.viewmodel.MangoDailyTools.mealAlternatives(it, recipes) }
-                .orEmpty()
+        val smartAlternatives = remember(recipes, editingMeal?.recipeId) { mutableStateOf(emptyList<RecipeEntity>()) }
+        LaunchedEffect(smartAlternatives) {
+            val recipeId = editingMeal?.recipeId ?: return@LaunchedEffect
+            smartAlternatives.value = withContext(Dispatchers.Default) {
+                val original = recipes.firstOrNull { it.id == recipeId }
+                original?.let { com.example.viewmodel.MangoDailyTools.mealAlternatives(it, recipes) }.orEmpty()
+            }
         }
         var suggestedSwap by remember(editingMeal?.id) { mutableStateOf<com.example.data.RecipeEntity?>(null) }
         if (editingMeal != null && suggestedSwap != null) {
@@ -959,16 +961,6 @@ internal fun MealPlanScreen(
             )
         }
         val targetSlot = slotToAddRecipe
-        var pickerCategory by remember(editingMeal?.id, targetSlot?.canonicalName) { mutableStateOf("Wszystkie") }
-        var pickerPreparation by remember(editingMeal?.id, targetSlot?.canonicalName) { mutableStateOf("Wszystkie czasy") }
-        val filteredRecipes = remember(recipes, recipePickerSearch, pickerCategory, pickerPreparation, recipeFilterRevision) {
-            recipes.filter { candidate -> com.example.viewmodel.RecipeFilterSupport.matches(candidate,
-                recipePickerSearch, pickerCategory, pickerPreparation, viewModel.usability.minutes(candidate),
-                viewModel.usability.tag(candidate.id, "nocook"), viewModel.usability.tag(candidate.id, "work")) }
-        }
-        val unknownTimes = recipes.count { viewModel.usability.minutes(it) == null }
-
-
         com.example.ui.components.MangoEditSheet(
             onDismissRequest = {
                 mealToChangeRecipe = null
@@ -985,6 +977,40 @@ internal fun MealPlanScreen(
                 )
             },
             text = {
+                val editingId = editingMeal?.id
+                val slotName = targetSlot?.canonicalName
+                var recipePickerSearch by remember(editingId, slotName) { mutableStateOf("") }
+                var pickerCategory by remember(editingId, slotName) { mutableStateOf("Wszystkie") }
+                var pickerPreparation by remember(editingId, slotName) { mutableStateOf("Wszystkie czasy") }
+                val revision by viewModel.usability.revision.collectAsStateWithLifecycle()
+                val catalog = remember(recipes, revision) { mutableStateOf<PlannerRecipeCatalog?>(null) }
+                LaunchedEffect(catalog) {
+                    catalog.value = withContext(Dispatchers.Default) {
+                        val job = currentCoroutineContext()
+                        val entries = recipes.map { recipe ->
+                            job.ensureActive()
+                            RecipeFilterSupport.index(recipe, viewModel.usability.minutes(recipe),
+                                viewModel.usability.tag(recipe.id, "nocook"), viewModel.usability.tag(recipe.id, "work"))
+                        }
+                        PlannerRecipeCatalog(entries, entries.count { it.minutes == null })
+                    }
+                }
+                val index = catalog.value
+                val query = recipePickerSearch
+                val category = pickerCategory
+                val preparation = pickerPreparation
+                val results = remember(index, query, category, preparation) {
+                    mutableStateOf<List<RecipeFilterSupport.Indexed>?>(null)
+                }
+                LaunchedEffect(results) {
+                    val entries = index?.entries ?: return@LaunchedEffect
+                    if (query.isNotBlank()) delay(140)
+                    results.value = withContext(Dispatchers.Default) {
+                        RecipeFilterSupport.filterPlannerPicker(entries, query, category, preparation)
+                    }
+                }
+                val filteredRecipes = results.value
+                val unknownTimes = index?.unknownTimes ?: 0
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1007,11 +1033,11 @@ internal fun MealPlanScreen(
                         )
                     )
 
-                    if (smartAlternatives.isNotEmpty()) {
+                    if (smartAlternatives.value.isNotEmpty()) {
                         Text("🥗 Podobne kalorie i białko", style = MaterialTheme.typography.titleSmall)
                         androidx.compose.foundation.lazy.LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(smartAlternatives, key = { it.id }) { alternative ->
+                            items(smartAlternatives.value, key = { it.id }) { alternative ->
                                 AssistChip(onClick = { suggestedSwap = alternative },
                                     modifier = Modifier.testTag("smart_swap_${alternative.id}"),
                                     label = { Text("Zamień: " + alternative.title + " • " + alternative.calories + " kcal") })
@@ -1020,7 +1046,8 @@ internal fun MealPlanScreen(
                     }
                     RecipeFilterChips(pickerCategory, { pickerCategory = it }, pickerPreparation, { pickerPreparation = it })
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Wyniki: ${filteredRecipes.size} • Brak czasu: $unknownTimes", modifier = Modifier.weight(1f),
+                        Text(if (filteredRecipes == null) "Szukam przepisów…" else "Wyniki: ${filteredRecipes.size} • Brak czasu: $unknownTimes",
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = GoldAccent)
                         if (recipePickerSearch.isNotBlank() || pickerCategory != "Wszystkie" || pickerPreparation != "Wszystkie czasy") {
                             TextButton(onClick = { recipePickerSearch = ""; pickerCategory = "Wszystkie"; pickerPreparation = "Wszystkie czasy" },
@@ -1029,7 +1056,11 @@ internal fun MealPlanScreen(
                     }
                     if (pickerPreparation != "Wszystkie czasy" && unknownTimes > 0) Text(
                         "Brakujący czas wpiszesz w przepisie: Czas i sposób przygotowania.", style = MaterialTheme.typography.bodySmall)
-                    if (filteredRecipes.isEmpty()) {
+                    if (filteredRecipes == null) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                        }
+                    } else if (filteredRecipes.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Brak pasujących przepisów.", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 13.sp)
                         }
@@ -1038,11 +1069,11 @@ internal fun MealPlanScreen(
                             modifier = Modifier.fillMaxWidth().weight(1f).testTag("planner_recipe_results"),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(filteredRecipes, key = { it.id }) { candidate ->
+                            items(filteredRecipes, key = { it.recipe.id }) { entry ->
+                                val candidate = entry.recipe
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .mangoResultAppearance("$pickerCategory|$pickerPreparation|$recipePickerSearch")
                                         .clickable {
                                             if (editingMeal != null) {
                                                 viewModel.changeMealPlanRecipe(editingMeal, candidate)
@@ -1073,8 +1104,8 @@ internal fun MealPlanScreen(
                                             fontSize = 14.sp,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        val minutes = viewModel.usability.minutes(candidate)
-                                        Text(com.example.viewmodel.RecipeCategories.categories(candidate.category).joinToString(" / ") {
+                                        val minutes = entry.minutes
+                                        Text(entry.categories.joinToString(" / ") {
                                             com.example.viewmodel.RecipeCategories.label(it)
                                         } + " • " + (minutes?.let { "$it min" } ?: "Brak czasu"),
                                             color = GoldAccent, style = MaterialTheme.typography.bodySmall)
