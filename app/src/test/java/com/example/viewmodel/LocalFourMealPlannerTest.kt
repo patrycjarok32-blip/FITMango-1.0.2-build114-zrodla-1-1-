@@ -150,4 +150,33 @@ class LocalFourMealPlannerTest {
         assertTrue(LocalFourMealPlanner.generate(start.plusDays(1), 1, emptyList(), existing, 1700, paused).isEmpty())
         assertEquals("Zapisany obiad", existing.single().recipeTitle)
     }
+    @Test fun givesACompatibleImportedMainDishAChanceBeforeRepeatingTurkey() {
+        val turkey = recipes[2].copy(title = "Ryż z indykiem", calories = 700)
+        val cookidoo = turkey.copy(id = 8, title = "Gulasz drobiowy z fasolą",
+            category = "Cookidoo / Inne", calories = 324)
+        val snack = turkey.copy(id = 9, title = "Ciasto śniadaniowe", category = "Breakfast", calories = 690)
+        val old = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
+            recipeId = turkey.id, recipeTitle = turkey.title, calories = 700)
+        val lunch = LocalFourMealPlanner.generate(start, 1,
+            recipes.filterNot { it.id == turkey.id || it.id == 4L } + listOf(turkey, cookidoo, snack),
+            listOf(old), 2000).single { it.mealType == "Obiad" }
+        assertEquals(cookidoo.id, lunch.recipeId)
+        assertEquals(1.5f, lunch.servings, 0.001f)
+        assertEquals(486, lunch.calories)
+    }
+
+    @Test fun refillingDeletedLunchAvoidsLastGeneratedTitleEvenForReimportedCopy() {
+        val alternate = recipes[2].copy(id = 8, title = "Pieczony dorsz", calories = 570)
+        val duplicate = recipes[2].copy(id = 9, title = " RYŻ ", calories = 595)
+        val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map {
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = it, recipeTitle = "Zapisany posiłek", calories = 410)
+        }
+        val last = mapOf(LocalFourMealPlanner.historyKey(start, "Obiad") to "ryz")
+        val refill = LocalFourMealPlanner.generate(start, 1, recipes + listOf(alternate, duplicate), occupied,
+            1700, lastGenerated = last)
+        assertEquals(listOf(alternate.id), refill.map { it.recipeId })
+        assertTrue(LocalFourMealPlanner.generate(start, 1, recipes, occupied + refill, 1700,
+            lastGenerated = last).isEmpty())
+    }
+
 }

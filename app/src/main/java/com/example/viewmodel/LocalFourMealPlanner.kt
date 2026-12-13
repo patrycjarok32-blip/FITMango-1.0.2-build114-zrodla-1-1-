@@ -4,6 +4,7 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Generates only references to recipes already present in the user's local database. */
 object LocalFourMealPlanner {
@@ -12,6 +13,9 @@ object LocalFourMealPlanner {
     private const val ROTATION_DAYS = 7L
     private val categorySeparator = Regex("[/,;|&]|\\s+(?:lub|and|or)\\s+", RegexOption.IGNORE_CASE)
     private val mainMealTags = Regex("\\b(?:dani[ae] glowne|danie obiadowe|main (?:courses?|dish(?:es)?|meals?)|entrees?|soups?|zup[ay])\\b")
+
+    private val mainDishTitle = Regex("\\b(?:gulasz\\w*|zup[ay]|risotto|zapiekank\\w*|curry|leczo|stew|soup|casserole|casseroles|chili con carne|bigos)\\b")
+    private val portionSizes = listOf(0.75f, 1.25f, 1.5f)
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
     fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>): List<String> =
@@ -24,8 +28,13 @@ object LocalFourMealPlanner {
 
     private data class Candidate(val recipe: RecipeEntity, val key: String, val categories: Set<String>)
 
+    private data class Choice(val candidate: Candidate, val servings: Float, val calories: Int) {
+        val key get() = candidate.key
+    }
+
     fun generate(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
-        existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet()): List<MealPlanEntity> {
+        existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
+        lastGenerated: Map<String, String> = emptyMap()): List<MealPlanEntity> {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
         val lastPlannedDay = start.plusDays(days - 1L)
@@ -43,9 +52,6 @@ object LocalFourMealPlanner {
         val available = recipes.asSequence().filter { it.id > 0L && it.title.isNotBlank() && it.calories > 0 }
             .map { Candidate(it, RecipeCategories.normalized(it.title), recipeSlots(it.category)) }.toList()
         require(available.isNotEmpty()) { "Brak przepisów z podaną kalorycznością. Uzupełnij kalorie w bazie przepisów." }
-        val poolBySlot = SLOTS.associateWith { slot ->
-            available.filter { slot in it.categories }.ifEmpty { available }
-        }
         val keyById = available.associate { it.recipe.id to it.key }
         val usesByKey = mutableMapOf<String, MutableList<Long>>()
         fun keyOf(meal: MealPlanEntity) = keyById[meal.recipeId] ?: RecipeCategories.normalized(meal.recipeTitle)
@@ -59,34 +65,61 @@ object LocalFourMealPlanner {
             val usedToday = mealsByDate[date].orEmpty().mapTo(mutableSetOf()) { keyOf(it) }
             for (slot in gaps) {
                 val index = SLOTS.indexOf(slot)
-                val pool = poolBySlot.getValue(slot)
                 val ideal = targetCalories.coerceAtLeast(1) * shares[index]
-                fun difference(candidate: Candidate) = abs(candidate.recipe.calories - ideal)
-                val bestDifference = pool.minOf { difference(it) }
-                // Lunch portions vary more. Admit sensible alternates even if one recipe
-                // matches the calorie target exactly; do not relax the range around an outlier.
-                val limit = if (slot == "Obiad") maxOf(bestDifference + 50.0, ideal * 0.35)
-                    else bestDifference + maxOf(50.0, ideal * 0.15)
-                val viable = pool.filter { difference(it) <= limit }
+                val preferred = available.filter { slot in it.categories }
+                val adjacent = available.filter { slot !in it.categories && compatibleAdjacent(slot, it) }
+                val base = preferred.ifEmpty { adjacent.ifEmpty { available } }
+                val bestDifference = base.minOf { abs(it.recipe.calories - ideal) }
+                val safeTolerance = if (slot == "Obiad") ideal * 0.35 else maxOf(50.0, ideal * 0.22)
+                val limit = maxOf(bestDifference + 50.0, safeTolerance)
+                fun choices(pool: List<Candidate>, initialLimit: Double): List<Choice> =
+                    pool.mapNotNull { candidate ->
+                        val kcal = candidate.recipe.calories
+                        if (abs(kcal - ideal) <= initialLimit) Choice(candidate, 1f, kcal)
+                        else portionSizes.map { size -> Choice(candidate, size, (kcal.toDouble() * size).roundToInt()) }
+                            .minByOrNull { abs(it.calories - ideal) }
+                            ?.takeIf { abs(it.calories - ideal) <= safeTolerance }
+                    }
+
+                val preferredChoices = choices(base, limit)
+                val adjacentChoices = if (preferred.isEmpty()) emptyList() else choices(adjacent, safeTolerance)
+                val viable = preferredChoices + adjacentChoices
+                val baseIds = base.mapTo(mutableSetOf()) { it.recipe.id }
                 val recent = viable.associate { candidate ->
                     candidate.key to usesByKey[candidate.key].orEmpty().map { abs(day - it) }
                         .filter { it in 1L..ROTATION_DAYS }
                 }
+                val last = lastGenerated[historyKey(date, slot)]
                 val selected = viable.minWithOrNull(
-                    compareBy<Candidate> { it.key in usedToday }
+                    compareBy<Choice> { it.key in usedToday }
+                        .thenBy { it.key == last }
+                        .thenBy { recent.getValue(it.key).isNotEmpty() }
+                        .thenBy { it.candidate.recipe.id !in baseIds }
                         .thenBy { recent.getValue(it.key).size }
                         .thenByDescending { recent.getValue(it.key).minOrNull() ?: Long.MAX_VALUE }
-                        .thenBy { difference(it) }
-                        .thenBy { it.recipe.id }
+                        .thenBy { it.servings != 1f }
+                        .thenBy { abs(it.calories - ideal) }
+                        .thenBy { it.candidate.recipe.id }
                 )!!
-                val recipe = selected.recipe
+                val recipe = selected.candidate.recipe
                 added += MealPlanEntity(dayOfWeek = date.toString(), mealType = slot, recipeId = recipe.id,
-                    recipeTitle = recipe.title, servings = 1f, calories = recipe.calories)
+                    recipeTitle = recipe.title, servings = selected.servings, calories = selected.calories)
                 usedToday += selected.key
                 usesByKey.getOrPut(selected.key) { mutableListOf() }.add(day)
             }
         }
         return added
+    }
+
+    internal fun historyKey(date: LocalDate, slot: String) = "$date|$slot"
+
+    private fun compatibleAdjacent(slot: String, candidate: Candidate): Boolean {
+        val tags = candidate.categories
+        return when (slot) {
+            "Obiad" -> "Kolacja" in tags || (tags.isEmpty() && mainDishTitle.containsMatchIn(candidate.key))
+            "II śniadanie" -> "Śniadanie" in tags
+            else -> false
+        }
     }
 
     private fun recipeSlots(category: String): Set<String> = category.split(categorySeparator).mapNotNull { part ->

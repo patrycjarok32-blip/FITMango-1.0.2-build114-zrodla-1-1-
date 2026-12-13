@@ -543,13 +543,32 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val target = (userProfile.value?.targetCalories ?: 2000).coerceAtLeast(1)
                 val db = AppDatabase.getDatabase(getApplication<Application>())
-                val saved = com.example.data.PersonalDataGate.mutex.withLock {
-                    val paused = DietBreak.pausedDays(dietBreaks.read(), start, days)
-                    require(paused.size < days) { "Wybrane dni obejmuje przerwa od diety. Nadal możesz dodać posiłek ręcznie." }
-                    db.withTransaction {
-                        val additions = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
-                            db.dietaDao().mealPlansDirect(), target, paused)
-                        if (additions.isNotEmpty()) repository.insertMealPlans(additions)
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.data.PersonalDataGate.mutex.withLock {
+                        val paused = DietBreak.pausedDays(dietBreaks.read(), start, days)
+                        require(paused.size < days) { "Wybrane dni obejmuje przerwa od diety. Nadal możesz dodać posiłek ręcznie." }
+                        val rotation = getApplication<Application>().getSharedPreferences("FITMangoMealRotation", android.content.Context.MODE_PRIVATE)
+                        val lastGenerated = rotation.all.mapNotNull { (key, value) ->
+                            (value as? String)?.let { key to it }
+                        }.toMap()
+                        val additions = db.withTransaction {
+                            val generated = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
+                                db.dietaDao().mealPlansDirect(), target, paused, lastGenerated)
+                            if (generated.isNotEmpty()) repository.insertMealPlans(generated)
+                            generated
+                        }
+                        if (additions.isNotEmpty()) {
+                            // Keep a small redo hint after deleting a generated meal; never gate the diary save on this hint.
+                            val updated = additions.associate { meal ->
+                                LocalFourMealPlanner.historyKey(java.time.LocalDate.parse(meal.dayOfWeek), meal.mealType) to
+                                    RecipeCategories.normalized(meal.recipeTitle)
+                            }
+                            val keep = (lastGenerated.toList().filterNot { it.first in updated }.sortedBy { it.first }.takeLast(128 - updated.size)
+                                + updated.toList()).toMap()
+                            rotation.edit().clear().apply {
+                                keep.forEach { (key, title) -> putString(key, title) }
+                            }.apply()
+                        }
                         additions.isNotEmpty()
                     }
                 }
