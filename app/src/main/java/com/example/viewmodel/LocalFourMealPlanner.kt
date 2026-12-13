@@ -116,7 +116,8 @@ object LocalFourMealPlanner {
     private fun compatibleAdjacent(slot: String, candidate: Candidate): Boolean {
         val tags = candidate.categories
         return when (slot) {
-            "Obiad" -> "Kolacja" in tags || (tags.isEmpty() && mainDishTitle.containsMatchIn(candidate.key))
+            // Do not consume dinner-only recipes while planning lunch.
+            "Obiad" -> tags.isEmpty() && mainDishTitle.containsMatchIn(candidate.key)
             "II śniadanie" -> "Śniadanie" in tags
             else -> false
         }
