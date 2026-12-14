@@ -282,6 +282,47 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithText("Uzupełnij ten dzień").assertIsNotEnabled()
     }
 
+    @Test fun generatorLeavesRepeatedLunchEmptyUntilUserAllowsRepeats() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now()
+        val recipe = RecipeEntity(title = "Testowy indyk z ryżem", description = "",
+            ingredients = "Ryż, indyk", instructions = "", calories = 650,
+            protein = 35, carbs = 65, fat = 20, category = "Lunch")
+        val id = runBlocking(Dispatchers.IO) {
+            val lunch = dao.insertRecipe(recipe)
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Obiad",
+                recipeId = lunch, recipeTitle = recipe.title, calories = 650))
+            for (slot in listOf("Śniadanie", "II śniadanie", "Kolacja")) {
+                dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.toString(), mealType = slot,
+                    recipeTitle = "Zapisany posiłek", calories = 400))
+            }
+            lunch
+        }
+        val before = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        waitFor(hasText("Brakuje: Obiad."))
+        compose.onNodeWithTag("planner_allow_repeats").assertIsOff()
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        waitFor(hasText("Bez powtórek:", substring = true))
+        assertEquals(before, runBlocking(Dispatchers.IO) { dao.mealPlansDirect() })
+
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        compose.onNodeWithTag("planner_allow_repeats").performClick()
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.dayOfWeek == today.toString() && it.mealType == "Obiad" && it.recipeId == id }
+        }
+        val after = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
+        assertTrue(after.containsAll(before))
+        assertEquals(id, (after - before.toSet()).single().recipeId)
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()

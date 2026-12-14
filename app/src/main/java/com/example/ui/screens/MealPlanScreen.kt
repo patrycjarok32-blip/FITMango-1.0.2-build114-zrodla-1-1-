@@ -154,6 +154,7 @@ internal fun MealPlanScreen(
         com.example.ui.components.DietBreakDialog(viewModel.dietBreaks, today, upcomingBreak) { managingBreak = false }
     }
     if (showAiPlanOptions) {
+        var allowRepeats by remember(selectedDate) { mutableStateOf(false) }
         val missing = remember(selectedDate, mealPlans) {
             com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans)
         }
@@ -161,7 +162,7 @@ internal fun MealPlanScreen(
             onDismissRequest = { showAiPlanOptions = false },
             title = { Text("Generuj z moich przepisów") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (selectedBreak != null) {
                         Text("W wybranym dniu trwa przerwa od diety.")
                     } else if (missing.isEmpty()) {
@@ -169,7 +170,13 @@ internal fun MealPlanScreen(
                     } else {
                         Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
                     }
-                    Text("Dodamy przepisy tylko w brakujących porach. Zapisane i zjedzone posiłki zostaną bez zmian.")
+                    Text("Uzupełnimy tylko puste miejsca. Jeśli wszystkie pasujące dania były niedawno użyte, zostawimy miejsce puste.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = allowRepeats, onCheckedChange = { allowRepeats = it },
+                            modifier = Modifier.testTag("planner_allow_repeats"))
+                        Text("Zezwól na powtórki, gdy zabraknie innych dań",
+                            Modifier.clickable { allowRepeats = !allowRepeats }, style = MaterialTheme.typography.bodySmall)
+                    }
                     if (com.example.viewmodel.DietBreak.pausedDays(dietBreaks, selectedDate, 7).isNotEmpty()) {
                         Text("Przy planowaniu kilku dni pominiemy dni przerwy.")
                     }
@@ -179,15 +186,15 @@ internal fun MealPlanScreen(
                 Column {
                     TextButton(enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
                         showAiPlanOptions = false
-                        viewModel.generateAiMealPlan(selectedDate.toString())
+                        viewModel.generateAiMealPlan(selectedDate.toString(), allowRepeats)
                     }) { Text("Uzupełnij ten dzień") }
                     TextButton(enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3)
+                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3, allowRepeats)
                     }) { Text("Uzupełnij 3 dni") }
                     TextButton(enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7)
+                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7, allowRepeats)
                     }) { Text("Uzupełnij 7 dni") }
                 }
             },

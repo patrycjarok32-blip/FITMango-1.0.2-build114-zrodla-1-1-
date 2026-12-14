@@ -527,15 +527,16 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    /** One, three or seven days: exactly four slots per day, exclusively from saved recipes.
-     * Existing meals and completed entries are preserved; missing slots are filled only.
+    /** One, three or seven days, exclusively from saved recipes.
+     * Preserve filled slots; by default leave a slot empty rather than save a repeated dish.
      * No network calls, AI recipe creation or Health Connect writes.
      */
-    fun generateAiMealPlan(day: String) = generateLocalMealPlan(day, 1)
+    fun generateAiMealPlan(day: String, allowRepeats: Boolean = false) = generateLocalMealPlan(day, 1, allowRepeats)
 
-    fun generateAiMultiDayPlan(startDay: String, days: Int) = generateLocalMealPlan(startDay, days)
+    fun generateAiMultiDayPlan(startDay: String, days: Int, allowRepeats: Boolean = false) =
+        generateLocalMealPlan(startDay, days, allowRepeats)
 
-    private fun generateLocalMealPlan(startDay: String, days: Int) {
+    private fun generateLocalMealPlan(startDay: String, days: Int, allowRepeats: Boolean) {
         if (days !in setOf(1, 3, 7) || _isLoadingAi.value) return
         val start = runCatching { java.time.LocalDate.parse(startDay) }.getOrNull() ?: run {
             _mealPlanError.value = "Wybierz prawidłową datę rozpoczęcia."
@@ -558,7 +559,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         }.toMap()
                         val generation = db.withTransaction {
                             val generated = LocalFourMealPlanner.generateDetailed(start, days, repository.allRecipes.first(),
-                                db.dietaDao().mealPlansDirect(), target, paused, rotationHistory)
+                                db.dietaDao().mealPlansDirect(), target, paused, rotationHistory, allowRepeats = allowRepeats)
                             if (generated.meals.isNotEmpty()) repository.insertMealPlans(generated.meals)
                             generated
                         }
@@ -578,11 +579,16 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         generation
                     }
                 }
-                if (result.meals.isEmpty()) {
+                if (result.skippedRepeatsBySlot.isNotEmpty()) {
+                    val slots = LocalFourMealPlanner.SLOTS.mapNotNull { slot ->
+                        result.skippedRepeatsBySlot[slot]?.let { count -> if (count == 1) slot else "$slot × $count" }
+                    }.joinToString()
+                    _mealPlanNotice.value = "Bez powtórek: pozostawiono puste miejsca ($slots). Wszystkie pasujące przepisy były już niedawno użyte. Wybierz przepis ręcznie lub zezwól na powtórki przy generowaniu."
+                } else if (result.meals.isEmpty()) {
                     _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
                 } else if (result.constrainedRepeatSlots.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in result.constrainedRepeatSlots }.joinToString()
-                    _mealPlanNotice.value = "Powtórzono przepis ($slots): w zapisanych przepisach nie było innego dopasowania."
+                    _mealPlanNotice.value = "Powtórzono przepis ($slots), bo zabrakło pasującego dania bez powtórki."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {

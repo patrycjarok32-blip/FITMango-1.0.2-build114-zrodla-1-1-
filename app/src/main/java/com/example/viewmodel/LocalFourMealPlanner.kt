@@ -44,11 +44,15 @@ object LocalFourMealPlanner {
         generateDetailed(start, days, recipes, existing, targetCalories, pausedDates,
             lastGenerated.mapValues { listOf(it.value) }).meals
 
-    internal data class GenerationResult(val meals: List<MealPlanEntity>, val constrainedRepeatSlots: Set<String>)
+    internal data class GenerationResult(
+        val meals: List<MealPlanEntity>,
+        val constrainedRepeatSlots: Set<String>,
+        val skippedRepeatsBySlot: Map<String, Int> = emptyMap(),
+    )
 
     internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
         existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
-        generatedHistory: Map<String, List<String>> = emptyMap()): GenerationResult {
+        generatedHistory: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = true): GenerationResult {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
         val lastPlannedDay = start.plusDays(days - 1L)
@@ -67,14 +71,22 @@ object LocalFourMealPlanner {
             .map { Candidate(it, RecipeCategories.normalized(it.title), recipeSlots(it.category)) }.toList()
         require(available.isNotEmpty()) { "Brak przepisów z podaną kalorycznością. Uzupełnij kalorie w bazie przepisów." }
         val keyById = available.associate { it.recipe.id to it.key }
-        val usesByKey = mutableMapOf<String, MutableList<Long>>()
+        val usesByKey = mutableMapOf<String, MutableSet<Long>>()
         fun keyOf(meal: MealPlanEntity) = keyById[meal.recipeId] ?: RecipeCategories.normalized(meal.recipeTitle)
         mealsByDate.forEach { (date, meals) ->
-            meals.forEach { usesByKey.getOrPut(keyOf(it)) { mutableListOf() }.add(date.toEpochDay()) }
+            meals.forEach { usesByKey.getOrPut(keyOf(it)) { mutableSetOf() }.add(date.toEpochDay()) }
         }
 
+        // Keep recently suggested dishes out of a new plan even when their original rows were deleted.
+        generatedHistory.forEach { (slotKey, titles) ->
+            val date = MealPlannerSupport.parsePlanDate(slotKey.substringBefore('|')) ?: return@forEach
+            if (date in firstDay..lastDay) {
+                titles.forEach { title -> usesByKey.getOrPut(title) { mutableSetOf() }.add(date.toEpochDay()) }
+            }
+        }
         val added = mutableListOf<MealPlanEntity>()
         val constrainedRepeatSlots = linkedSetOf<String>()
+        val skippedRepeatsBySlot = linkedMapOf<String, Int>()
         for ((date, gaps) in gapsByDate) {
             val day = date.toEpochDay()
             val usedToday = mealsByDate[date].orEmpty().mapTo(mutableSetOf()) { keyOf(it) }
@@ -109,7 +121,14 @@ object LocalFourMealPlanner {
                         .filter { it in 1L..ROTATION_DAYS }
                 }
                 val redo = generatedHistory[historyKey(date, slot)].orEmpty()
-                val selected = viable.minWithOrNull(
+                fun isRepeat(choice: Choice) =
+                    choice.key in usedToday || choice.key in redo || recent.getValue(choice.key).isNotEmpty()
+                val fresh = viable.filterNot(::isRepeat)
+                if (fresh.isEmpty() && !allowRepeats) {
+                    skippedRepeatsBySlot[slot] = skippedRepeatsBySlot.getOrDefault(slot, 0) + 1
+                    continue
+                }
+                val selected = fresh.ifEmpty { viable }.minWithOrNull(
                     compareBy<Choice> { it.key in usedToday }
                         // Untouched options first, then the least recently generated for this exact slot.
                         .thenByDescending { redo.indexOf(it.key).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
@@ -121,18 +140,15 @@ object LocalFourMealPlanner {
                         .thenBy { abs(it.calories - ideal) }
                         .thenBy { it.candidate.recipe.id }
                 )!!
-                if ((selected.key in usedToday || selected.key in redo || recent.getValue(selected.key).isNotEmpty()) &&
-                    viable.none { it.key != selected.key }) {
-                    constrainedRepeatSlots += slot
-                }
+                if (fresh.isEmpty()) constrainedRepeatSlots += slot
                 val recipe = selected.candidate.recipe
                 added += MealPlanEntity(dayOfWeek = date.toString(), mealType = slot, recipeId = recipe.id,
                     recipeTitle = recipe.title, servings = selected.servings, calories = selected.calories)
                 usedToday += selected.key
-                usesByKey.getOrPut(selected.key) { mutableListOf() }.add(day)
+                usesByKey.getOrPut(selected.key) { mutableSetOf() }.add(day)
             }
         }
-        return GenerationResult(added, constrainedRepeatSlots)
+        return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot)
     }
 
     internal fun historyKey(date: LocalDate, slot: String) = "$date|$slot"

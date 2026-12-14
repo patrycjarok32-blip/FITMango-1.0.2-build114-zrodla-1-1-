@@ -235,4 +235,33 @@ class LocalFourMealPlannerTest {
         assertEquals(lunch.id, result.meals.single().recipeId)
         assertEquals(setOf("Obiad"), result.constrainedRepeatSlots)
     }
+
+    @Test fun strictGenerationLeavesOnlyUnavoidableRepeatsEmptyAndAllowsExplicitOptIn() {
+        val recentLunch = recipes[2]
+        val slots = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }
+        val occupied = slots.map { slot -> MealPlanEntity(dayOfWeek = start.toString(), mealType = slot,
+            recipeTitle = "Własny zapis", calories = 400) }
+        val saved = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
+            recipeTitle = recentLunch.title, recipeId = recentLunch.id, calories = 600)
+        val blocked = LocalFourMealPlanner.generateDetailed(start, 1, recipes, occupied + saved, 1700,
+            allowRepeats = false)
+        assertTrue(blocked.meals.isEmpty())
+        assertEquals(mapOf("Obiad" to 1), blocked.skippedRepeatsBySlot)
+        val permitted = LocalFourMealPlanner.generateDetailed(start, 1, recipes, occupied + saved, 1700,
+            allowRepeats = true)
+        assertEquals("Obiad", permitted.meals.single().mealType)
+        assertEquals(recentLunch.id, permitted.meals.single().recipeId)
+        assertEquals(setOf("Obiad"), permitted.constrainedRepeatSlots)
+    }
+
+    @Test fun strictWeeklyPlanningAlsoAvoidsAdjacentDeletedSuggestionsAndNewDuplicates() {
+        val previous = LocalFourMealPlanner.historyKey(start.minusDays(1), "Obiad") to listOf("ryz")
+        val alternative = recipes[2].copy(id = 8L, title = "Gulasz z soczewicy", calories = 550)
+        val generated = LocalFourMealPlanner.generateDetailed(start, 3, recipes + alternative, emptyList(), 1700,
+            generatedHistory = mapOf(previous), allowRepeats = false)
+        assertEquals(listOf(alternative.id), generated.meals.filter { it.mealType == "Obiad" }.map { it.recipeId })
+        assertEquals(1, generated.meals.count { it.mealType == "Śniadanie" })
+        assertEquals(2, generated.skippedRepeatsBySlot["Obiad"])
+        assertTrue(generated.meals.groupBy { RecipeCategories.normalized(it.recipeTitle) }.values.all { it.size == 1 })
+    }
 }
