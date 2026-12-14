@@ -210,17 +210,25 @@ class LocalFourMealPlannerTest {
         val key = LocalFourMealPlanner.historyKey(start, "Obiad")
         var history = LocalFourMealPlanner.readRotationHistory("Ryż")
         assertEquals(listOf("ryz"), history)
-        val selected = (1..3).map {
+        val selected = (1..2).map {
             val result = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
-                generatedHistory = mapOf(key to history))
+                generatedHistory = mapOf(key to history), allowRepeats = false)
             val next = result.meals.single()
             assertTrue(result.constrainedRepeatSlots.isEmpty())
             history = LocalFourMealPlanner.rememberRotationTitle(history, next.recipeTitle)
             history = LocalFourMealPlanner.readRotationHistory(history.joinToString("\n"))
             RecipeCategories.normalized(next.recipeTitle)
         }
-        assertEquals(listOf("stir-fry", "soczewica", "ryz"), selected)
+        assertEquals(listOf("stir-fry", "soczewica"), selected)
         assertEquals(3, history.size)
+        val exhausted = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
+            generatedHistory = mapOf(key to history), allowRepeats = false)
+        assertTrue(exhausted.meals.isEmpty())
+        assertEquals(mapOf("Obiad" to 1), exhausted.skippedRepeatsBySlot)
+        val optedIn = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
+            generatedHistory = mapOf(key to history), allowRepeats = true)
+        assertEquals("ryz", RecipeCategories.normalized(optedIn.meals.single().recipeTitle))
+        assertEquals(setOf("Obiad"), optedIn.constrainedRepeatSlots)
     }
 
     @Test fun explicitlyReportsAForcedRepeatWithoutTreatingOtherCategoriesAsAnAlternative() {
