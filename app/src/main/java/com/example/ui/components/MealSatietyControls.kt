@@ -254,11 +254,12 @@ internal fun MealFinishConfirmation(
             if (ok) onDismiss() else error = message ?: "Nie udało się zapisać posiłku."
         }
     }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+    MangoEditSheet(
+        dismissEnabled = !saving,
+        onDismissRequest = onDismiss,
         title = { Text("Kiedy skończyłaś jeść?") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$mealTitle • ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}")
                 Text("Od tej godziny będzie liczony szacowany czas sytości.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

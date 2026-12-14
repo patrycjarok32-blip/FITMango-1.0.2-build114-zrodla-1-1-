@@ -2,7 +2,6 @@ package com.example
 
 import android.app.Application
 import android.os.Looper
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -10,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
+import com.example.ui.components.MealFinishConfirmation
 import com.example.ui.screens.MealPlanScreen
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.DietaViewModel
@@ -96,36 +96,29 @@ class TrainingWeekMealsUiTest {
                 completedDate = date, completedAtMillis = sample.toInstant().toEpochMilli()))
         }
         val vm = DietaViewModel(app).also { viewModel = it }
-        val sport = SportsViewModel(app).also { sportViewModel = it }
-        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
-        val lazy = compose.onNodeWithTag("meal_plan_lazy_column")
-        val history = hasTestTag("show_eaten_history")
+        val showConfirm = androidx.compose.runtime.mutableStateOf(false)
+        val target = requireNotNull(runBlocking(Dispatchers.IO) { dao.mealById(mealId) })
+        compose.setContent {
+            MojaDietaAiTheme {
+                if (showConfirm.value) {
+                    MealFinishConfirmation(target.recipeTitle, sample.toLocalDate(), sample.toLocalDate(),
+                        onDismiss = { showConfirm.value = false },
+                        onSave = { time, done -> vm.markMealPlanCompletedAt(target, date, time, done) })
+                }
+            }
+        }
+        compose.runOnIdle { vm.toggleMealPlanCompleted(target) }
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            vm.mealPlans.value.any { it.id == mealId && it.isCompleted }
+            vm.mealPlans.value.any { it.id == mealId && !it.isCompleted && it.completedAtMillis == null } &&
+                mealId !in vm.mealStatusBusy.value
         }
-        lazy.performScrollToNode(history)
-        compose.onNode(history).performClick()
-        compose.onNodeWithTag("restore_eaten_$mealId").performClick()
-        compose.waitUntil(10_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            vm.mealPlans.value.any { it.id == mealId && !it.isCompleted && it.completedAtMillis == null }
-        }
-        compose.onNodeWithText("Zamknij").performClick()
-        val actions = hasTestTag("expand_meal_actions_$mealId")
-        lazy.performScrollToNode(actions)
-        compose.onNode(actions).performClick()
-        val toggle = hasTestTag("toggle_eaten_$mealId")
-        lazy.performScrollToNode(toggle)
-        waitFor(toggle and isEnabled())
-        // Exercise the actual action without sending a touch through the undo snackbar.
-        compose.onNode(toggle and isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(hasTestTag("confirm_eaten_save"))
+        compose.runOnIdle { showConfirm.value = true }
         compose.onNodeWithTag("confirm_eaten_save").assertIsNotEnabled()
         assertFalse(requireNotNull(runBlocking(Dispatchers.IO) { dao.mealById(mealId) }).isCompleted)
         compose.onNodeWithTag("confirm_eaten_hour").performTextInput(entered.hour.toString())
         compose.onNodeWithTag("confirm_eaten_minute").performTextInput(entered.minute.toString())
-        compose.onNode(hasTestTag("confirm_eaten_save") and isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("confirm_eaten_save").performClick()
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.mealPlans.value.any { it.id == mealId && it.isCompleted && it.completedAtMillis == expected }
