@@ -225,6 +225,17 @@ internal fun MealPlanScreen(
         }
     }
     var satietyMealId by rememberSaveable(selectedDayName) { mutableStateOf<Long?>(null) }
+    var mealToConfirmEatenId by rememberSaveable(selectedDayName) { mutableStateOf<Long?>(null) }
+    remainingMeals.firstOrNull { it.id == mealToConfirmEatenId }?.let { meal ->
+        key(meal.id) {
+            MealFinishConfirmation(
+                mealTitle = meal.recipeTitle, date = selectedDate, today = today,
+                onDismiss = { mealToConfirmEatenId = null },
+                onSave = { time, done -> viewModel.markMealPlanCompletedAt(meal, selectedDate.toString(), time, done) }
+            )
+        }
+    }
+
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
     val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName) {
@@ -775,7 +786,9 @@ internal fun MealPlanScreen(
                             viewModel.deleteMealPlan(meal)
                         },
                         onToggleEatenClick = { meal ->
-                            viewModel.toggleMealPlanCompleted(meal)
+                            if (meal.isCompleted && meal.completedDate == selectedDate.toString())
+                                viewModel.toggleMealPlanCompleted(meal)
+                            else mealToConfirmEatenId = meal.id
                         },
                         onIngredientQuantityChange = { meal, ingredient, quantity -> viewModel.editMealIngredientQuantity(meal, ingredient, quantity) },
                         viewModel = viewModel,

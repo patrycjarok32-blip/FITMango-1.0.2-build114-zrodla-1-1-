@@ -78,6 +78,56 @@ class TrainingWeekMealsUiTest {
         }
     }
 
+    @Test fun markingAMealAgainUsesTheEnteredTimeInsteadOfTheTap() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val zone = java.time.ZoneId.systemDefault()
+        val sample = java.time.ZonedDateTime.now(zone)
+        val date = sample.toLocalDate().toString()
+        val entered = sample.toLocalTime().minusMinutes(15).let {
+            if (it > sample.toLocalTime()) java.time.LocalTime.MIDNIGHT else it.withSecond(0).withNano(0)
+        }
+        val expected = requireNotNull(com.example.viewmodel.MealSatietyClock.enteredTime(
+            date, entered.hour.toString(), entered.minute.toString(), sample.toInstant().toEpochMilli(), zone))
+        val mealId = runBlocking(Dispatchers.IO) {
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Śniadanie",
+                recipeTitle = "Owsianka testowa", calories = 485, isCompleted = true,
+                completedDate = date, completedAtMillis = sample.toInstant().toEpochMilli()))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        val lazy = compose.onNodeWithTag("meal_plan_lazy_column")
+        val history = hasTestTag("show_eaten_history")
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.id == mealId && it.isCompleted }
+        }
+        lazy.performScrollToNode(history)
+        compose.onNode(history).performClick()
+        compose.onNodeWithTag("restore_eaten_$mealId").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.id == mealId && !it.isCompleted && it.completedAtMillis == null }
+        }
+        compose.onNodeWithText("Zamknij").performClick()
+        val actions = hasTestTag("expand_meal_actions_$mealId")
+        lazy.performScrollToNode(actions)
+        compose.onNode(actions).performClick()
+        val toggle = hasTestTag("toggle_eaten_$mealId")
+        lazy.performScrollToNode(toggle)
+        compose.onNode(toggle).performClick()
+        compose.onNodeWithTag("confirm_eaten_save").assertIsNotEnabled()
+        assertFalse(requireNotNull(runBlocking(Dispatchers.IO) { dao.mealById(mealId) }).isCompleted)
+        compose.onNodeWithTag("confirm_eaten_hour").performTextInput(entered.hour.toString())
+        compose.onNodeWithTag("confirm_eaten_minute").performTextInput(entered.minute.toString())
+        compose.onNodeWithTag("confirm_eaten_save").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.id == mealId && it.isCompleted && it.completedAtMillis == expected }
+        }
+    }
+
     @Test fun todayPlacesTheSatietyCountdownInsideTheNextBreakfastCard() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()

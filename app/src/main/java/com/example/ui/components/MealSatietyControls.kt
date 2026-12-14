@@ -228,3 +228,64 @@ internal fun MealSatietyCountdown(
         }
     }
 }
+
+/** No countdown is recorded until the user confirms an actual finish time. */
+@Composable
+internal fun MealFinishConfirmation(
+    mealTitle: String,
+    date: java.time.LocalDate,
+    today: java.time.LocalDate,
+    onDismiss: () -> Unit,
+    onSave: (java.time.LocalTime?, (Boolean, String?) -> Unit) -> Unit,
+) {
+    var hour by rememberSaveable { mutableStateOf("") }
+    var minute by rememberSaveable { mutableStateOf("") }
+    var saving by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val h = hour.toIntOrNull()?.takeIf { it in 0..23 }
+    val m = minute.toIntOrNull()?.takeIf { it in 0..59 }
+    val time = if (h != null && m != null) java.time.LocalTime.of(h, m) else null
+    fun submit(selected: java.time.LocalTime?) {
+        if (saving) return
+        saving = true
+        error = null
+        onSave(selected) { ok, message ->
+            saving = false
+            if (ok) onDismiss() else error = message ?: "Nie udało się zapisać posiłku."
+        }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Kiedy skończyłaś jeść?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$mealTitle • ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}")
+                Text("Od tej godziny będzie liczony szacowany czas sytości.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(hour, { hour = it.filter { c -> c in '0'..'9' }.take(2); error = null },
+                        modifier = Modifier.weight(1f).testTag("confirm_eaten_hour"),
+                        label = { Text("Godzina") }, singleLine = true, enabled = !saving,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(minute, { minute = it.filter { c -> c in '0'..'9' }.take(2); error = null },
+                        modifier = Modifier.weight(1f).testTag("confirm_eaten_minute"),
+                        label = { Text("Minuty") }, singleLine = true, enabled = !saving,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                if (date == today) TextButton(onClick = {
+                    val now = java.time.LocalTime.now()
+                    hour = now.hour.toString().padStart(2, '0')
+                    minute = now.minute.toString().padStart(2, '0')
+                    error = null
+                }, enabled = !saving, modifier = Modifier.testTag("confirm_eaten_fill_now")) { Text("Przed chwilą") }
+                TextButton(onClick = { submit(null) }, enabled = !saving,
+                    modifier = Modifier.testTag("confirm_eaten_no_time")) { Text("Zapisz bez godziny") }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Anuluj") } },
+        confirmButton = {
+            TextButton(onClick = { time?.let(::submit) }, enabled = !saving && time != null,
+                modifier = Modifier.testTag("confirm_eaten_save")) { Text("Zapisz godzinę") }
+        }
+    )
+}

@@ -2205,26 +2205,51 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleMealPlanCompleted(meal: MealPlanEntity) {
-        if (meal.id in _mealStatusBusy.value) return
+    fun toggleMealPlanCompleted(meal: MealPlanEntity) =
+        updateMealPlanCompletion(meal, requestedDate = null, finishTime = null, done = null)
+
+    /** Manual diary confirmation stores the chosen time and status together, or no time if unknown. */
+    internal fun markMealPlanCompletedAt(meal: MealPlanEntity, date: String, finishTime: java.time.LocalTime?,
+        done: (Boolean, String?) -> Unit) =
+        updateMealPlanCompletion(meal, requestedDate = date, finishTime = finishTime, done = done)
+
+    private fun updateMealPlanCompletion(meal: MealPlanEntity, requestedDate: String?, finishTime: java.time.LocalTime?,
+        done: ((Boolean, String?) -> Unit)?) {
+        if (meal.id in _mealStatusBusy.value) {
+            done?.invoke(false, "Trwa zapisywanie tego posiłku. Spróbuj ponownie.")
+            return
+        }
         _mealStatusBusy.value = _mealStatusBusy.value + meal.id
         viewModelScope.launch {
             try {
-            var event: MealMotionEvent? = null
-            undoableMealEdit(meal.id, "Zmieniono status posiłku", onCommitted = {
-                event?.let { _mealMotionEvents.tryEmit(it) }
-            }) {
-                val current = repository.allMealPlans.first().find { it.id == meal.id } ?: return@undoableMealEdit
-                val date = MealPlannerSupport.dateForDay(current.dayOfWeek)?.toString() ?: return@undoableMealEdit
-                val completed = !(current.isCompleted && current.completedDate == date)
-                val recipe = repository.allRecipes.first().firstOrNull { it.id == current.recipeId }
-                val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, recipe, repository.allRecipeIngredients.first())
-                event = MealMotionEvent(current.id, date, completed)
-                repository.updateMealPlan(current.copy(calories = nutrition.calories ?: current.calories,
-                    isCompleted = completed, completedDate = if (completed) date else null,
-                    completedAtMillis = if (completed) MealSatietyClock.markedNow(date, System.currentTimeMillis(),
-                        java.time.ZoneId.systemDefault()) else null))
-            }
+                var event: MealMotionEvent? = null
+                val saved = undoableMealEdit(meal.id, "Zmieniono status posiłku", onCommitted = {
+                    event?.let { _mealMotionEvents.tryEmit(it) }
+                }) {
+                    val current = repository.mealById(meal.id) ?: error("Posiłek został usunięty.")
+                    val date = MealPlannerSupport.dateForDay(current.dayOfWeek)?.toString()
+                        ?: error("Brak daty posiłku.")
+                    val alreadyCompleted = current.isCompleted && current.completedDate == date
+                    if (requestedDate != null) {
+                        require(date == requestedDate && !alreadyCompleted) { "Data lub status posiłku się zmieniły." }
+                    }
+                    val completed = !alreadyCompleted
+                    val now = System.currentTimeMillis()
+                    val zone = java.time.ZoneId.systemDefault()
+                    val finishedAt = when {
+                        !completed -> null
+                        requestedDate == null -> MealSatietyClock.markedNow(date, now, zone)
+                        finishTime == null -> null
+                        else -> MealSatietyClock.enteredTime(date, finishTime.hour.toString(), finishTime.minute.toString(), now, zone)
+                            ?: error("Podaj prawidłową godzinę, nie późniejszą niż teraz.")
+                    }
+                    val recipe = repository.allRecipes.first().firstOrNull { it.id == current.recipeId }
+                    val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, recipe, repository.allRecipeIngredients.first())
+                    repository.updateMealPlan(current.copy(calories = nutrition.calories ?: current.calories,
+                        isCompleted = completed, completedDate = if (completed) date else null, completedAtMillis = finishedAt))
+                    event = MealMotionEvent(current.id, date, completed)
+                }
+                done?.invoke(saved, if (saved) null else _mealUndoMessage.value ?: "Nie udało się zapisać posiłku.")
             } finally { _mealStatusBusy.value = _mealStatusBusy.value - meal.id }
         }
     }
