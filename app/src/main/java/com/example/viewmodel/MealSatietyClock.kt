@@ -41,6 +41,22 @@ internal object MealSatietyClock {
             meal.isCompleted && meal.completedDate == date && meal.completedAtMillis?.let { it in 1L..now } == true
         }.maxWithOrNull(compareBy<MealPlanEntity> { it.completedAtMillis }.thenBy { it.id })
 
+    /** Only carry a late dinner over midnight while a supported estimate could still be live. */
+    fun sourceForToday(meals: List<MealPlanEntity>, today: LocalDate, now: Long): MealPlanEntity? {
+        val date = today.toString()
+        latestFinished(meals, date, now)?.let { return it }
+        if (meals.any { it.isCompleted && it.completedDate == date }) return null
+        val previous = latestFinished(meals, today.minusDays(1).toString(), now) ?: return null
+        val finishedAt = previous.completedAtMillis ?: return null
+        return previous.takeIf { now - finishedAt < MAX_MEAL_SATIETY_MINUTES * MINUTE_MS }
+    }
+
+    fun upperLimitMinutesLeft(start: Long, estimate: MealSatietyEstimate, now: Long): Int? {
+        if (now < start) return null
+        val left = (estimate.maximumMinutes * MINUTE_MS - (now - start)).coerceAtLeast(0L)
+        return ((left + MINUTE_MS - 1L) / MINUTE_MS).toInt()
+    }
+
     fun elapsedFraction(start: Long, estimate: MealSatietyEstimate, now: Long): Float =
         ((now - start).toDouble() / (estimate.maximumMinutes * MINUTE_MS)).coerceIn(0.0, 1.0).toFloat()
 

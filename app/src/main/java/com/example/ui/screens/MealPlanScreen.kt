@@ -96,6 +96,7 @@ import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.ResolvedMealIngredientItem
 import com.example.viewmodel.MealCategorySpec
 import com.example.viewmodel.MealPlannerSupport
+import com.example.viewmodel.MealSatietyClock
 import com.example.viewmodel.MealSatietyEstimate
 import com.example.viewmodel.estimateMealSatiety
 import com.example.viewmodel.MealSatietyJournal
@@ -134,6 +135,7 @@ internal fun MealPlanScreen(
     }
     val recipeIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
+    val mealPlanNotice by viewModel.mealPlanNotice.collectAsStateWithLifecycle()
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()
     var showMealRepairBatch by remember { mutableStateOf(false) }
     if (showMealRepairBatch) MealRepairBatchSheet(viewModel) { showMealRepairBatch = false }
@@ -246,19 +248,20 @@ internal fun MealPlanScreen(
             delay(60_000L - satietyNow % 60_000L)
         }
     }
-    val lastFinishedMeal = remember(selectedDayName, currentDate, eatenMeals) {
-        if (selectedDayName != currentDate) null
-        else com.example.viewmodel.MealSatietyClock.latestFinished(eatenMeals, currentDate, System.currentTimeMillis())
+    val clockForToday = selectedDate == today
+    val lastFinishedMeal = remember(clockForToday, today, mealPlans) {
+        if (clockForToday) MealSatietyClock.sourceForToday(mealPlans, today, System.currentTimeMillis()) else null
     }
-    val lastFinishedClock by produceState<Pair<MealPlanEntity, MealSatietyEstimate>?>(null,
-        lastFinishedMeal, recipes, recipeIngredients) {
-        value = null
-        val meal = lastFinishedMeal ?: return@produceState
-        value = withContext(Dispatchers.Default) {
+    val finishedClock = remember(lastFinishedMeal, recipes, recipeIngredients) {
+        mutableStateOf<Pair<MealPlanEntity, MealSatietyEstimate?>?>(null)
+    }
+    LaunchedEffect(finishedClock) {
+        val meal = lastFinishedMeal ?: return@LaunchedEffect
+        finishedClock.value = withContext(Dispatchers.Default) {
             val recipe = recipes.firstOrNull { it.id == meal.recipeId }
             val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
             val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
-            estimateMealSatiety(nutrition)?.let { meal to it }
+            meal to estimateMealSatiety(nutrition)
         }
     }
     val nextSatietyMeal = remainingMeals.firstOrNull()
@@ -293,6 +296,23 @@ internal fun MealPlanScreen(
     DisposableEffect(dragController) { onDispose { dragController.cancel() } }
     val plannerListState = rememberLazyListState()
     val reducedMotion = com.example.ui.components.LocalReducedMangoMotion.current
+    val inlineSatietyClock: @Composable () -> Unit = {
+        val source = lastFinishedMeal
+        val estimate = finishedClock.value?.second
+        val finishedAt = source?.completedAtMillis
+        when {
+            source != null && finishedAt != null && estimate != null ->
+                key(source.id) { MealSatietyClockBadge(source.recipeTitle, finishedAt, estimate, reducedMotion) }
+            source != null && finishedClock.value == null ->
+                MealSatietyClockHint("Obliczam szacunek sytości…")
+            source != null ->
+                MealSatietyClockHint("Sytość: brak danych o porcji")
+            eatenMeals.isNotEmpty() ->
+                MealSatietyClockHint("Sytość: brak godziny zakończenia")
+            else ->
+                MealSatietyClockHint("Zegar ruszy po zapisaniu posiłku jako zjedzony")
+        }
+    }
     val renderedMeals = rememberMealQueueMotion(remainingMeals, selectedDayName)
     var motionFeedback by remember(selectedDayName) { mutableIntStateOf(0) }
     var motionMessage by remember(selectedDayName) { mutableStateOf("Zapisano posiłek") }
@@ -318,8 +338,8 @@ internal fun MealPlanScreen(
             val categoryIndex = displayedCategories.indexOfFirst {
                 MealPlannerSupport.matchesMealCategory(nextCategory.orEmpty(), it.canonicalName)
             }
-            // Keep a newly logged meal's clock visible. Otherwise go straight to the next category.
-            val target = if (categoryIndex < 0 || lastFinishedMeal != null) 1
+            // The countdown is in the next meal's header; use the queue header only with no next meal.
+            val target = if (categoryIndex < 0) 1
                 else 2 + (if (nextSatietyState.value.count > 0) 1 else 0) + categoryIndex
             val index = target.coerceAtMost((plannerListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             if (reducedMotion) plannerListState.scrollToItem(index) else plannerListState.animateScrollToItem(index)
@@ -592,6 +612,16 @@ internal fun MealPlanScreen(
                                         Text("Generuj", fontWeight = FontWeight.Bold)
                                     }
                                 }
+                                mealPlanNotice?.let { notice ->
+                                    Row(Modifier.fillMaxWidth().testTag("planner_rotation_notice"),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(notice, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        IconButton(onClick = viewModel::dismissMealPlanNotice) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Zamknij informację o powtórkach")
+                                        }
+                                    }
+                                }
                                 val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
                                 val consumed = eatenMeals.sumOf { it.calories }
                                 if (selectedBreak != null) {
@@ -639,11 +669,13 @@ internal fun MealPlanScreen(
                 }
                 item("meal_queue_heading") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lastFinishedClock?.takeIf { it.first == lastFinishedMeal }?.let { (meal, estimate) ->
-                            key(meal.id) {
-                                MealSatietyClockCard(meal.recipeTitle, requireNotNull(meal.completedAtMillis), estimate,
-                                    reducedMotion = reducedMotion)
-                            }
+                        if (clockForToday && nextSatietyMeal == null && (eatenMeals.isNotEmpty() || lastFinishedMeal != null)) {
+                            val clock = finishedClock.value
+                            val finishedAt = clock?.first?.completedAtMillis
+                            val estimate = clock?.second
+                            if (clock != null && finishedAt != null && estimate != null) {
+                                MealSatietyClockCard(clock.first.recipeTitle, finishedAt, estimate, reducedMotion)
+                            } else inlineSatietyClock()
                         }
                         if (remainingMeals.isEmpty() && eatenMeals.isNotEmpty()) {
                             Card(Modifier.fillMaxWidth().testTag("meal_completed_day_summary"),
@@ -693,7 +725,11 @@ internal fun MealPlanScreen(
                         categorySpec = categorySpec,
                         meals = mealsInCategory,
                         activeMealIds = remainingMeals.map { it.id }.toSet(),
-                        nextMealId = remainingMeals.firstOrNull()?.id,
+                        nextMealId = nextSatietyMeal?.id,
+                        satietyClock = if (clockForToday &&
+                            (nextSatietyMeal?.let { MealPlannerSupport.matchesMealCategory(it.mealType, categorySpec.canonicalName) }
+                                ?: (eatenMeals.isEmpty() && categorySpec.canonicalName == "Śniadanie")))
+                            inlineSatietyClock else null,
                         recipes = recipes,
                         recipeIngredients = recipeIngredients,
                         onAddRecipeToSlot = {
@@ -1388,6 +1424,7 @@ private fun MealCategorySection(
     meals: List<MealPlanEntity>,
     activeMealIds: Set<Long>,
     nextMealId: Long?,
+    satietyClock: (@Composable () -> Unit)?,
     recipes: List<RecipeEntity>,
     recipeIngredients: List<RecipeIngredientEntity>,
     onAddRecipeToSlot: () -> Unit,
@@ -1465,6 +1502,7 @@ private fun MealCategorySection(
                     Text(categorySpec.canonicalName, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         color = mealCategoryColor(categorySpec.canonicalName))
                     Text(categorySpec.timeRange, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!expanded || meals.none { it.id == nextMealId }) satietyClock?.invoke()
                 }
             }
 
@@ -1526,6 +1564,7 @@ private fun MealCategorySection(
                     meal = meal,
                     interactionsEnabled = meal.id in activeMealIds,
                     isUpcoming = meal.id == nextMealId,
+                    satietyClock = if (meal.id == nextMealId) satietyClock else null,
                     recipe = matchedRecipe,
                     recipeIngredients = recipeIngredients,
                     timeRange = categorySpec.timeRange,
@@ -1572,6 +1611,7 @@ internal fun PlannedMealDetailCard(
     isUpcoming: Boolean = false,
     detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
     onQuickRepairDatabase: ((String, (Boolean) -> Unit) -> Unit)? = null,
+    satietyClock: (@Composable () -> Unit)? = null,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
     var expanded by remember(meal.id) { mutableStateOf(false) }
@@ -1881,12 +1921,15 @@ internal fun PlannedMealDetailCard(
                             modifier = Modifier.padding(9.dp).size(20.dp)
                         )
                     }
-                    Text(
-                        text = "${MealPlannerSupport.normalizeMealType(meal.mealType)} • $timeRange",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = mealAccent
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "${MealPlannerSupport.normalizeMealType(meal.mealType)} • $timeRange",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = mealAccent
+                        )
+                        satietyClock?.invoke()
+                    }
                 }
                 if (MealPlannerSupport.completedInCurrentWeek(meal)) {
                     Text(

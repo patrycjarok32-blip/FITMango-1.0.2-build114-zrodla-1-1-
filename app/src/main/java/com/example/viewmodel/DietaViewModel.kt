@@ -181,6 +181,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _mealPlanError = MutableStateFlow<String?>(null)
     val mealPlanError: StateFlow<String?> = _mealPlanError.asStateFlow()
+    private val _mealPlanNotice = MutableStateFlow<String?>(null)
+    val mealPlanNotice: StateFlow<String?> = _mealPlanNotice.asStateFlow()
+
+    fun dismissMealPlanNotice() { _mealPlanNotice.value = null }
 
     private val _pdfNextChunkIndex = MutableStateFlow<Map<Long, Int>>(emptyMap())
     val pdfNextChunkIndex: StateFlow<Map<Long, Int>> = _pdfNextChunkIndex.asStateFlow()
@@ -539,40 +543,47 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         }
         _isLoadingAi.value = true
         _mealPlanError.value = null
+        _mealPlanNotice.value = null
         viewModelScope.launch {
             try {
                 val target = (userProfile.value?.targetCalories ?: 2000).coerceAtLeast(1)
                 val db = AppDatabase.getDatabase(getApplication<Application>())
-                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.example.data.PersonalDataGate.mutex.withLock {
                         val paused = DietBreak.pausedDays(dietBreaks.read(), start, days)
                         require(paused.size < days) { "Wybrane dni obejmuje przerwa od diety. Nadal możesz dodać posiłek ręcznie." }
                         val rotation = getApplication<Application>().getSharedPreferences("FITMangoMealRotation", android.content.Context.MODE_PRIVATE)
-                        val lastGenerated = rotation.all.mapNotNull { (key, value) ->
-                            (value as? String)?.let { key to it }
+                        val rotationHistory = rotation.all.mapNotNull { (key, value) ->
+                            (value as? String)?.let { key to LocalFourMealPlanner.readRotationHistory(it) }
                         }.toMap()
-                        val additions = db.withTransaction {
-                            val generated = LocalFourMealPlanner.generate(start, days, repository.allRecipes.first(),
-                                db.dietaDao().mealPlansDirect(), target, paused, lastGenerated)
-                            if (generated.isNotEmpty()) repository.insertMealPlans(generated)
+                        val generation = db.withTransaction {
+                            val generated = LocalFourMealPlanner.generateDetailed(start, days, repository.allRecipes.first(),
+                                db.dietaDao().mealPlansDirect(), target, paused, rotationHistory)
+                            if (generated.meals.isNotEmpty()) repository.insertMealPlans(generated.meals)
                             generated
                         }
-                        if (additions.isNotEmpty()) {
-                            // Keep a small redo hint after deleting a generated meal; never gate the diary save on this hint.
-                            val updated = additions.associate { meal ->
-                                LocalFourMealPlanner.historyKey(java.time.LocalDate.parse(meal.dayOfWeek), meal.mealType) to
-                                    RecipeCategories.normalized(meal.recipeTitle)
+                        if (generation.meals.isNotEmpty()) {
+                            // Retain a bounded per-slot history even after the user deletes a suggestion.
+                            // The old single-title preference format is also a valid one-line history.
+                            val updated = generation.meals.associate { meal ->
+                                val key = LocalFourMealPlanner.historyKey(java.time.LocalDate.parse(meal.dayOfWeek), meal.mealType)
+                                key to LocalFourMealPlanner.rememberRotationTitle(rotationHistory[key].orEmpty(), meal.recipeTitle)
                             }
-                            val keep = (lastGenerated.toList().filterNot { it.first in updated }.sortedBy { it.first }.takeLast(128 - updated.size)
-                                + updated.toList()).toMap()
+                            val keep = (rotationHistory.toList().filterNot { it.first in updated }.sortedBy { it.first }
+                                .takeLast(128 - updated.size) + updated.toList()).toMap()
                             rotation.edit().clear().apply {
-                                keep.forEach { (key, title) -> putString(key, title) }
+                                keep.forEach { (key, titles) -> putString(key, titles.joinToString("\n")) }
                             }.apply()
                         }
-                        additions.isNotEmpty()
+                        generation
                     }
                 }
-                if (!saved) _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
+                if (result.meals.isEmpty()) {
+                    _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
+                } else if (result.constrainedRepeatSlots.isNotEmpty()) {
+                    val slots = LocalFourMealPlanner.SLOTS.filter { it in result.constrainedRepeatSlots }.joinToString()
+                    _mealPlanNotice.value = "Powtórzono przepis ($slots): w zapisanych przepisach nie było innego dopasowania."
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 _mealPlanError.value = e.message ?: "Nie udało się wygenerować jadłospisu z Twojej bazy przepisów."

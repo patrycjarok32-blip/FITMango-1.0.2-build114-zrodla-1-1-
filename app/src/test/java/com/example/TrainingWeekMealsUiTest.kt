@@ -78,6 +78,36 @@ class TrainingWeekMealsUiTest {
         }
     }
 
+    @Test fun todayPlacesTheSatietyCountdownInsideTheNextBreakfastCard() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val date = LocalDate.now().toString()
+        val previous = RecipeEntity(title = "Zjedzona zupa", ingredients = "Dynia", description = "",
+            instructions = "", calories = 485, protein = 22, carbs = 52, fat = 16, category = "Lunch", source = "Cookidoo")
+        val upcomingId = runBlocking(Dispatchers.IO) {
+            val previousId = dao.insertRecipe(previous)
+            val breakfastId = dao.insertRecipe(previous.copy(title = "Planowane śniadanie", category = "Breakfast"))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Obiad",
+                recipeTitle = previous.title, recipeId = previousId, servings = 1f, calories = 485,
+                isCompleted = true, completedDate = date, completedAtMillis = System.currentTimeMillis() - 60_000))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Śniadanie",
+                recipeTitle = "Planowane śniadanie", recipeId = breakfastId, servings = 1f, calories = 485))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        val category = hasTestTag("meal_category_section_Śniadanie")
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.any { it.id == upcomingId }
+        }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(category)
+        val inlineClock = hasTestTag("meal_satiety_inline_clock") and
+            hasAnyAncestor(hasTestTag("planned_meal_card_$upcomingId"))
+        waitFor(inlineClock)
+        compose.onNode(inlineClock).assertExists()
+    }
+
     @Test fun proposalsFollowWorkoutInPlannerButNeverSaveOnTheirOwn() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()
@@ -171,7 +201,7 @@ class TrainingWeekMealsUiTest {
             protein = 35, carbs = 70, fat = 20, category = "Obiad")
         val alternativeId = runBlocking(Dispatchers.IO) {
             val previousId = dao.insertRecipe(turkey)
-            val nextId = dao.insertRecipe(turkey.copy(title = "Dorsz z ziemniakami", calories = 530, category = "Dania główne"))
+            val nextId = dao.insertRecipe(turkey.copy(title = "Makaron z pieczoną papryką", calories = 530, category = "Cookidoo / Inne"))
             dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Obiad",
                 recipeId = previousId, recipeTitle = turkey.title, calories = 700))
             for (slot in listOf("Breakfast", "II śniadanie", "Kolacja")) {
@@ -197,6 +227,7 @@ class TrainingWeekMealsUiTest {
         val added = (after - before.toSet()).single()
         assertEquals("Obiad", added.mealType)
         assertEquals(alternativeId, added.recipeId)
+        assertEquals(1f, added.servings, 0f)
 
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()

@@ -26,6 +26,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.viewmodel.MealSatietyClock
 import com.example.viewmodel.MealSatietyEstimate
+import com.example.viewmodel.formatSatietyDuration
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -47,20 +50,7 @@ internal fun MealSatietyClockCard(
     estimate: MealSatietyEstimate,
     reducedMotion: Boolean,
 ) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var now by remember(finishedAt) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lifecycle, finishedAt, estimate.maximumMinutes) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // A minute is the display granularity. Stop waking once this meal's window ends.
-            val end = finishedAt + estimate.maximumMinutes * 60_000L
-            while (true) {
-                val sample = System.currentTimeMillis()
-                now = sample
-                if (sample >= end) break
-                delay(minOf(60_000L, end - sample))
-            }
-        }
-    }
+    val now = rememberMealSatietyNow(finishedAt, estimate)
     MealSatietyClockFace(mealTitle, finishedAt, estimate, now, ZoneId.systemDefault(), reducedMotion)
 }
 
@@ -78,27 +68,12 @@ internal fun MealSatietyClockFace(
     val progress by animateFloatAsState(fraction,
         animationSpec = if (reducedMotion) snap() else tween(360),
         label = "satiety_clock_progress")
-    val ring = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceVariant
     Card(Modifier.fillMaxWidth().testTag("meal_satiety_live_clock"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Canvas(Modifier.size(54.dp)) {
-                val width = 4.dp.toPx()
-                val radius = (size.minDimension - width) / 2f
-                val origin = Offset(center.x - radius, center.y - radius)
-                drawCircle(track, radius = radius, style = Stroke(width))
-                if (progress > 0f) drawArc(ring, -90f, progress * 360f, useCenter = false,
-                    topLeft = origin, size = Size(radius * 2, radius * 2),
-                    style = Stroke(width, cap = StrokeCap.Round))
-                val angle = (progress * Math.PI * 2 - Math.PI / 2)
-                val tip = Offset(center.x + cos(angle).toFloat() * radius * 0.61f,
-                    center.y + sin(angle).toFloat() * radius * 0.61f)
-                drawLine(ring, center, tip, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(ring, radius = 2.dp.toPx())
-            }
+            SatietyDial(progress, 54.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Zegar sytości po posiłku", style = MaterialTheme.typography.titleSmall)
                 Text(mealTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -110,5 +85,85 @@ internal fun MealSatietyClockFace(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+
+@Composable
+private fun rememberMealSatietyNow(finishedAt: Long, estimate: MealSatietyEstimate): Long {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember(finishedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycle, finishedAt, estimate.maximumMinutes) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // A minute is the display granularity. Stop waking once this meal's window ends.
+            val end = finishedAt + estimate.maximumMinutes * 60_000L
+            while (true) {
+                val sample = System.currentTimeMillis()
+                now = sample
+                if (sample >= end) break
+                delay(minOf(60_000L, end - sample))
+            }
+        }
+    }
+    return now
+}
+
+@Composable
+internal fun MealSatietyClockHint(text: String) {
+    Row(Modifier.testTag("meal_satiety_inline_hint"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        SatietyDial(0f, 24.dp)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun MealSatietyClockBadge(
+    mealTitle: String, finishedAt: Long, estimate: MealSatietyEstimate, reducedMotion: Boolean,
+) {
+    val now = rememberMealSatietyNow(finishedAt, estimate)
+    MealSatietyClockBadgeFace(mealTitle, finishedAt, estimate, now, ZoneId.systemDefault(), reducedMotion)
+}
+
+@Composable
+internal fun MealSatietyClockBadgeFace(
+    mealTitle: String, finishedAt: Long, estimate: MealSatietyEstimate, now: Long, zone: ZoneId,
+    reducedMotion: Boolean,
+) {
+    val minutes = MealSatietyClock.upperLimitMinutesLeft(finishedAt, estimate, now) ?: return
+    val fraction = MealSatietyClock.elapsedFraction(finishedAt, estimate, now)
+    val progress by animateFloatAsState(fraction,
+        animationSpec = if (reducedMotion) snap() else tween(360), label = "satiety_badge_progress")
+    val caption = if (minutes == 0) "Szacunek sytości minął" else "Sytość: ok. ${formatSatietyDuration(minutes)}"
+    val finished = MealSatietyClock.timeLabel(finishedAt, zone)
+    Row(
+        Modifier.testTag("meal_satiety_inline_clock").semantics(mergeDescendants = true) {
+            contentDescription = "$caption. Od zakończenia posiłku $mealTitle o $finished do górnej granicy szacunku."
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        SatietyDial(progress, 24.dp)
+        Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun SatietyDial(progress: Float, diameter: androidx.compose.ui.unit.Dp) {
+    val ring = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Canvas(Modifier.size(diameter)) {
+        val width = (if (diameter < 32.dp) 2.dp else 4.dp).toPx()
+        val radius = (size.minDimension - width) / 2f
+        val origin = Offset(center.x - radius, center.y - radius)
+        drawCircle(track, radius = radius, style = Stroke(width))
+        if (progress > 0f) drawArc(ring, -90f, progress * 360f, useCenter = false,
+            topLeft = origin, size = Size(radius * 2, radius * 2),
+            style = Stroke(width, cap = StrokeCap.Round))
+        val angle = (progress * Math.PI * 2 - Math.PI / 2)
+        val tip = Offset(center.x + cos(angle).toFloat() * radius * 0.61f,
+            center.y + sin(angle).toFloat() * radius * 0.61f)
+        drawLine(ring, center, tip, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(ring, radius = 2.dp.toPx())
     }
 }

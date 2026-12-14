@@ -14,8 +14,14 @@ object LocalFourMealPlanner {
     private val categorySeparator = Regex("[/,;|&]|\\s+(?:lub|and|or)\\s+", RegexOption.IGNORE_CASE)
     private val mainMealTags = Regex("\\b(?:dani[ae] glowne|danie obiadowe|main (?:courses?|dish(?:es)?|meals?)|entrees?|soups?|zup[ay])\\b")
 
-    private val mainDishTitle = Regex("\\b(?:gulasz\\w*|zup[ay]|risotto|zapiekank\\w*|curry|leczo|stew|soup|casserole|casseroles|chili con carne|bigos)\\b")
+    private val mainDishTitle = Regex(
+        "\\b(?:gulasz\\w*|zup[ay]|risotto|zapiekank\\w*|curry|leczo|stew|soup|casseroles?|chili con carne|bigos|" +
+            "makaron\\w*|pasta|spaghetti|lasagn[ae]|lazani\\w*|pierogi|gnocchi|golabki|kotlet\\w*|pulpety|" +
+            "papryka faszerowana|dorsz\\w*|losos\\w*|kurczak\\w*|indyk\\w*)\\b"
+    )
     private val portionSizes = listOf(0.75f, 1.25f, 1.5f)
+    private val extendedPortionSizes = listOf(0.5f, 1.75f, 2f)
+    internal const val REDO_HISTORY_SIZE = 5
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
     fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>): List<String> =
@@ -34,7 +40,15 @@ object LocalFourMealPlanner {
 
     fun generate(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
         existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
-        lastGenerated: Map<String, String> = emptyMap()): List<MealPlanEntity> {
+        lastGenerated: Map<String, String> = emptyMap()): List<MealPlanEntity> =
+        generateDetailed(start, days, recipes, existing, targetCalories, pausedDates,
+            lastGenerated.mapValues { listOf(it.value) }).meals
+
+    internal data class GenerationResult(val meals: List<MealPlanEntity>, val constrainedRepeatSlots: Set<String>)
+
+    internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
+        existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
+        generatedHistory: Map<String, List<String>> = emptyMap()): GenerationResult {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
         val lastPlannedDay = start.plusDays(days - 1L)
@@ -46,7 +60,7 @@ object LocalFourMealPlanner {
         }.groupBy({ it.first }, { it.second })
         val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
             .associateWith { date -> missingSlots(mealsByDate[date].orEmpty()) }
-        if (gapsByDate.values.all { it.isEmpty() }) return emptyList()
+        if (gapsByDate.values.all { it.isEmpty() }) return GenerationResult(emptyList(), emptySet())
         require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
 
         val available = recipes.asSequence().filter { it.id > 0L && it.title.isNotBlank() && it.calories > 0 }
@@ -60,6 +74,7 @@ object LocalFourMealPlanner {
         }
 
         val added = mutableListOf<MealPlanEntity>()
+        val constrainedRepeatSlots = linkedSetOf<String>()
         for ((date, gaps) in gapsByDate) {
             val day = date.toEpochDay()
             val usedToday = mealsByDate[date].orEmpty().mapTo(mutableSetOf()) { keyOf(it) }
@@ -76,9 +91,13 @@ object LocalFourMealPlanner {
                     pool.mapNotNull { candidate ->
                         val kcal = candidate.recipe.calories
                         if (abs(kcal - ideal) <= initialLimit) Choice(candidate, 1f, kcal)
-                        else portionSizes.map { size -> Choice(candidate, size, (kcal.toDouble() * size).roundToInt()) }
-                            .minByOrNull { abs(it.calories - ideal) }
-                            ?.takeIf { abs(it.calories - ideal) <= safeTolerance }
+                        else {
+                            fun scaled(sizes: List<Float>): Choice? =
+                                sizes.map { size -> Choice(candidate, size, (kcal.toDouble() * size).roundToInt()) }
+                                    .minByOrNull { abs(it.calories - ideal) }
+                                    ?.takeIf { abs(it.calories - ideal) <= safeTolerance }
+                            scaled(portionSizes) ?: scaled(extendedPortionSizes)
+                        }
                     }
 
                 val preferredChoices = choices(base, limit)
@@ -89,10 +108,11 @@ object LocalFourMealPlanner {
                     candidate.key to usesByKey[candidate.key].orEmpty().map { abs(day - it) }
                         .filter { it in 1L..ROTATION_DAYS }
                 }
-                val last = lastGenerated[historyKey(date, slot)]
+                val redo = generatedHistory[historyKey(date, slot)].orEmpty()
                 val selected = viable.minWithOrNull(
                     compareBy<Choice> { it.key in usedToday }
-                        .thenBy { it.key == last }
+                        // Untouched options first, then the least recently generated for this exact slot.
+                        .thenByDescending { redo.indexOf(it.key).takeIf { rank -> rank >= 0 } ?: Int.MAX_VALUE }
                         .thenBy { recent.getValue(it.key).isNotEmpty() }
                         .thenBy { it.candidate.recipe.id !in baseIds }
                         .thenBy { recent.getValue(it.key).size }
@@ -101,6 +121,10 @@ object LocalFourMealPlanner {
                         .thenBy { abs(it.calories - ideal) }
                         .thenBy { it.candidate.recipe.id }
                 )!!
+                if ((selected.key in usedToday || selected.key in redo || recent.getValue(selected.key).isNotEmpty()) &&
+                    viable.none { it.key != selected.key }) {
+                    constrainedRepeatSlots += slot
+                }
                 val recipe = selected.candidate.recipe
                 added += MealPlanEntity(dayOfWeek = date.toString(), mealType = slot, recipeId = recipe.id,
                     recipeTitle = recipe.title, servings = selected.servings, calories = selected.calories)
@@ -108,10 +132,18 @@ object LocalFourMealPlanner {
                 usesByKey.getOrPut(selected.key) { mutableListOf() }.add(day)
             }
         }
-        return added
+        return GenerationResult(added, constrainedRepeatSlots)
     }
 
     internal fun historyKey(date: LocalDate, slot: String) = "$date|$slot"
+
+    internal fun readRotationHistory(stored: String): List<String> =
+        stored.lineSequence().map(RecipeCategories::normalized).filter { it.isNotBlank() }
+            .distinct().take(REDO_HISTORY_SIZE).toList()
+
+    internal fun rememberRotationTitle(previous: List<String>, title: String): List<String> =
+        (listOf(RecipeCategories.normalized(title)) + previous).filter { it.isNotBlank() }
+            .distinct().take(REDO_HISTORY_SIZE)
 
     private fun compatibleAdjacent(slot: String, candidate: Candidate): Boolean {
         val tags = candidate.categories

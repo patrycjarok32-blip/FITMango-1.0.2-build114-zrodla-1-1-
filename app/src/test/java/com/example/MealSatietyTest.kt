@@ -89,6 +89,36 @@ class MealSatietyTest {
         compose.onNodeWithText("To nie odliczanie do następnego posiłku.").assertIsDisplayed()
     }
 
+    @Test fun inlineClockShowsOnlyTimeUntilUpperEndAndRendersAnExpiredState() {
+        val zone = java.time.ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-12-07T12:30:00Z").toEpochMilli()
+        val estimate = MealSatietyEstimate(120, 210, 485, 22)
+        val sampledTime = androidx.compose.runtime.mutableLongStateOf(start + 155 * 60_000L)
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.MealSatietyClockBadgeFace("Zupa", start, estimate,
+                    sampledTime.longValue, zone, reducedMotion = true)
+            }
+        }
+        compose.onNodeWithTag("meal_satiety_inline_clock").assertIsDisplayed()
+        compose.onNodeWithText("Sytość: ok. 55 min").assertIsDisplayed()
+        compose.runOnIdle { sampledTime.longValue = start + 210 * 60_000L }
+        compose.onNodeWithText("Szacunek sytości minął").assertIsDisplayed()
+    }
+
+    @Test fun todaysClockCanCarryYesterdayButNotAnOldMealPastTheMaximum() {
+        val today = java.time.LocalDate.parse(day)
+        val finish = java.time.Instant.parse("2026-12-06T23:45:00Z").toEpochMilli()
+        val afterMidnight = finish + 30 * 60_000L
+        val oldMeal = meal.copy(completedDate = "2026-12-06", completedAtMillis = finish)
+        val clock = com.example.viewmodel.MealSatietyClock
+        assertEquals(oldMeal, clock.sourceForToday(listOf(oldMeal), today, afterMidnight))
+        assertNull(clock.sourceForToday(listOf(oldMeal), today, finish + 240 * 60_000L))
+        assertNull(clock.sourceForToday(listOf(oldMeal, meal), today, afterMidnight))
+        val newest = meal.copy(id = 2, completedAtMillis = afterMidnight - 60_000L)
+        assertEquals(newest, clock.sourceForToday(listOf(oldMeal, newest), today, afterMidnight))
+    }
+
     @Test fun countdownEditorLetsAnOlderMealReceiveItsActualFinishTime() {
         val zone = java.time.ZoneId.of("UTC")
         val now = java.time.Instant.parse("2026-12-07T13:10:00Z").toEpochMilli()

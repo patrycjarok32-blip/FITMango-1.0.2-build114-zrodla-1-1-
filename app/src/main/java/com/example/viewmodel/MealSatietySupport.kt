@@ -41,6 +41,8 @@ private val mealSatietyRanges = listOf(
     30 to 90, 30 to 120, 60 to 150, 90 to 180, 120 to 210, 150 to 240, 180 to 240,
 )
 
+internal val MAX_MEAL_SATIETY_MINUTES = mealSatietyRanges.maxOf { it.second }
+
 internal fun estimateMealSatiety(nutrition: ScaledMealNutrition): MealSatietyEstimate? {
     val calories = nutrition.calories ?: return null
     val protein = nutrition.protein ?: return null

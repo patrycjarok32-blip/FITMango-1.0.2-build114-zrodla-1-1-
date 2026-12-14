@@ -179,4 +179,60 @@ class LocalFourMealPlannerTest {
             lastGenerated = last).isEmpty())
     }
 
+
+    @Test fun importedMainTitleAndBoundedPortionsBroadenTheLunchPoolButDoNotBorrowDinner() {
+        val turkey = recipes[2].copy(title = "Ryż z indykiem", calories = 700)
+        val pasta = turkey.copy(id = 8L, title = "Makaron z pieczoną papryką", category = "Cookidoo / Inne", calories = 260)
+        val reserved = recipes.last().copy(id = 9L, title = "Makaron z pesto", category = "Kolacja", calories = 680)
+        val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map { slot ->
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = "Zapisany posiłek", calories = 400)
+        }
+        val recent = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
+            recipeId = turkey.id, recipeTitle = turkey.title, calories = 700)
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, listOf(turkey, pasta, reserved),
+            occupied + recent, 2000)
+        val lunch = result.meals.single()
+        assertEquals(pasta.id, lunch.recipeId)
+        assertEquals(2f, lunch.servings, 0f)
+        assertEquals(520, lunch.calories)
+        assertTrue(result.constrainedRepeatSlots.isEmpty())
+    }
+
+    @Test fun regeneratingOneSlotUsesAllEligibleTitlesBeforeRepeatingAndKeepsLegacyHistory() {
+        val lunch = recipes[2]
+        val candidates = listOf(lunch,
+            lunch.copy(id = 8L, title = "Stir-fry", calories = 575),
+            lunch.copy(id = 9L, title = "Soczewica", calories = 505),
+            lunch.copy(id = 10L, title = "  RYŻ ", calories = 590))
+        val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map { slot ->
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = "Zapisany posiłek", calories = 400)
+        }
+        val key = LocalFourMealPlanner.historyKey(start, "Obiad")
+        var history = LocalFourMealPlanner.readRotationHistory("Ryż")
+        assertEquals(listOf("ryz"), history)
+        val selected = (1..3).map {
+            val result = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
+                generatedHistory = mapOf(key to history))
+            val next = result.meals.single()
+            assertTrue(result.constrainedRepeatSlots.isEmpty())
+            history = LocalFourMealPlanner.rememberRotationTitle(history, next.recipeTitle)
+            history = LocalFourMealPlanner.readRotationHistory(history.joinToString("\n"))
+            RecipeCategories.normalized(next.recipeTitle)
+        }
+        assertEquals(listOf("stir-fry", "soczewica", "ryz"), selected)
+        assertEquals(3, history.size)
+    }
+
+    @Test fun explicitlyReportsAForcedRepeatWithoutTreatingOtherCategoriesAsAnAlternative() {
+        val lunch = recipes[2]
+        val dinner = recipes.last().copy(title = "Makaron na kolację", category = "Dinner", calories = 595)
+        val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map { slot ->
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = "Zapisany posiłek", calories = 400)
+        }
+        val key = LocalFourMealPlanner.historyKey(start, "Obiad")
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, listOf(lunch, dinner),
+            occupied, 1700, generatedHistory = mapOf(key to listOf("ryz")))
+        assertEquals(lunch.id, result.meals.single().recipeId)
+        assertEquals(setOf("Obiad"), result.constrainedRepeatSlots)
+    }
 }
