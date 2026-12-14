@@ -786,9 +786,9 @@ internal fun MealPlanScreen(
                             viewModel.deleteMealPlan(meal)
                         },
                         onToggleEatenClick = { meal ->
-                            if (meal.isCompleted && meal.completedDate == selectedDate.toString())
-                                viewModel.toggleMealPlanCompleted(meal)
-                            else mealToConfirmEatenId = meal.id
+                            // Animated rows can lag behind Room. Only the active queue may open
+                            // confirmation; history owns undoing completion.
+                            if (remainingMeals.any { it.id == meal.id }) mealToConfirmEatenId = meal.id
                         },
                         onIngredientQuantityChange = { meal, ingredient, quantity -> viewModel.editMealIngredientQuantity(meal, ingredient, quantity) },
                         viewModel = viewModel,

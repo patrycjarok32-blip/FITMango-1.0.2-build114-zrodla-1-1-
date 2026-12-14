@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -116,12 +117,15 @@ class TrainingWeekMealsUiTest {
         compose.onNode(actions).performClick()
         val toggle = hasTestTag("toggle_eaten_$mealId")
         lazy.performScrollToNode(toggle)
-        compose.onNode(toggle).performClick()
+        waitFor(toggle and isEnabled())
+        // Exercise the actual action without sending a touch through the undo snackbar.
+        compose.onNode(toggle and isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag("confirm_eaten_save"))
         compose.onNodeWithTag("confirm_eaten_save").assertIsNotEnabled()
         assertFalse(requireNotNull(runBlocking(Dispatchers.IO) { dao.mealById(mealId) }).isCompleted)
         compose.onNodeWithTag("confirm_eaten_hour").performTextInput(entered.hour.toString())
         compose.onNodeWithTag("confirm_eaten_minute").performTextInput(entered.minute.toString())
-        compose.onNodeWithTag("confirm_eaten_save").performClick()
+        compose.onNode(hasTestTag("confirm_eaten_save") and isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.mealPlans.value.any { it.id == mealId && it.isCompleted && it.completedAtMillis == expected }
