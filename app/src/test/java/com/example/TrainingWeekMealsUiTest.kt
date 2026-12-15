@@ -232,8 +232,7 @@ class TrainingWeekMealsUiTest {
         assertEquals(date, added.dayOfWeek)
         assertEquals("II śniadanie", added.mealType)
         assertEquals(smoothie, added.recipeId)
-        assertEquals(1.5f, added.servings, 0f)
-        assertEquals(1995, after.filter { it.dayOfWeek == today.toString() }.sumOf { it.calories })
+        assertEquals(1f, added.servings, 0f)
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag(addDinner).fetchSemanticsNodes().isNotEmpty() &&
@@ -276,7 +275,8 @@ class TrainingWeekMealsUiTest {
         val added = (after - before.toSet()).single()
         assertEquals("Obiad", added.mealType)
         assertEquals(alternativeId, added.recipeId)
-        assertEquals(1f, added.servings, 0f)
+        assertEquals(1.5f, added.servings, 0f)
+        assertEquals(1995, after.filter { it.dayOfWeek == today.toString() }.sumOf { it.calories })
 
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()
