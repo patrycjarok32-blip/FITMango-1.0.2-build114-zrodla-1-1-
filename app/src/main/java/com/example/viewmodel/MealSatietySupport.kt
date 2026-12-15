@@ -56,6 +56,26 @@ internal fun estimateMealSatiety(nutrition: ScaledMealNutrition): MealSatietyEst
     return MealSatietyEstimate(minimum, maximum, calories, protein)
 }
 
+
+/**
+ * Selected reference food groups from the international GI tables (Atkinson et al.,
+ * AJCN 2021, doi:10.1093/ajcn/nqab233). These are not measurements of the logged meal.
+ * Never convert these bands to minutes or infer mixed-meal GI from ingredient names.
+ */
+internal object MealGlycemicContext {
+    private data class Reference(val label: String, val aliases: Set<String>)
+    private val references = listOf(
+        Reference("Gotowana soczewica: zwykle niższy IG", setOf("gotowana soczewica", "soczewica gotowana", "cooked lentils", "boiled lentils")),
+        Reference("Płatki kukurydziane: często wyższy IG", setOf("platki kukurydziane", "cornflakes", "corn flakes")),
+        Reference("Gotowany biały ryż: często wyższy IG", setOf("gotowany bialy ryz", "bialy ryz gotowany", "cooked white rice", "boiled white rice")),
+    )
+
+    fun referenceLabels(names: Iterable<String>): List<String> {
+        val normalized = names.mapTo(mutableSetOf(), RecipeCategories::normalized)
+        return references.filter { reference -> reference.aliases.any { it in normalized } }.map { it.label }
+    }
+}
+
 internal enum class SatietyBand(val label: String) {
     UNDER_ONE("Mniej niż godzinę"),
     ONE_TO_TWO("1–2 godz."),

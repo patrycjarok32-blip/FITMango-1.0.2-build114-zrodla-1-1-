@@ -41,6 +41,19 @@ class LocalFourMealPlannerTest {
         assertEquals(4, (result + existing).map { it.mealType }.distinct().size)
     }
 
+    @Test fun acceptsAPreparedSingleIngredientDishButNotPlainFoodWithSeasoning() {
+        val plain = recipes[1].copy(title = "Jabłko", ingredients = "Jabłko, cynamon", instructions = "",
+            category = "Cookidoo: 2. śniadanie", calories = 200)
+        val cooked = plain.copy(id = 22, title = "Pieczone jabłko", ingredients = "Pieczone jabłko",
+            instructions = "Piecz w piekarniku.", category = "Cookidoo: 2. śniadanie")
+        val unpriced = recipes[2].copy(calories = 0)
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, listOf(plain, cooked, unpriced), emptyList(), 1700)
+        assertEquals(cooked.id, result.meals.single().recipeId)
+        assertEquals("II śniadanie", result.meals.single().mealType)
+        assertEquals(mapOf("Obiad" to 1), result.missingCaloriesBySlot)
+        assertTrue("Obiad" !in result.noRecipeBySlot)
+    }
+
     @Test fun rejectsEmptyDatabaseWithoutInventingRecipes() {
         assertTrue(runCatching { LocalFourMealPlanner.generate(start, 1, emptyList(), emptyList(), 1700) }.isFailure)
     }

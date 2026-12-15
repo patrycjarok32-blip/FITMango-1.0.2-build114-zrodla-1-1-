@@ -15,6 +15,8 @@ object LocalFourMealPlanner {
     private const val ROTATION_DAYS = 7L
     internal const val DEFAULT_ALLOW_REPEATS = true
     private val categorySeparator = Regex("[/,;|&]|\\s+(?:lub|and|or)\\s+", RegexOption.IGNORE_CASE)
+    private val secondBreakfast = Regex("\\b(?:ii\\.? sniadani\\w*|drugie sniadani\\w*|2\\.? sniadani\\w*|sniadani\\w* (?:ii|2)|second breakfast|breakfast (?:ii|2))\\b")
+    private val preparation = Regex("\\b(?:ugotuj|gotuj|upiecz|piecz|usmaz|smaz|udus|dus|upraz|praz|zagotuj|zblenduj|zmiksuj|ubij|boil|cook|bake|roast|fry|steam|simmer|blend|whisk)\\b")
     private val mainMealTags = Regex("\\b(?:dani[ae] glowne|danie obiadowe|main (?:courses?|dish(?:es)?|meals?)|entrees?|soups?|zup[ay])\\b")
 
     private val portionSizes = listOf(1f, 0.75f, 1.25f, 1.5f, 0.5f, 1.75f, 2f)
@@ -61,6 +63,7 @@ object LocalFourMealPlanner {
         val skippedRepeatsBySlot: Map<String, Int> = emptyMap(),
         val noRecipeBySlot: Map<String, Int> = emptyMap(),
         val farFromTargetByDay: Map<LocalDate, Long> = emptyMap(),
+        val missingCaloriesBySlot: Map<String, Int> = emptyMap(),
     )
 
     internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
@@ -88,12 +91,14 @@ object LocalFourMealPlanner {
         require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
 
         val needed = gapsByDate.values.flatten().toSet()
+        val assignedDishes = mutableMapOf<String, Int>()
         val available = recipes.asSequence()
             .filter { it.id > 0L && it.title.isNotBlank() }
             .mapNotNull { recipe ->
                 checkActive()
                 val categories = recipeSlots(recipe.category)
                 if (categories.none { it in needed } || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) return@mapNotNull null
+                categories.forEach { slot -> assignedDishes[slot] = assignedDishes.getOrDefault(slot, 0) + 1 }
                 val portions = portionSizes.mapNotNull { size ->
                     portionCalories(recipe, size).takeIf { it > 0 }?.let { size to it }
                 }
@@ -119,6 +124,7 @@ object LocalFourMealPlanner {
         val constrainedRepeatSlots = linkedSetOf<String>()
         val skippedRepeatsBySlot = linkedMapOf<String, Int>()
         val noRecipeBySlot = linkedMapOf<String, Int>()
+        val missingCaloriesBySlot = linkedMapOf<String, Int>()
         val farFromTargetByDay = linkedMapOf<LocalDate, Long>()
         val target = targetCalories.coerceAtLeast(1).toLong()
         for ((date, gaps) in gapsByDate) {
@@ -145,7 +151,10 @@ object LocalFourMealPlanner {
                         (recent.minOrNull()?.let { (ROTATION_DAYS + 1 - it).toInt() } ?: 0)
                     candidate.portions.map { (size, calories) -> Choice(candidate, size, calories, repeat, cost) }
                 }
-                if (allChoices.isEmpty()) noRecipeBySlot[slot] = noRecipeBySlot.getOrDefault(slot, 0) + 1
+                if (allChoices.isEmpty()) {
+                    val reason = if (assignedDishes.containsKey(slot)) missingCaloriesBySlot else noRecipeBySlot
+                    reason[slot] = reason.getOrDefault(slot, 0) + 1
+                }
                 // Filter explicit strict mode before applying the calorie preference. A recent
                 // large portion must not hide an otherwise valid smaller, unused dish.
                 val allowed = if (allowRepeats) allChoices else allChoices.filterNot { it.repeated }
@@ -216,7 +225,7 @@ object LocalFourMealPlanner {
             }
             if (abs(selected.calories - target) > 25) farFromTargetByDay[date] = selected.calories
         }
-        return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay)
+        return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay, missingCaloriesBySlot)
     }
 
     private class BoundedFrontier(private val order: Comparator<DayOption>) {
@@ -255,10 +264,11 @@ object LocalFourMealPlanner {
             "wlasny produkt na 100" in instructions || "produkt z etykiety" in description ||
             "produkt z open food facts" in description || "wlasny produkt." in description) return false
         val names = MealPlannerSupport.parseRecipeIngredients(recipe.ingredients, structured)
-            .map { RecipeCategories.normalized(it.name) }.filter { it.isNotBlank() }.toSet()
-        // A one-ingredient saved recipe is valid when it has real preparation, not a product label.
-        return names.size >= 2 || (names.size == 1 && instructions.isNotBlank() &&
-            names.single() != RecipeCategories.normalized(recipe.title))
+            .map { it.name }.filterNot(IngredientSubstitutionSupport::isIgnoredSeasoning)
+            .map(RecipeCategories::normalized).filter { it.isNotBlank() }.toSet()
+        // A prepared, single-ingredient dish can legitimately have the same name as its ingredient.
+        // A plain food entry (even with salt) is not a dish without preparation.
+        return names.size >= 2 || (names.size == 1 && preparation.containsMatchIn(instructions))
     }
 
     internal fun historyKey(date: LocalDate, slot: String) = "$date|$slot"
@@ -274,8 +284,7 @@ object LocalFourMealPlanner {
     private fun recipeSlots(category: String): Set<String> = category.split(categorySeparator).mapNotNull { part ->
         val tag = RecipeCategories.normalized(part).trim('"', '[', ']').trim()
         when {
-            tag.startsWith("ii sniad") || tag.startsWith("drugie sniad") || tag.contains("second breakfast") ||
-                tag.endsWith("breakfast ii") || tag.endsWith("breakfast 2") || tag.endsWith("sniadanie ii") -> "II śniadanie"
+            secondBreakfast.containsMatchIn(tag) -> "II śniadanie"
             tag.contains("sniadan") || tag.contains("breakfast") ||
                 RecipeCategories.canonical(tag) == "Śniadanie" -> "Śniadanie"
             tag.contains("obiad") || tag.contains("lunch") || mainMealTags.containsMatchIn(tag) ||

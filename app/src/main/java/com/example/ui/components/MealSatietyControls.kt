@@ -144,7 +144,11 @@ internal fun MealSatietyHint(summary: SatietySummary, modifier: Modifier = Modif
 }
 
 @Composable
-internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: Modifier = Modifier) {
+internal fun MealSatietyEstimateLine(
+    estimate: MealSatietyEstimate?,
+    modifier: Modifier = Modifier,
+    glycemicReferences: List<String>? = null,
+) {
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             if (estimate != null) "Szacunek z porcji: ${estimate.range}"
@@ -159,6 +163,15 @@ internal fun MealSatietyEstimateLine(estimate: MealSatietyEstimate?, modifier: M
             )
             Text(
                 "Od końca posiłku. Głód może wrócić wcześniej lub później.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        glycemicReferences?.let { references ->
+            Text(
+                if (references.isEmpty()) "IG potrawy: brak wiarygodnych danych."
+                else "IG składników z tabeli: ${references.joinToString("; ")}. To nie jest IG całej potrawy.",
+                modifier = Modifier.testTag("meal_glycemic_context"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

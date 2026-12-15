@@ -250,7 +250,7 @@ internal fun MealPlanScreen(
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
     val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName) {
-        mutableStateOf<Map<Long, MealSatietyEstimate?>>(emptyMap())
+        mutableStateOf<Map<Long, Pair<MealSatietyEstimate?, List<String>>>>(emptyMap())
     }
     LaunchedEffect(eatenSatiety) {
         if (!showEatenHistory) return@LaunchedEffect
@@ -259,7 +259,9 @@ internal fun MealPlanScreen(
                 val recipe = recipes.firstOrNull { it.id == meal.recipeId }
                 val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
-                meal.id to estimateMealSatiety(nutrition)
+                val names = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)
+                    .map { it.ingredientName }
+                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.referenceLabels(names))
             }
         }
     }
@@ -971,12 +973,13 @@ internal fun MealPlanScreen(
                         Text("${meal.mealType} • ${meal.recipeTitle}")
                         Text("${MealPlannerSupport.formatServingsLabel(meal.servings)} • ${meal.calories} kcal")
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
-                        if (eatenSatiety.value.containsKey(meal.id)) {
-                            MealSatietyEstimateLine(eatenSatiety.value[meal.id], Modifier.padding(top = 4.dp))
+                        val satiety = eatenSatiety.value[meal.id]
+                        if (satiety != null) {
+                            MealSatietyEstimateLine(satiety.first, Modifier.padding(top = 4.dp), satiety.second)
                         }
                         androidx.compose.runtime.key(meal.id) {
                             com.example.ui.components.MealSatietyCountdown(
-                                meal.completedAtMillis, eatenSatiety.value[meal.id], satietyNow,
+                                meal.completedAtMillis, satiety?.first, satietyNow,
                                 onSaveTime = { h, m, done -> viewModel.saveMealFinishTime(meal, h, m, done) },
                             )
                         }
@@ -2054,7 +2057,11 @@ internal fun PlannedMealDetailCard(
             }
 
             if (nutrition != null && (isUpcoming || expanded)) {
-                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp))
+                val ingredients = detail?.ingredients
+                val glycemicReferences = remember(ingredients) {
+                    ingredients?.let { com.example.viewmodel.MealGlycemicContext.referenceLabels(it.map { item -> item.ingredientName }) }
+                }
+                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp), glycemicReferences)
             }
 
             if (expanded) detail?.batchWeight?.let { weight ->

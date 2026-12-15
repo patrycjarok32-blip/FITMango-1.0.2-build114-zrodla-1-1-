@@ -609,7 +609,8 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                     val preview = MealPlanEntity(dayOfWeek = startDay, mealType = "",
                                         recipeId = recipe.id, recipeTitle = recipe.title, calories = 0)
                                     IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
-                                        preview, recipe, byRecipe[recipe.id].orEmpty()).calories ?: 0
+                                        preview, recipe, byRecipe[recipe.id].orEmpty()).calories
+                                        ?: recipe.calories.coerceAtLeast(0)
                                 }
                                 (onePortion * servings).roundToInt()
                             },
@@ -670,7 +671,11 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (generation.noRecipeBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
-                    notices += "Brak potraw z kaloriami przypisanych do: $slots. W Przepisach sprawdź kategorię potrawy i kalorie na porcję."
+                    notices += "Brak potraw z kaloriami przypisanych do: $slots. W Przepisach sprawdź kategorię. Pojedynczych produktów nie dodajemy."
+                }
+                if (generation.missingCaloriesBySlot.isNotEmpty()) {
+                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.missingCaloriesBySlot }.joinToString()
+                    notices += "Potrawy są przypisane, ale brak kalorii na porcję: $slots."
                 }
                 if (generation.constrainedRepeatSlots.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()

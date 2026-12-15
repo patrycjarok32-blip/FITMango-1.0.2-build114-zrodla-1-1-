@@ -40,6 +40,13 @@ class MealSatietyTest {
     private val recipe = RecipeEntity(9, "Zupa", "", "Soczewica", "", 320, 25, 40, 5, "Lunch")
     private val ingredient = RecipeIngredientEntity(id = 1, recipeId = 9, foodName = "Soczewica")
 
+    @Test fun glycemicReferencesDistinguishKnownFoodsWithoutGuessingTheMealIndex() {
+        val context = com.example.viewmodel.MealGlycemicContext
+        assertEquals(listOf("Gotowana soczewica: zwykle niższy IG"), context.referenceLabels(listOf("Gotowana soczewica")))
+        assertEquals(listOf("Płatki kukurydziane: często wyższy IG"), context.referenceLabels(listOf("Płatki kukurydziane", "Mleko")))
+        assertTrue(context.referenceLabels(listOf("Ryż", "Zupa z soczewicy", "Pieczywo")).isEmpty())
+    }
+
     @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
         val clock = com.example.viewmodel.MealSatietyClock
         val zone = java.time.ZoneId.of("UTC")
