@@ -27,6 +27,21 @@ object LocalFourMealPlanner {
     internal inline fun caloriesForCandidate(recipe: RecipeEntity, compute: () -> Int?): Int =
         recipe.calories.takeIf { it > 0 } ?: (compute()?.coerceAtLeast(0) ?: 0)
 
+    // Photo downloads and favorite toggles don't change eligibility or nutrition.
+    internal fun sameRecipeForSave(expected: RecipeEntity, current: RecipeEntity?): Boolean {
+        if (current == null) return false
+        return expected.copy(
+            description = expected.description.substringBefore("\n\nZdjęcie: "),
+            isFavorite = current.isFavorite,
+            imageUrl = current.imageUrl
+        ) == current.copy(description = current.description.substringBefore("\n\nZdjęcie: "))
+    }
+
+    // A short imported summary can hide the actual list in the structured table.
+    internal fun needsStructuredIngredients(recipe: RecipeEntity): Boolean =
+        recipe.source != QuickUseSupport.PRODUCT_SOURCE &&
+            (recipe.calories <= 0 || recipe.ingredients.none { it == '\n' || it == ';' || it == ',' })
+
     /** Use the same occupancy rules for the dialog and the transactional generator. */
     fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>): List<String> =
         missingSlots(existing.filter { LegacyPlanDates.knownDate(it) == date })
@@ -269,12 +284,15 @@ object LocalFourMealPlanner {
             source == "etykieta produktu" || "produkt gotowy do spozycia" in instructions ||
             "wlasny produkt na 100" in instructions || "produkt z etykiety" in description ||
             "produkt z open food facts" in description || "wlasny produkt." in description) return false
-        val names = MealPlannerSupport.parseRecipeIngredients(recipe.ingredients, structured)
-            .map { it.name }.filterNot(IngredientSubstitutionSupport::isIgnoredSeasoning)
-            .map(RecipeCategories::normalized).filter { it.isNotBlank() }.toSet()
-        // A prepared, single-ingredient dish can legitimately have the same name as its ingredient.
-        // A plain food entry (even with salt) is not a dish without preparation.
-        return names.size >= 2 || (names.size == 1 && preparation.containsMatchIn(instructions))
+        fun countNames(names: List<String>) = names.asSequence()
+            .filterNot(IngredientSubstitutionSupport::isIgnoredSeasoning)
+            .map(RecipeCategories::normalized).filter { it.isNotBlank() }.distinct().take(2).count()
+        val textCount = countNames(MealPlannerSupport.parseRecipeIngredients(recipe.ingredients).map { it.name })
+        val structuredCount = countNames(structured.map { it.foodName })
+        // Check the two representations separately: a text alias and a structured name
+        // for the same food must not turn a single product into a dish.
+        val count = maxOf(textCount, structuredCount)
+        return count >= 2 || (count == 1 && preparation.containsMatchIn(instructions))
     }
 
     internal fun historyKey(date: LocalDate, slot: String) = "$date|$slot"

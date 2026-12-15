@@ -592,7 +592,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         val occupiedIds = meals.mapTo(mutableSetOf()) { it.recipeId }
                         val occupiedNames = meals.mapTo(mutableSetOf()) { RecipeCategories.normalized(it.recipeTitle) }
                         val neededIds = recipes.asSequence().filter {
-                            it.ingredients.isBlank() || it.calories <= 0 || it.id in occupiedIds ||
+                            LocalFourMealPlanner.needsStructuredIngredients(it) || it.id in occupiedIds ||
                                 (occupiedNames.isNotEmpty() && RecipeCategories.normalized(it.title) in occupiedNames)
                         }.map { it.id }.toMutableSet()
                         meals.filter { it.id > 0L }.forEach { neededIds += -it.id }
@@ -667,15 +667,18 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                 val currentlyPaused = DietBreak.pausedDays(dietBreaks.read(), start, days)
                                 val ids = generation.meals.map { it.recipeId }.toSet()
                                 val expected = snapshot.recipes.filter { it.id in ids }.associateBy { it.id }
-                                val relatedDates = start.minusDays(7)..start.plusDays(days + 6L)
+                                // Adjacent days affect variety, not whether these slots can safely be written.
+                                val relatedDates = start..start.plusDays(days - 1L)
                                 fun relevant(meals: List<MealPlanEntity>) = meals.filter {
                                     LegacyPlanDates.knownDate(it)?.let { date -> date in relatedDates } == true
                                 }.sortedBy { it.id }
                                 db.withTransaction {
                                     require(currentlyPaused == snapshot.paused &&
                                         (dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1) == target &&
-                                        relevant(dao.mealsForPlanner(firstDay, throughDay)) == relevant(snapshot.meals) &&
-                                        ids.all { id -> dao.recipeById(id) == expected[id] }) {
+                                        relevant(dao.mealsForPlanner(startDay, start.plusDays(days - 1L).toString())) == relevant(snapshot.meals) &&
+                                        ids.all { id -> expected[id]?.let {
+                                            LocalFourMealPlanner.sameRecipeForSave(it, dao.recipeById(id))
+                                        } == true }) {
                                         "Dane jadłospisu lub przepisów zmieniły się podczas generowania. Spróbuj ponownie."
                                     }
                                     dao.insertMealPlans(generation.meals)
@@ -707,7 +710,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (generation.noRecipeBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
-                    notices += "Brak potraw z kaloriami przypisanych do: $slots. W Przepisach sprawdź kategorię. Pojedynczych produktów nie dodajemy."
+                    notices += "Nie znaleziono pełnych potraw przypisanych do: $slots. Sprawdź kategorie przepisów; pojedynczych produktów nie dodajemy."
                 }
                 if (generation.missingCaloriesBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.missingCaloriesBySlot }.joinToString()

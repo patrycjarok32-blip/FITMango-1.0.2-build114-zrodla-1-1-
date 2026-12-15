@@ -54,6 +54,30 @@ class LocalFourMealPlannerTest {
         assertTrue("Obiad" !in result.noRecipeBySlot)
     }
 
+    @Test fun importedDishWithShortSummaryUsesStructuredIngredientsButProductDoesNot() {
+        val dish = recipes[2].copy(ingredients = "Składniki z importu", source = "Cookidoo")
+        val product = dish.copy(id = 42, title = "Produkt", source = QuickUseSupport.PRODUCT_SOURCE)
+        val ingredients = listOf("Ryż", "Brokuł").map {
+            com.example.data.RecipeIngredientEntity(recipeId = dish.id, foodName = it)
+        }
+        assertTrue(LocalFourMealPlanner.needsStructuredIngredients(dish))
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, listOf(dish, product), emptyList(), 1700,
+            ingredientsByRecipe = mapOf(dish.id to ingredients, product.id to ingredients.map { it.copy(recipeId = product.id) }))
+        assertEquals(dish.id, result.meals.single().recipeId)
+        assertEquals("Obiad", result.meals.single().mealType)
+    }
+
+    @Test fun photoAndFavoriteUpdatesDoNotCancelSaveButRecipeEditsDo() {
+        val expected = recipes[2].copy(description = "Porcje: 2")
+        val photo = expected.copy(imageUrl = "photo.jpg", isFavorite = true,
+            description = "Porcje: 2\n\nZdjęcie: nowy obraz")
+        assertTrue(LocalFourMealPlanner.sameRecipeForSave(expected, photo))
+        assertFalse(LocalFourMealPlanner.sameRecipeForSave(expected, photo.copy(category = "Dinner")))
+        assertFalse(LocalFourMealPlanner.sameRecipeForSave(expected, photo.copy(calories = 0)))
+        assertFalse(LocalFourMealPlanner.sameRecipeForSave(expected, photo.copy(description = "Porcje: 3")))
+        assertFalse(LocalFourMealPlanner.sameRecipeForSave(expected, null))
+    }
+
     @Test fun savedCaloriesAvoidIngredientEstimationForTheWholeLibrary() {
         var fallbackCalls = 0
         repeat(4000) { index ->
