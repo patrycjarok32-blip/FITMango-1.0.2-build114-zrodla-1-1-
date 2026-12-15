@@ -154,6 +154,33 @@ class TrainingWeekMealsUiTest {
             hasAnyAncestor(hasTestTag("planned_meal_card_$upcomingId"))
         waitFor(inlineClock)
         compose.onNode(inlineClock).assertExists()
+        compose.onNodeWithTag("meal_satiety_day_clock").assertIsDisplayed()
+    }
+
+    @Test fun dayClockExplainsMissingTimeAndStartsAfterAnActualTimeIsEnteredWithNoNextMeal() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val now = java.time.ZonedDateTime.now()
+        val date = now.toLocalDate().toString()
+        val saved = runBlocking(Dispatchers.IO) {
+            val recipe = dao.insertRecipe(RecipeEntity(title = "Zupa krem", description = "",
+                ingredients = "Dynia, mleko", instructions = "Ugotuj.", calories = 485,
+                protein = 22, carbs = 52, fat = 16, category = "Obiad", source = "Cookidoo"))
+            val id = dao.insertMealPlan(MealPlanEntity(dayOfWeek = date, mealType = "Obiad",
+                recipeTitle = "Zupa krem", recipeId = recipe, calories = 485, isCompleted = true, completedDate = date))
+            requireNotNull(dao.mealById(id))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        waitFor(hasTestTag("meal_satiety_day_hint"))
+        compose.onNodeWithTag("meal_satiety_day_hint").assertIsDisplayed()
+        compose.onNodeWithText("Ustaw godzinę").performClick()
+        waitFor(hasText("Zjedzone posiłki"))
+        compose.runOnIdle { vm.saveMealFinishTime(saved, now.hour.toString(), now.minute.toString()) { _, _ -> } }
+        compose.onNodeWithText("Zamknij").performClick()
+        waitFor(hasTestTag("meal_satiety_day_clock"))
+        compose.onNodeWithTag("meal_satiety_day_clock").assertExists()
     }
 
     @Test fun proposalsFollowWorkoutInPlannerButNeverSaveOnTheirOwn() {

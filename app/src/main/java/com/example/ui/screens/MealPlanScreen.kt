@@ -279,6 +279,7 @@ internal fun MealPlanScreen(
         val meal = lastFinishedMeal ?: return@LaunchedEffect
         finishedClock.value = withContext(Dispatchers.Default) {
             val recipe = recipes.firstOrNull { it.id == meal.recipeId }
+                ?: recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
             val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
             val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
             meal to estimateMealSatiety(nutrition)
@@ -316,23 +317,32 @@ internal fun MealPlanScreen(
     DisposableEffect(dragController) { onDispose { dragController.cancel() } }
     val plannerListState = rememberLazyListState()
     val reducedMotion = com.example.ui.components.LocalReducedMangoMotion.current
-    val inlineSatietyClock: @Composable () -> Unit = {
+    val clockEstimate = finishedClock.value?.second
+    val clockFinishedAt = lastFinishedMeal?.completedAtMillis
+    val clockNow = if (clockFinishedAt != null && clockEstimate != null) {
+        rememberMealSatietyNow(clockFinishedAt, clockEstimate)
+    } else null
+    val renderSatietyClock: @Composable (Boolean) -> Unit = { inHeader ->
         val source = lastFinishedMeal
-        val estimate = finishedClock.value?.second
-        val finishedAt = source?.completedAtMillis
+        val hintTag = if (inHeader) "meal_satiety_day_hint" else "meal_satiety_inline_hint"
         when {
-            source != null && finishedAt != null && estimate != null ->
-                key(source.id) { MealSatietyClockBadge(source.recipeTitle, finishedAt, estimate, reducedMotion) }
+            source != null && clockFinishedAt != null && clockEstimate != null && clockNow != null ->
+                key(source.id) {
+                    MealSatietyClockBadgeFace(source.recipeTitle, clockFinishedAt, clockEstimate, clockNow,
+                        java.time.ZoneId.systemDefault(), reducedMotion,
+                        testTag = if (inHeader) "meal_satiety_day_clock" else "meal_satiety_inline_clock")
+                }
             source != null && finishedClock.value == null ->
-                MealSatietyClockHint("Obliczam szacunek sytości…")
+                MealSatietyClockHint("Obliczam szacunek sytości…", hintTag)
             source != null ->
-                MealSatietyClockHint("Sytość: brak danych o porcji")
+                MealSatietyClockHint("Sytość: brak danych o porcji", hintTag)
             eatenMeals.isNotEmpty() ->
-                MealSatietyClockHint("Sytość: brak godziny zakończenia")
+                MealSatietyClockHint("Sytość: brak godziny zakończenia", hintTag)
             else ->
-                MealSatietyClockHint("Zegar ruszy po zapisaniu posiłku jako zjedzony")
+                MealSatietyClockHint("Zegar ruszy po zapisaniu posiłku jako zjedzony", hintTag)
         }
     }
+    val inlineSatietyClock: @Composable () -> Unit = { renderSatietyClock(false) }
     val renderedMeals = rememberMealQueueMotion(remainingMeals, selectedDayName)
     var motionFeedback by remember(selectedDayName) { mutableIntStateOf(0) }
     var motionMessage by remember(selectedDayName) { mutableStateOf("Zapisano posiłek") }
@@ -549,6 +559,21 @@ internal fun MealPlanScreen(
                 }
             }
 
+            // The day clock stays above the scrollable meal list, even when there is no next card.
+            if (clockForToday && (eatenMeals.isNotEmpty() || lastFinishedMeal != null)) {
+                Row(Modifier.fillMaxWidth().testTag("meal_satiety_day_status"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        renderSatietyClock(true)
+                    }
+                    if (eatenMeals.isNotEmpty()) {
+                        TextButton(onClick = { showEatenHistory = true }, modifier = Modifier.testTag("meal_satiety_day_details")) {
+                            Text(if (lastFinishedMeal == null) "Ustaw godzinę" else "Szczegóły")
+                        }
+                    }
+                }
+            }
+
             // Daily summary header + AI generate button
             val dailyNutrition by key(selectedDayName) {
                 produceState<ScaledMealNutrition?>(null, dayMeals, recipes, recipeIngredients) {
@@ -698,7 +723,8 @@ internal fun MealPlanScreen(
                             val finishedAt = clock?.first?.completedAtMillis
                             val estimate = clock?.second
                             if (clock != null && finishedAt != null && estimate != null) {
-                                MealSatietyClockCard(clock.first.recipeTitle, finishedAt, estimate, reducedMotion)
+                                MealSatietyClockFace(clock.first.recipeTitle, finishedAt, estimate,
+                                    clockNow ?: System.currentTimeMillis(), java.time.ZoneId.systemDefault(), reducedMotion)
                             } else inlineSatietyClock()
                         }
                         if (remainingMeals.isEmpty() && eatenMeals.isNotEmpty()) {

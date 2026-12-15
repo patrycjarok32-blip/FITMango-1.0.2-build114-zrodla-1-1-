@@ -11,6 +11,7 @@ import com.example.ui.components.MealSatietyEditor
 import com.example.ui.components.MealSatietyEstimateLine
 import com.example.ui.components.MealSatietyHint
 import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.MealSatietyClock
 import com.example.viewmodel.MealSatietyEstimate
 import com.example.viewmodel.MealPlannerSupport
 import com.example.viewmodel.ScaledMealNutrition
@@ -72,6 +73,18 @@ class MealSatietyTest {
         val estimate = MealSatietyEstimate(120, 210, 485, 22)
         assertEquals(0.5f, clock.elapsedFraction(begin, estimate, begin + 105 * 60_000L), 0.001f)
         assertEquals(1f, clock.elapsedFraction(begin, estimate, begin + 300 * 60_000L), 0.001f)
+    }
+
+    @Test fun olderFinishedEntryUsesItsRecordedTimeOnlyWhenItsDateAgrees() {
+        val zone = java.time.ZoneId.of("Europe/London")
+        val date = "2026-12-15"
+        val finish = java.time.Instant.parse("2026-12-15T08:30:00Z").toEpochMilli()
+        val meal = MealPlanEntity(dayOfWeek = date, mealType = "Śniadanie", recipeTitle = "Owsianka",
+            calories = 480, isCompleted = true, completedAtMillis = finish)
+        val now = finish + 60_000L
+        assertEquals(meal, MealSatietyClock.latestFinished(listOf(meal), date, now, zone))
+        assertNull(MealSatietyClock.latestFinished(listOf(meal.copy(dayOfWeek = "2026-12-14")), date, now, zone))
+        assertNull(MealSatietyClock.latestFinished(listOf(meal.copy(completedAtMillis = null)), date, now, zone))
     }
 
     @Test fun clockPresentsAPlainTextRangeAndDoesNotTellWhenToEat() {

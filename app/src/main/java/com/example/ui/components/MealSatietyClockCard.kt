@@ -90,7 +90,7 @@ internal fun MealSatietyClockFace(
 
 
 @Composable
-private fun rememberMealSatietyNow(finishedAt: Long, estimate: MealSatietyEstimate): Long {
+internal fun rememberMealSatietyNow(finishedAt: Long, estimate: MealSatietyEstimate): Long {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember(finishedAt) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(lifecycle, finishedAt, estimate.maximumMinutes) {
@@ -109,8 +109,8 @@ private fun rememberMealSatietyNow(finishedAt: Long, estimate: MealSatietyEstima
 }
 
 @Composable
-internal fun MealSatietyClockHint(text: String) {
-    Row(Modifier.testTag("meal_satiety_inline_hint"), verticalAlignment = Alignment.CenterVertically,
+internal fun MealSatietyClockHint(text: String, testTag: String = "meal_satiety_inline_hint") {
+    Row(Modifier.testTag(testTag), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         SatietyDial(0f, 24.dp)
         Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -128,7 +128,7 @@ internal fun MealSatietyClockBadge(
 @Composable
 internal fun MealSatietyClockBadgeFace(
     mealTitle: String, finishedAt: Long, estimate: MealSatietyEstimate, now: Long, zone: ZoneId,
-    reducedMotion: Boolean,
+    reducedMotion: Boolean, testTag: String = "meal_satiety_inline_clock",
 ) {
     val minutes = MealSatietyClock.upperLimitMinutesLeft(finishedAt, estimate, now) ?: return
     val fraction = MealSatietyClock.elapsedFraction(finishedAt, estimate, now)
@@ -137,7 +137,7 @@ internal fun MealSatietyClockBadgeFace(
     val caption = if (minutes == 0) "Szacunek sytości minął" else "Sytość: ok. ${formatSatietyDuration(minutes)}"
     val finished = MealSatietyClock.timeLabel(finishedAt, zone)
     Row(
-        Modifier.testTag("meal_satiety_inline_clock").semantics(mergeDescendants = true) {
+        Modifier.testTag(testTag).semantics(mergeDescendants = true) {
             contentDescription = "$caption. Od zakończenia posiłku $mealTitle o $finished do górnej granicy szacunku."
         },
         verticalAlignment = Alignment.CenterVertically,

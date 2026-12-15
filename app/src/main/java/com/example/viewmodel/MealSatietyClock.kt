@@ -36,16 +36,20 @@ internal object MealSatietyClock {
         return label(from) + "–" + label(until)
     }
 
-    fun latestFinished(meals: List<MealPlanEntity>, date: String, now: Long): MealPlanEntity? =
+    fun latestFinished(meals: List<MealPlanEntity>, date: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): MealPlanEntity? =
         meals.asSequence().filter { meal ->
-            meal.isCompleted && meal.completedDate == date && meal.completedAtMillis?.let { it in 1L..now } == true
+            val finishedAt = meal.completedAtMillis
+            meal.isCompleted && finishedAt != null && finishedAt in 1L..now &&
+                (meal.completedDate == date || (meal.completedDate.isNullOrBlank() && meal.dayOfWeek == date &&
+                    Instant.ofEpochMilli(finishedAt).atZone(zone).toLocalDate().toString() == date))
         }.maxWithOrNull(compareBy<MealPlanEntity> { it.completedAtMillis }.thenBy { it.id })
 
     /** Only carry a late dinner over midnight while a supported estimate could still be live. */
     fun sourceForToday(meals: List<MealPlanEntity>, today: LocalDate, now: Long): MealPlanEntity? {
         val date = today.toString()
         latestFinished(meals, date, now)?.let { return it }
-        if (meals.any { it.isCompleted && it.completedDate == date }) return null
+        if (meals.any { it.isCompleted && (it.completedDate == date ||
+                (it.completedDate.isNullOrBlank() && it.dayOfWeek == date)) }) return null
         val previous = latestFinished(meals, today.minusDays(1).toString(), now) ?: return null
         val finishedAt = previous.completedAtMillis ?: return null
         return previous.takeIf { now - finishedAt < MAX_MEAL_SATIETY_MINUTES * MINUTE_MS }
