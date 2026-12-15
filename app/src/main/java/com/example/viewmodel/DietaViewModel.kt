@@ -2766,6 +2766,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelNutritionRepair() { nutritionRepairJob?.cancel() }
     fun dismissNutritionRepairReport() { if (!_nutritionRepair.value.running) _nutritionRepair.value = NutritionRepairProgress() }
     fun applyNutritionRepairChoice(target: NutritionRepairTarget, candidate: SubstituteCandidate, manuallyConfirmed: Boolean = false, done: (String?) -> Unit) {
+        if (IngredientSubstitutionSupport.isIgnoredSeasoning(target.name)) {
+            done("To przyprawa pomijana w bilansie. Nie trzeba jej uzupełniać.")
+            return
+        }
         if (_nutritionRepair.value.running) { done("Poczekaj na zakończenie lub przerwij uzupełnianie."); return }
         viewModelScope.launch {
             try {

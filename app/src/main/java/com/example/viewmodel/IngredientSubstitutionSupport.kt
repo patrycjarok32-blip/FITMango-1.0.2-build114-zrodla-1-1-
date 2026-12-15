@@ -559,15 +559,29 @@ object IngredientSubstitutionSupport {
     private val driedPaprikaPattern = Regex("^papryk[aie].*(mielon|prosz|wedzon|przypraw)")
     private val driedGarlicPattern = Regex("^czosn(ek|ku|kiem).*(granulowan|prosz|susz)")
     private val declinedSeasonings = setOf("soli", "sola", "pieprzu", "pieprzem", "cynamonu", "cynamonem", "kurkumy", "kurkume",
-        "kuminu", "kminu", "kminku", "kardamonu", "gozdzikow", "bazylii", "tymianku", "majeranku", "rozmarynu", "lubczyku",
+        "kuminu", "kminu", "kminku", "kardamonu", "gozdzikow", "kmin", "oregana", "bazylii", "tymianku", "majeranku", "rozmarynu", "lubczyku",
         "koperku", "estragonu", "szalwii", "czabru", "szafranu")
     private val declinedCompoundSeasoning = Regex("^(galki muszkatolowej|ziol prowansalskich|ziol suszonych|liscia laurowego|lisci laurowych|ziela angielskiego|natki pietruszki|imbiru mielonego)(\\b|$)")
     private val combiningMarksPattern = Regex("\\p{M}+")
+    private val spiceAliases = Regex(
+        """^(?:(?:(?:sea|kosher|table|pink|himalayan) )?salt\b|(?:ground |cracked |black |white )?pepper(?:corns?)?(?: to taste|,.*)?$|""" +
+            """(?:(?:sweet|smoked|hot|ground) )?paprika\b|ground (?:black pepper|white pepper|cumin|caraway)\b|cumin\b|caraway\b|dried herbs\b|""" +
+            """papryk[aeiy]\s+(?:(?:slodk[aeyij]+|ostr[aeyij]+|wedzon[aeyij]+|mielon[aeyij]+)(?:\b|$))|""" +
+            """(?:slodka|ostra|wedzona|mielona) papryka\b|(?:morska|kamienna|himalajska) sol\b)""")
+    private val explicitFreshPepper = Regex("""\b(?:swiez\w*|surow\w*|bell pepper|slodka czerwona w straku)\b""")
+    private val seasoningMeasure = Regex(
+        """^(?:(?:ok\.?\s+)?(?:\d+(?:[.,/]\d+)?(?:\s+[½¼¾])?|[½¼¾])\s*(?:x\s*)?(?:g|gram\w*|mg|kg|ml|""" +
+            """lyzecz\w*|lyzk\w*|tsp|tbsp|teaspoons?|tablespoons?|szczypt\w*|pinch)\b\.?\s*|(?:szczypt\w*|pinch of)\s+)""")
+    private val leadingSeasoningBullet = Regex("""^[\s\-*•–—]+""")
+
     fun isIgnoredSeasoning(name: String): Boolean {
         val key = java.text.Normalizer.normalize(name.trim().lowercase(Locale.forLanguageTag("pl-PL")), java.text.Normalizer.Form.NFD)
             .replace(combiningMarksPattern, "").replace('ł', 'l')
+            .replace(leadingSeasoningBullet, "").replace(seasoningMeasure, "").trim()
+        if ((key.startsWith("papryk") || "bell pepper" in key) && explicitFreshPepper.containsMatchIn(key)) return false
         return seasoningPattern.containsMatchIn(key) || key.substringBefore(' ') in declinedSeasonings ||
-            declinedCompoundSeasoning.containsMatchIn(key) || driedPaprikaPattern.containsMatchIn(key) || driedGarlicPattern.containsMatchIn(key)
+            declinedCompoundSeasoning.containsMatchIn(key) || driedPaprikaPattern.containsMatchIn(key) ||
+            driedGarlicPattern.containsMatchIn(key) || spiceAliases.containsMatchIn(key)
     }
 
     fun lookupKnownIngredientNutrition(
@@ -660,6 +674,7 @@ object IngredientSubstitutionSupport {
     /** Unknown quantity or energy stays unknown, rather than looking like a zero-calorie ingredient. */
     fun ingredientCalories(name: String, quantity: Float?, unit: String,
         structured: List<RecipeIngredientEntity>, replacement: MealIngredientSubstitution? = null): Int? {
+        if (isIgnoredSeasoning(name)) return 0
         val amount = quantity?.takeIf { it.isFinite() && it > 0f } ?: return null
         val grams = knownQuantity(name, amount, unit, structured)?.takeIf { it.isFinite() && it > 0f } ?: return null
         val energy = if (replacement != null) replacement.caloriesPer100g
@@ -714,21 +729,24 @@ object IngredientSubstitutionSupport {
             ?: MealPlannerSupport.calculateScaledNutrition(meal, recipe)
         val structured = allIngredientEntities.filter { it.recipeId == recipe?.id }
         val baseIngredients = MealPlannerSupport.parseRecipeIngredients(recipe?.ingredients.orEmpty(), structured)
+        val hasSeasonings = baseIngredients.any { isIgnoredSeasoning(it.name) }
         val activeNames = baseIngredients.map { normalizeIngredientKey(it.name) }
         val substitutions = getSubstitutionsForMeal(meal.id, allIngredientEntities).filter { isExtra(it) || normalizeIngredientKey(it.originalIngredientName) in activeNames }
         // A newly completed product profile must also update unmodified meals.
         // Preserve imported totals only while no explicit saved profile applies.
-        val usesRememberedProfile = baseIngredients.any { NutritionAttentionSupport.profile(it.name) != null }
+        val usesRememberedProfile = baseIngredients.any {
+            !isIgnoredSeasoning(it.name) && NutritionAttentionSupport.profile(it.name) != null
+        }
         // Cookidoo's provided totals describe one portion, even if a whole-batch
         // ingredient list contains salt or spices. Don't substitute a partial sum.
         if (recipe != null && RecipePortionSupport.isCookidoo(recipe.source) &&
-            substitutions.isEmpty() && baseNutrition.calories != null &&
+            !hasSeasonings && substitutions.isEmpty() && baseNutrition.calories != null &&
             baseNutrition.protein != null && baseNutrition.carbs != null && baseNutrition.fat != null
         ) return baseNutrition
 
         val needsIngredientTotals = baseIngredients.isNotEmpty() &&
             (baseNutrition.calories == null || baseNutrition.protein == null || baseNutrition.carbs == null || baseNutrition.fat == null)
-        if (needsIngredientTotals && substitutions.isEmpty() && !usesRememberedProfile) {
+        if (needsIngredientTotals && !hasSeasonings && substitutions.isEmpty() && !usesRememberedProfile) {
             // Imported ingredient amounts can describe the whole recipe. Respect the saved yield.
             val portions = Regex("Porcje:\\s*(\\d+(?:[.,]\\d+)?)", RegexOption.IGNORE_CASE).find(recipe?.description.orEmpty())?.groupValues?.get(1) ?: "1"
             val inferred = ImportedNutritionSupport.availableFromLocalIngredients(ImportedRecipe(recipe?.title.orEmpty(), portions,
@@ -745,7 +763,7 @@ object IngredientSubstitutionSupport {
             }
             return baseNutrition.copy(note = "Niepełne dane: nie wszystkie ilości lub wartości składników są znane. Zachowano dostępne sumy źródłowe.", isPartial = true)
         }
-        if (substitutions.isEmpty() && baseIngredients.none { isIgnoredSeasoning(it.name) } && !usesRememberedProfile && !needsIngredientTotals) {
+        if (substitutions.isEmpty() && !hasSeasonings && !usesRememberedProfile && !needsIngredientTotals) {
             return baseNutrition
         }
         val currentItems = resolveMealIngredientsWithSubstitutions(recipe, meal, allIngredientEntities)
@@ -776,6 +794,21 @@ object IngredientSubstitutionSupport {
         if (currentCalories != null && currentProtein != null && currentCarbs != null && currentFat != null) {
             return ScaledMealNutrition(currentCalories, currentProtein, currentCarbs, currentFat,
                 "Suma aktualnych składników. Wartości z tabel lub AI są szacunkowe; drobne różnice mogą wynikać z zaokrągleń.")
+        }
+
+        if (hasSeasonings && !usesRememberedProfile && substitutions.none { sub ->
+                !isIgnoredSeasoning(sub.replacementName) ||
+                    (!isExtra(sub) && !isIgnoredSeasoning(sub.originalIngredientName))
+            } && baseNutrition.calories != null) {
+            // Source totals can be the only data provided by some imports. Use a clean
+            // ingredient total wherever possible, without guessing a spice deduction.
+            val kcal = currentCalories ?: baseNutrition.calories
+            val protein = currentProtein ?: baseNutrition.protein
+            val carbs = currentCarbs ?: baseNutrition.carbs
+            val fat = currentFat ?: baseNutrition.fat
+            return ScaledMealNutrition(kcal, protein, carbs, fat,
+                "Przypraw nie doliczono osobno. Tam, gdzie brak danych o pozostałych składnikach, zachowano sumy źródłowe.",
+                isPartial = protein == null || carbs == null || fat == null)
         }
 
         // Partial sums are current lower bounds, never the old imported meal total.

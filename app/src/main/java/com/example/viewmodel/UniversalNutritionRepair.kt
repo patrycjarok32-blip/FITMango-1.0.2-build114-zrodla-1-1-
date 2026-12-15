@@ -138,7 +138,8 @@ class UniversalNutritionRepairRunner {
         fetch: suspend (NutritionRepairTarget) -> List<SubstituteCandidate>,
         save: suspend (NutritionRepairTarget, SubstituteCandidate) -> NutritionRepairSaveResult,
         onProgress: (NutritionRepairProgress) -> Unit): NutritionRepairProgress {
-        var state = NutritionRepairProgress(running = true, total = targets.size)
+        val eligibleTargets = targets.filterNot { IngredientSubstitutionSupport.isIgnoredSeasoning(it.name) }
+        var state = NutritionRepairProgress(running = true, total = eligibleTargets.size)
         val fetched = mutableMapOf<String, Result<List<SubstituteCandidate>>>()
         val localByKey = linkedMapOf<String, MutableList<SubstituteCandidate>>()
         for (candidate in local) {
@@ -156,7 +157,7 @@ class UniversalNutritionRepairRunner {
         }
         var networkFailures = 0
         onProgress(state)
-        for (target in targets) {
+        for (target in eligibleTargets) {
             currentCoroutineContext().ensureActive()
             state = state.copy(current = target.name); onProgress(state)
             val reference = if (target.barcode.isBlank() && target.basis == "g") ImportedIngredientReferences.find(target.name)?.profile else null

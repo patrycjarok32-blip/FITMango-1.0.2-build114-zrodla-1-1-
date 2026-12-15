@@ -45,6 +45,39 @@ class IngredientRepairAndSeasoningTest {
         }
     }
 
+    @Test fun importedSpiceNamesAreOmittedFromAllRepairQueuesAndFromTheMealTotal() = runBlocking {
+        val r = recipe("Produkt — 100 g\nSól morska\nPieprz czarny\nPapryka słodka — 20 g\nOregano\nKminek mielony")
+        val spiceRows = listOf("Papryka słodka", "Sól morska", "Pieprz czarny", "Oregano", "Kminek mielony")
+            .map { name -> RecipeIngredientEntity(recipeId = 10, foodName = name, quantity = 20f, grams = 20f,
+                caloriesPer100g = 400f, proteinPer100g = 50f, carbsPer100g = 50f, fatPer100g = 50f) }
+        val product = RecipeIngredientEntity(recipeId = 10, foodName = "Produkt", quantity = 100f, grams = 100f,
+            caloriesPer100g = 120f, proteinPer100g = 10f, carbsPer100g = 11f, fatPer100g = 12f)
+        val rows = spiceRows + product
+        val detail = MealDetailPresentation.build(meal(), r, rows)
+        assertEquals(6, detail.ingredients.size)
+        assertTrue(detail.missing.isEmpty())
+        assertTrue(MealRepairSupport.build(detail, rows).isEmpty())
+        assertEquals(0, MealRepairBatchSupport.preview(listOf(r), listOf(meal()), rows).reviewCount)
+        assertTrue(NutritionAttentionSupport.collect(listOf(meal()), listOf(r), rows).isEmpty())
+        assertTrue(UniversalNutritionRepair.collect(listOf(r), listOf(meal()), rows).isEmpty())
+        assertEquals(120, detail.nutrition.calories)
+        assertEquals(10, detail.nutrition.protein)
+        assertEquals(120, IngredientSubstitutionSupport.totalMealNutrition(listOf(meal().copy(isCompleted = true)), listOf(r), rows).calories)
+        assertEquals(0, IngredientSubstitutionSupport.ingredientCalories("Papryka słodka", 20f, "g", rows))
+        assertTrue(detail.energyLabels.values.count { it.contains("pominięta") } == 5)
+    }
+
+    @Test fun spiceFormsAreRecognizedWithoutConfusingFreshPeppersOrOtherFoods() {
+        listOf("Papryką słodką", "papryki słodkiej", "½ łyżeczki papryki słodkiej", "szczypta pieprzu", "oregano suszone",
+            "kminku", "Sea salt", "sweet paprika", "ground black pepper", "caraway seeds").forEach {
+            assertTrue(it, IngredientSubstitutionSupport.isIgnoredSeasoning(it))
+        }
+        listOf("papryka czerwona", "papryka słodka świeża", "red bell pepper", "czosnek", "oliwa", "masło",
+            "pasta curry", "solone orzechy", "czosnek niedźwiedzi w oleju").forEach {
+            assertFalse(it, IngredientSubstitutionSupport.isIgnoredSeasoning(it))
+        }
+    }
+
     @Test fun oneSavedRepairSurvivesDatabaseReadAndUndoRestoresRecipeProfiles(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

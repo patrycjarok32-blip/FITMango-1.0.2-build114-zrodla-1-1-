@@ -584,6 +584,14 @@ internal fun MealPlanScreen(
             }
 
 
+            val eatenNutrition by key(selectedDayName) {
+                produceState<ScaledMealNutrition?>(null, eatenMeals, recipes, recipeIngredients) {
+                    value = withContext(Dispatchers.Default) {
+                        IngredientSubstitutionSupport.totalMealNutrition(eatenMeals, recipes, recipeIngredients)
+                    }
+                }
+            }
+
             if (isLoading) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("planner_generation_progress"),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -672,25 +680,25 @@ internal fun MealPlanScreen(
                                     }
                                 }
                                 val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
-                                val consumed = eatenMeals.sumOf { it.calories }
+                                val consumed = if (eatenMeals.isEmpty()) 0 else eatenNutrition?.calories
                                 if (selectedBreak != null) {
                                     com.example.ui.components.DietBreakStatus(selectedBreak, selectedDate)
                                     Text("Posiłki możesz nadal zapisywać. Cel kalorii i makro są wstrzymane.",
                                         style = MaterialTheme.typography.bodySmall)
                                 } else {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column { Text("${consumed} kcal", fontWeight = FontWeight.Bold, color = LeafGreen)
+                                    Column { Text(consumed?.let { "$it kcal" } ?: "…", fontWeight = FontWeight.Bold, color = LeafGreen)
                                         Text("Zjedzone", style = MaterialTheme.typography.labelSmall) }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${target} kcal", fontWeight = FontWeight.Bold)
                                         Text("Cel", style = MaterialTheme.typography.labelSmall)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text("${(target - consumed).coerceAtLeast(0)} kcal", fontWeight = FontWeight.Bold, color = JuicyOrange)
+                                        Text(consumed?.let { "${(target - it).coerceAtLeast(0)} kcal" } ?: "…", fontWeight = FontWeight.Bold, color = JuicyOrange)
                                         Text("Pozostało", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                LinearProgressIndicator(progress = { (consumed.toFloat() / target).coerceIn(0f, 1f) },
+                                LinearProgressIndicator(progress = { ((consumed ?: 0).toFloat() / target).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                                     color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
                                 }
