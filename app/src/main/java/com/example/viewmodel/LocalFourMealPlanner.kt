@@ -139,7 +139,7 @@ object LocalFourMealPlanner {
                         (recent.minOrNull()?.let { (ROTATION_DAYS + 1 - it).toInt() } ?: 0)
                     candidate.portions.map { (size, calories) -> Choice(candidate, size, calories, repeat, cost) }
                 }
-                val meaningful = allChoices.filter { it.calories >= ideal * 0.45 }
+                val meaningful = allChoices.filter { it.calories >= ideal * 0.65 }
                 val eligible = meaningful.ifEmpty { allChoices }
                 if (eligible.isEmpty()) noRecipeBySlot[slot] = noRecipeBySlot.getOrDefault(slot, 0) + 1
                 eligible.filter { allowRepeats || !it.repeated }
