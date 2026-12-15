@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
+import com.example.data.UserProfileEntity
 import com.example.ui.components.MealFinishConfirmation
 import com.example.ui.screens.MealPlanScreen
 import com.example.ui.theme.MojaDietaAiTheme
@@ -231,7 +232,8 @@ class TrainingWeekMealsUiTest {
         assertEquals(date, added.dayOfWeek)
         assertEquals("II śniadanie", added.mealType)
         assertEquals(smoothie, added.recipeId)
-        assertEquals(1f, added.servings, 0f)
+        assertEquals(1.5f, added.servings, 0f)
+        assertEquals(1995, after.filter { it.dayOfWeek == today.toString() }.sumOf { it.calories })
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             compose.onAllNodesWithTag(addDinner).fetchSemanticsNodes().isNotEmpty() &&
@@ -248,7 +250,7 @@ class TrainingWeekMealsUiTest {
             protein = 35, carbs = 70, fat = 20, category = "Obiad")
         val alternativeId = runBlocking(Dispatchers.IO) {
             val previousId = dao.insertRecipe(turkey)
-            val nextId = dao.insertRecipe(turkey.copy(title = "Makaron z pieczoną papryką", calories = 530, category = "Cookidoo / Inne"))
+            val nextId = dao.insertRecipe(turkey.copy(title = "Makaron z pieczoną papryką", calories = 530, category = "Cookidoo / Obiad"))
             dao.insertMealPlan(MealPlanEntity(dayOfWeek = today.minusDays(1).toString(), mealType = "Obiad",
                 recipeId = previousId, recipeTitle = turkey.title, calories = 700))
             for (slot in listOf("Breakfast", "II śniadanie", "Kolacja")) {
@@ -280,6 +282,41 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithTag("planner_generate_local").performClick()
         waitFor(hasText("Na ten dzień wszystkie cztery pory są już uzupełnione."))
         compose.onNodeWithText("Uzupełnij ten dzień").assertIsNotEnabled()
+    }
+
+    @Test fun generateButtonUsesThe1700KcalDayTargetWithoutPickingProducts() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val day = LocalDate.now().toString()
+        val dishIds = runBlocking(Dispatchers.IO) {
+            dao.saveUserProfile(UserProfileEntity(targetCalories = 1700))
+            val ingredients = listOf("Płatki, mleko", "Chleb, twaróg", "Kasza, kurczak", "Sałata, fasola")
+            val titles = listOf("Owsianka testowa", "Kanapki testowe", "Kasza z kurczakiem", "Sałatka z fasolą")
+            val categories = listOf("Śniadanie", "II śniadanie", "Obiad", "Kolacja")
+            val calories = listOf(320, 200, 480, 300)
+            dao.insertRecipe(RecipeEntity(title = "Jogurt naturalny", description = "Produkt z etykiety",
+                ingredients = "Jogurt — 100 g", instructions = "Produkt gotowy do spożycia.", calories = 255,
+                protein = 10, carbs = 20, fat = 5, category = "II śniadanie", source = "Etykieta produktu"))
+            titles.indices.map { index ->
+                dao.insertRecipe(RecipeEntity(title = titles[index], description = "", ingredients = ingredients[index],
+                    instructions = "Przygotuj składniki.", calories = calories[index], protein = 20, carbs = 25,
+                    fat = 10, category = categories[index]))
+            }.toSet()
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.mealPlans.value.count { it.dayOfWeek == day } == 4
+        }
+        val meals = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.filter { it.dayOfWeek == day }
+        assertEquals(dishIds, meals.map { it.recipeId }.toSet())
+        assertEquals(1700, meals.sumOf { it.calories })
+        waitFor(hasText("W planie: 1700 kcal", substring = true))
     }
 
     @Test fun generatorLeavesRepeatedLunchEmptyUntilUserAllowsRepeats() {

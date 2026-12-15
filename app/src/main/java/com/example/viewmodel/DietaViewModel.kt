@@ -547,7 +547,6 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
         _mealPlanNotice.value = null
         viewModelScope.launch {
             try {
-                val target = (userProfile.value?.targetCalories ?: 2000).coerceAtLeast(1)
                 val db = AppDatabase.getDatabase(getApplication<Application>())
                 val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.example.data.PersonalDataGate.mutex.withLock {
@@ -558,15 +557,32 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                             (value as? String)?.let { key to LocalFourMealPlanner.readRotationHistory(it) }
                         }.toMap()
                         val generation = db.withTransaction {
-                            val generated = LocalFourMealPlanner.generateDetailed(start, days, repository.allRecipes.first(),
-                                db.dietaDao().mealPlansDirect(), target, paused, rotationHistory, allowRepeats = allowRepeats)
+                            val target = (repository.userProfile.first()?.targetCalories ?: 2000).coerceAtLeast(1)
+                            val recipes = repository.allRecipes.first()
+                            val byId = recipes.associateBy { it.id }
+                            val ingredients = repository.allRecipeIngredients.first()
+                            val byRecipe = ingredients.groupBy { it.recipeId }
+                            val generated = LocalFourMealPlanner.generateDetailed(start, days, recipes,
+                                db.dietaDao().mealPlansDirect(), target, paused, rotationHistory, allowRepeats,
+                                ingredientsByRecipe = byRecipe,
+                                existingCalories = { meal ->
+                                    val recipe = byId[meal.recipeId] ?: recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
+                                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, ingredients).calories ?: 0
+                                },
+                                portionCalories = { recipe, servings ->
+                                    val preview = MealPlanEntity(id = -1, dayOfWeek = startDay, mealType = "",
+                                        recipeId = recipe.id, recipeTitle = recipe.title, servings = servings, calories = 0)
+                                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                                        preview, recipe, byRecipe[recipe.id].orEmpty()).calories ?: 0
+                                })
                             if (generated.meals.isNotEmpty()) repository.insertMealPlans(generated.meals)
-                            generated
+                            generated to target
                         }
-                        if (generation.meals.isNotEmpty()) {
+                        val (generated, target) = generation
+                        if (generated.meals.isNotEmpty()) {
                             // Retain a bounded per-slot history even after the user deletes a suggestion.
                             // The old single-title preference format is also a valid one-line history.
-                            val updated = generation.meals.associate { meal ->
+                            val updated = generated.meals.associate { meal ->
                                 val key = LocalFourMealPlanner.historyKey(java.time.LocalDate.parse(meal.dayOfWeek), meal.mealType)
                                 key to LocalFourMealPlanner.rememberRotationTitle(rotationHistory[key].orEmpty(), meal.recipeTitle)
                             }
@@ -576,19 +592,34 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                 keep.forEach { (key, titles) -> putString(key, titles.joinToString("\n")) }
                             }.apply()
                         }
-                        generation
+                        generated to target
                     }
                 }
-                if (result.skippedRepeatsBySlot.isNotEmpty()) {
+                val (generation, target) = result
+                val notices = mutableListOf<String>()
+                if (generation.skippedRepeatsBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.mapNotNull { slot ->
-                        result.skippedRepeatsBySlot[slot]?.let { count -> if (count == 1) slot else "$slot × $count" }
+                        generation.skippedRepeatsBySlot[slot]?.let { count -> if (count == 1) slot else "$slot × $count" }
                     }.joinToString()
-                    _mealPlanNotice.value = "Bez powtórek: pozostawiono puste miejsca ($slots). Wszystkie pasujące przepisy były już niedawno użyte. Wybierz przepis ręcznie lub zezwól na powtórki przy generowaniu."
-                } else if (result.meals.isEmpty()) {
+                    notices += "Bez powtórek: pozostawiono puste miejsca ($slots). Możesz wybrać przepis ręcznie lub zezwolić na powtórki."
+                }
+                if (generation.noRecipeBySlot.isNotEmpty()) {
+                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
+                    notices += "Brak potraw z kaloriami przypisanych do: $slots."
+                }
+                if (generation.constrainedRepeatSlots.isNotEmpty()) {
+                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()
+                    notices += "Powtórzono przepis ($slots), bo zabrakło pasującego dania bez powtórki."
+                }
+                if (generation.farFromTargetByDay.isNotEmpty()) {
+                    val totals = generation.farFromTargetByDay.entries.joinToString("; ") { (date, kcal) ->
+                        if (days == 1) "$kcal kcal" else "${date.dayOfMonth}.${date.monthValue}: $kcal kcal"
+                    }
+                    notices += "W planie: $totals przy celu $target kcal. Z dostępnych potraw i porcji nie udało się zbliżyć do celu."
+                }
+                if (notices.isNotEmpty()) _mealPlanNotice.value = notices.joinToString(" ")
+                else if (generation.meals.isEmpty()) {
                     _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
-                } else if (result.constrainedRepeatSlots.isNotEmpty()) {
-                    val slots = LocalFourMealPlanner.SLOTS.filter { it in result.constrainedRepeatSlots }.joinToString()
-                    _mealPlanNotice.value = "Powtórzono przepis ($slots), bo zabrakło pasującego dania bez powtórki."
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {

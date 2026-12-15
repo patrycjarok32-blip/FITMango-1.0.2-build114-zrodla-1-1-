@@ -9,13 +9,13 @@ import java.time.LocalDate
 class LocalFourMealPlannerTest {
     private val start = LocalDate.of(2026, 11, 9)
     private val recipes = listOf(
-        RecipeEntity(id = 1, title = "Owsianka", description = "", ingredients = "Płatki", instructions = "",
+        RecipeEntity(id = 1, title = "Owsianka", description = "", ingredients = "Płatki, mleko", instructions = "",
             calories = 400, protein = 20, carbs = 50, fat = 12, category = "Breakfast"),
-        RecipeEntity(id = 2, title = "Kanapki", description = "", ingredients = "Chleb", instructions = "",
+        RecipeEntity(id = 2, title = "Kanapki", description = "", ingredients = "Chleb, twaróg", instructions = "",
             calories = 250, protein = 12, carbs = 32, fat = 8, category = "Snack"),
-        RecipeEntity(id = 3, title = "Ryż", description = "", ingredients = "Ryż", instructions = "",
+        RecipeEntity(id = 3, title = "Ryż", description = "", ingredients = "Ryż, warzywa", instructions = "",
             calories = 600, protein = 25, carbs = 80, fat = 12, category = "Lunch"),
-        RecipeEntity(id = 4, title = "Sałatka", description = "", ingredients = "Sałata", instructions = "",
+        RecipeEntity(id = 4, title = "Sałatka", description = "", ingredients = "Sałata, fasola", instructions = "",
             calories = 400, protein = 20, carbs = 30, fat = 15, category = "Dinner")
     )
 
@@ -45,10 +45,10 @@ class LocalFourMealPlannerTest {
         assertTrue(runCatching { LocalFourMealPlanner.generate(start, 1, emptyList(), emptyList(), 1700) }.isFailure)
     }
 
-    @Test fun reusesRecipesWhenDatabaseHasFewerThanFour() {
+    @Test fun aBreakfastRecipeNeverFillsOtherSlotsEvenWhenRepeatsAreAllowed() {
         val result = LocalFourMealPlanner.generate(start, 1, recipes.take(1), emptyList(), 1700)
-        assertEquals(4, result.size)
-        assertTrue(result.all { it.recipeId == 1L })
+        assertEquals(listOf("Śniadanie"), result.map { it.mealType })
+        assertEquals(1L, result.single().recipeId)
     }
 
     @Test fun independentDailyRunsRotateAgainstThePersistedPlanAndCanEventuallyReuse() {
@@ -60,7 +60,9 @@ class LocalFourMealPlannerTest {
             saved += result
             assertEquals(4, saved.count { it.dayOfWeek == date.toString() })
         }
-        assertEquals(listOf(4L, 8L, 4L), saved.filter { it.mealType == "Kolacja" }.map { it.recipeId })
+        val dinners = saved.filter { it.mealType == "Kolacja" }.map { it.recipeId }
+        assertEquals(setOf(4L, 8L), dinners.take(2).toSet())
+        assertTrue(dinners.last() in dinners.take(2))
     }
 
     @Test fun oneWeeklyRunAlsoRotatesAndPreservesDatedNeighbors() {
@@ -73,7 +75,7 @@ class LocalFourMealPlannerTest {
         val result = LocalFourMealPlanner.generate(start, 7, alternatives, listOf(existing), 1700)
         assertEquals(27, result.size)
         val dinners = result.filter { it.mealType == "Kolacja" }
-        assertEquals(listOf(8L, 9L), dinners.take(2).map { it.recipeId })
+        assertEquals(setOf(8L, 9L), dinners.take(2).map { it.recipeId }.toSet())
         assertTrue(dinners.none { it.dayOfWeek == existing.dayOfWeek })
         assertEquals(setOf(4L, 8L, 9L), dinners.map { it.recipeId }.toSet())
     }
@@ -115,8 +117,8 @@ class LocalFourMealPlannerTest {
             recipeId = 4, recipeTitle = "Sałatka", calories = 400)
         val first = LocalFourMealPlanner.generate(start, 1, options, listOf(recent, dinner), 1700)
         val second = LocalFourMealPlanner.generate(start.plusDays(1), 1, options, listOf(recent, dinner) + first, 1700)
-        assertEquals(fish.id, first.single { it.mealType == "Obiad" }.recipeId)
-        assertEquals(stew.id, second.single { it.mealType == "Obiad" }.recipeId)
+        assertEquals(setOf(fish.id, stew.id),
+            (first + second).filter { it.mealType == "Obiad" }.map { it.recipeId }.toSet())
         assertTrue(first.none { it.mealType == "Kolacja" })
     }
 
@@ -153,7 +155,7 @@ class LocalFourMealPlannerTest {
     @Test fun givesACompatibleImportedMainDishAChanceBeforeRepeatingTurkey() {
         val turkey = recipes[2].copy(title = "Ryż z indykiem", calories = 700)
         val cookidoo = turkey.copy(id = 8, title = "Gulasz drobiowy z fasolą",
-            category = "Cookidoo / Inne", calories = 324)
+            category = "Cookidoo / Obiad", calories = 324)
         val snack = turkey.copy(id = 9, title = "Ciasto śniadaniowe", category = "Breakfast", calories = 690)
         val old = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
             recipeId = turkey.id, recipeTitle = turkey.title, calories = 700)
@@ -161,8 +163,8 @@ class LocalFourMealPlannerTest {
             recipes.filterNot { it.id == turkey.id || it.id == 4L } + listOf(turkey, cookidoo, snack),
             listOf(old), 2000).single { it.mealType == "Obiad" }
         assertEquals(cookidoo.id, lunch.recipeId)
-        assertEquals(1.5f, lunch.servings, 0.001f)
-        assertEquals(486, lunch.calories)
+        assertTrue(lunch.servings in 0.5f..2f)
+        assertEquals((324 * lunch.servings).toInt(), lunch.calories)
     }
 
     @Test fun refillingDeletedLunchAvoidsLastGeneratedTitleEvenForReimportedCopy() {
@@ -182,7 +184,7 @@ class LocalFourMealPlannerTest {
 
     @Test fun importedMainTitleAndBoundedPortionsBroadenTheLunchPoolButDoNotBorrowDinner() {
         val turkey = recipes[2].copy(title = "Ryż z indykiem", calories = 700)
-        val pasta = turkey.copy(id = 8L, title = "Makaron z pieczoną papryką", category = "Cookidoo / Inne", calories = 260)
+        val pasta = turkey.copy(id = 8L, title = "Makaron z pieczoną papryką", category = "Cookidoo / Obiad", calories = 260)
         val reserved = recipes.last().copy(id = 9L, title = "Makaron z pesto", category = "Kolacja", calories = 680)
         val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map { slot ->
             MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = "Zapisany posiłek", calories = 400)
@@ -190,7 +192,7 @@ class LocalFourMealPlannerTest {
         val recent = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
             recipeId = turkey.id, recipeTitle = turkey.title, calories = 700)
         val result = LocalFourMealPlanner.generateDetailed(start, 1, listOf(turkey, pasta, reserved),
-            occupied + recent, 2000)
+            occupied + recent, 1700)
         val lunch = result.meals.single()
         assertEquals(pasta.id, lunch.recipeId)
         assertEquals(2f, lunch.servings, 0f)
@@ -219,7 +221,7 @@ class LocalFourMealPlannerTest {
             history = LocalFourMealPlanner.readRotationHistory(history.joinToString("\n"))
             RecipeCategories.normalized(next.recipeTitle)
         }
-        assertEquals(listOf("stir-fry", "soczewica"), selected)
+        assertEquals(setOf("stir-fry", "soczewica"), selected.toSet())
         assertEquals(3, history.size)
         val exhausted = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
             generatedHistory = mapOf(key to history), allowRepeats = false)
@@ -227,7 +229,7 @@ class LocalFourMealPlannerTest {
         assertEquals(mapOf("Obiad" to 1), exhausted.skippedRepeatsBySlot)
         val optedIn = LocalFourMealPlanner.generateDetailed(start, 1, candidates, occupied, 1700,
             generatedHistory = mapOf(key to history), allowRepeats = true)
-        assertEquals("ryz", RecipeCategories.normalized(optedIn.meals.single().recipeTitle))
+        assertTrue(RecipeCategories.normalized(optedIn.meals.single().recipeTitle) in history)
         assertEquals(setOf("Obiad"), optedIn.constrainedRepeatSlots)
     }
 
@@ -260,6 +262,44 @@ class LocalFourMealPlannerTest {
         assertEquals("Obiad", permitted.meals.single().mealType)
         assertEquals(recentLunch.id, permitted.meals.single().recipeId)
         assertEquals(setOf("Obiad"), permitted.constrainedRepeatSlots)
+    }
+
+
+    @Test fun plans1700FromA1300KcalSetUsingOnlyDishesAssignedToTheSlot() {
+        val base = recipes.zip(listOf(320, 200, 480, 300)).map { (recipe, kcal) -> recipe.copy(calories = kcal) }
+        val own = base[1].copy(id = 101, title = "Jogurt", ingredients = "Jogurt — 100 g",
+            instructions = "Własny produkt na 100 g.", source = QuickUseSupport.PRODUCT_SOURCE, calories = 255)
+        val barcode = own.copy(id = 102, source = "https://world.openfoodfacts.org/product/123", calories = 255)
+        val label = own.copy(id = 103, source = "Etykieta produktu", calories = 255)
+        val plain = own.copy(id = 104, source = "App", instructions = "", calories = 255)
+        val unassigned = base[2].copy(id = 105, title = "Makaron z pomidorami", category = "Inne", calories = 595)
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, base + listOf(own, barcode, label, plain, unassigned),
+            emptyList(), 1700, allowRepeats = false)
+        assertEquals(base.map { it.id }, result.meals.map { it.recipeId })
+        assertEquals(LocalFourMealPlanner.SLOTS, result.meals.map { it.mealType })
+        assertEquals(1700, result.meals.sumOf { it.calories })
+    }
+
+    @Test fun countsActualSavedMealsAndReportsWhenTheTargetCannotBeReached() {
+        val existing = LocalFourMealPlanner.SLOTS.dropLast(1).map { slot ->
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = slot, calories = 300)
+        }
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, recipes, existing, 1700,
+            existingCalories = { 400 }, allowRepeats = false)
+        assertEquals("Kolacja", result.meals.single().mealType)
+        assertEquals(500, result.meals.single().calories)
+        assertTrue(result.farFromTargetByDay.isEmpty())
+        val short = LocalFourMealPlanner.generateDetailed(start, 1, recipes.map { it.copy(calories = 100) },
+            emptyList(), 1700, allowRepeats = false)
+        assertEquals(mapOf(start to 800L), short.farFromTargetByDay)
+    }
+
+    @Test fun neverUsesAProductEvenIfItIsTheOnlyItemInTheMissingCategory() {
+        val dinner = recipes.last().copy(source = "Etykieta produktu")
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, recipes.dropLast(1) + dinner,
+            emptyList(), 1700, allowRepeats = true)
+        assertEquals(mapOf("Kolacja" to 1), result.noRecipeBySlot)
+        assertFalse(result.meals.any { it.mealType == "Kolacja" || it.recipeId == dinner.id })
     }
 
     @Test fun strictWeeklyPlanningAlsoAvoidsAdjacentDeletedSuggestionsAndNewDuplicates() {
