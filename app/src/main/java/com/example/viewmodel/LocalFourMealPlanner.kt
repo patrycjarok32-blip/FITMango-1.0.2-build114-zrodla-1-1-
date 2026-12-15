@@ -202,11 +202,7 @@ object LocalFourMealPlanner {
                 val expectedLater = (index + 1 until gaps.size).sumOf { next ->
                     choicesBySlot[next].minByOrNull { abs(it.calories - ideals[next]) }?.calories?.toLong() ?: 0L
                 }
-                val order = compareByDescending<DayOption> { it.selections.size }
-                    .thenBy { it.duplicateCount }.thenBy { it.repeatCount }
-                    .thenBy { maxOf(0L, it.calories + low - target, target - it.calories - high) }
-                    .thenBy { abs(it.calories + expectedLater - target) }
-                    .thenBy { it.rotationCost }.thenBy { it.portionCost }.thenBy { it.mealBalanceCost }
+                val order = OptionOrder(low, high, expectedLater, target)
                 // Retain only the best frontier while scanning. Do not allocate/sort a list
                 // of every partial combination for large recipe libraries.
                 val frontier = BoundedFrontier(order)
@@ -216,11 +212,17 @@ object LocalFourMealPlanner {
                     for (choice in choices) {
                         val duplicate = choice.key in option.used
                         if (duplicate && !allowRepeats) continue
+                        val calories = option.calories + choice.calories
+                        val duplicates = option.duplicateCount + if (duplicate) 1 else 0
+                        val repeats = option.repeatCount + if (choice.repeated || duplicate) 1 else 0
+                        val rotation = option.rotationCost + choice.rotationCost
+                        val portionCost = option.portionCost + abs(choice.servings - 1f)
+                        val balance = option.mealBalanceCost + abs(choice.calories - ideal)
+                        // Most expansions lose. Compare before copying the selection list and recipe set.
+                        if (frontier.rejects(option.selections.size + 1, calories, duplicates,
+                                repeats, rotation, portionCost, balance)) continue
                         frontier.offer(DayOption(option.selections + (slot to choice), option.used + choice.key,
-                            option.calories + choice.calories, option.duplicateCount + if (duplicate) 1 else 0,
-                            option.repeatCount + if (choice.repeated || duplicate) 1 else 0,
-                            option.rotationCost + choice.rotationCost, option.portionCost + abs(choice.servings - 1f),
-                            option.mealBalanceCost + abs(choice.calories - ideal)))
+                            calories, duplicates, repeats, rotation, portionCost, balance))
                     }
                 }
                 options = frontier.options()
@@ -249,7 +251,36 @@ object LocalFourMealPlanner {
         return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay, missingCaloriesBySlot)
     }
 
-    private class BoundedFrontier(private val order: Comparator<DayOption>) {
+    private class OptionOrder(
+        private val low: Long, private val high: Long, private val expectedLater: Long, private val target: Long
+    ) : Comparator<DayOption> {
+        private fun distance(calories: Long) = maxOf(0L, calories + low - target, target - calories - high)
+
+        override fun compare(a: DayOption, b: DayOption): Int = compare(
+            a.selections.size, a.calories, a.duplicateCount, a.repeatCount, a.rotationCost,
+            a.portionCost, a.mealBalanceCost, b
+        )
+
+        fun compare(filled: Int, calories: Long, duplicates: Int, repeats: Int, rotation: Int,
+            portion: Float, balance: Double, b: DayOption): Int {
+            var cmp = b.selections.size.compareTo(filled)
+            if (cmp != 0) return cmp
+            cmp = duplicates.compareTo(b.duplicateCount)
+            if (cmp != 0) return cmp
+            cmp = repeats.compareTo(b.repeatCount)
+            if (cmp != 0) return cmp
+            cmp = distance(calories).compareTo(distance(b.calories))
+            if (cmp != 0) return cmp
+            cmp = abs(calories + expectedLater - target).compareTo(abs(b.calories + expectedLater - target))
+            if (cmp != 0) return cmp
+            cmp = rotation.compareTo(b.rotationCost)
+            if (cmp != 0) return cmp
+            cmp = portion.compareTo(b.portionCost)
+            return if (cmp != 0) cmp else balance.compareTo(b.mealBalanceCost)
+        }
+    }
+
+    private class BoundedFrontier(private val order: OptionOrder) {
         private data class Key(val filled: Int, val calories: Long, val recipes: Set<String>)
         private data class Entry(val orderAdded: Int, val option: DayOption, val key: Key)
         private var serial = 0
@@ -258,6 +289,11 @@ object LocalFourMealPlanner {
             if (rank != 0) rank else a.orderAdded.compareTo(b.orderAdded)
         }
         private val byKey = HashMap<Key, Entry>()
+
+        fun rejects(filled: Int, calories: Long, duplicates: Int, repeats: Int, rotation: Int,
+            portion: Float, balance: Double): Boolean =
+            entries.size >= MAX_DAY_OPTIONS &&
+                order.compare(filled, calories, duplicates, repeats, rotation, portion, balance, entries.last().option) >= 0
 
         fun offer(option: DayOption) {
             if (entries.size >= MAX_DAY_OPTIONS && order.compare(option, entries.last().option) >= 0) return

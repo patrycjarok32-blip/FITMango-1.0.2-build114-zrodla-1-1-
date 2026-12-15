@@ -382,6 +382,21 @@ class LocalFourMealPlannerTest {
         })
     }
 
+    @Test fun largeCatalogRefillPreservesExistingBreakfastAndHitsTheDayTarget() {
+        val saved = MealPlanEntity(id = 9, dayOfWeek = start.toString(), mealType = "Śniadanie",
+            recipeId = recipes.first().id, recipeTitle = recipes.first().title, calories = 400, isCompleted = true)
+        val library = recipes + recipes.drop(1).flatMapIndexed { slot, dish ->
+            List(350) { index ->
+                dish.copy(id = 100L + slot * 350 + index, title = "${dish.title} wariant $index",
+                    calories = 200 + (index * 19) % 800)
+            }
+        }
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, library, listOf(saved), 1700)
+        assertEquals(setOf("II śniadanie", "Obiad", "Kolacja"), result.meals.map { it.mealType }.toSet())
+        assertTrue(result.meals.all { it.dayOfWeek == saved.dayOfWeek })
+        assertTrue(kotlin.math.abs(result.meals.sumOf { it.calories } + saved.calories - 1700) <= 25)
+    }
+
     @Test fun strictWeeklyPlanningAlsoAvoidsAdjacentDeletedSuggestionsAndNewDuplicates() {
         val previous = LocalFourMealPlanner.historyKey(start.minusDays(1), "Obiad") to listOf("ryz")
         val alternative = recipes[2].copy(id = 8L, title = "Gulasz z soczewicy", calories = 550)
