@@ -12,7 +12,9 @@ android {
     applicationId = "com.example"
     minSdk = 26
     targetSdk = 36
-    versionCode = 125 + (System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 0)
+    // CI assigns a monotonically increasing version only for the signed update track.
+    versionCode = providers.environmentVariable("FITMANGO_VERSION_CODE").orNull?.toInt()
+      ?: (125 + (System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 0))
     versionName = "1.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -119,42 +119,56 @@ jobs:
   signed-release:
     name: Build signed release APK
     needs: verify
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/fresh-mango-ui-build125')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
-      - name: Install required SDK packages
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
-      - name: Download offline exercise illustrations
-        run: python3 scripts/fetch_repdb_assets.py
-      - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Verify signing secrets are configured
+      - name: Check signing availability
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          missing=()
           for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing GitHub Actions secret: $name"
-              exit 1
-            fi
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
           done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            printf 'Signed update unavailable. Missing repository secrets: %s\n' "${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 1; fi
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "version_code=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.signing.outputs.ready == 'true'
+      - name: Set up JDK 21
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        if: steps.signing.outputs.ready == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install required SDK packages
+        if: steps.signing.outputs.ready == 'true'
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+      - name: Download offline exercise illustrations
+        if: steps.signing.outputs.ready == 'true'
+        run: python3 scripts/fetch_repdb_assets.py
+      - name: Cache Gradle
+        if: steps.signing.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
       - name: Restore signing keystore
+        if: steps.signing.outputs.ready == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
@@ -162,20 +176,40 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/fitmango-signing.jks"
           test -s "$RUNNER_TEMP/fitmango-signing.jks"
       - name: Build signed release APK
+        if: steps.signing.outputs.ready == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/fitmango-signing.jks
+          FITMANGO_VERSION_CODE: ${{ steps.signing.outputs.version_code }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace --no-daemon
-      - name: Verify APK signature
+      - name: Verify update package, version and signature
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.FITMANGO_SIGNING_CERT_SHA256 }}
+          FITMANGO_VERSION_CODE: ${{ steps.signing.outputs.version_code }}
         run: |
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f | head -n 1)
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f -print -quit)
           test -n "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          signature=$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")
+          cert=$(printf '%s\n' "$signature" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test -n "$cert"
+          if [ -n "$EXPECTED_CERT_SHA256" ]; then
+            expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+            if [ "$cert" != "$expected" ]; then
+              echo "::error::APK signer does not match the configured FITMango update certificate."
+              exit 1
+            fi
+          fi
+          badging=$("$TOOLS/aapt" dump badging "$APK")
+          grep -F "package: name='com.example' versionCode='$FITMANGO_VERSION_CODE'" <<< "$badging" > /dev/null
+          printf 'Signed FITMango update: versionCode %s, certificate SHA-256 %s\n' "$FITMANGO_VERSION_CODE" "$cert" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify offline illustrations in APK
+        if: steps.signing.outputs.ready == 'true'
         run: |
           python3 - <<'PY'
           import glob, zipfile
@@ -186,6 +220,7 @@ jobs:
                   print(apk, count)
           PY
       - name: Upload signed release APK
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: FITMango-signed-release-APK
