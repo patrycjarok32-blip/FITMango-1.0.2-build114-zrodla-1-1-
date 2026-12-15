@@ -346,7 +346,7 @@ class TrainingWeekMealsUiTest {
         waitFor(hasText("W planie: 1700 kcal", substring = true))
     }
 
-    @Test fun generatorLeavesRepeatedLunchEmptyUntilUserAllowsRepeats() {
+    @Test fun generatorFillsTheMissingLunchWithARepeatByDefaultButCanBeStrict() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()
         val today = LocalDate.now()
@@ -370,13 +370,14 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()
         waitFor(hasText("Brakuje: Obiad."))
+        compose.onNodeWithTag("planner_allow_repeats").assertIsOn().performClick()
         compose.onNodeWithTag("planner_allow_repeats").assertIsOff()
         compose.onNodeWithText("Uzupełnij ten dzień").performClick()
         waitFor(hasText("Bez powtórek:", substring = true))
         assertEquals(before, runBlocking(Dispatchers.IO) { dao.mealPlansDirect() })
 
         compose.onNodeWithTag("planner_generate_local").performClick()
-        compose.onNodeWithTag("planner_allow_repeats").performClick()
+        compose.onNodeWithTag("planner_allow_repeats").assertIsOn()
         compose.onNodeWithText("Uzupełnij ten dzień").performClick()
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -385,6 +386,7 @@ class TrainingWeekMealsUiTest {
         val after = runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }
         assertTrue(after.containsAll(before))
         assertEquals(id, (after - before.toSet()).single().recipeId)
+        waitFor(hasText("Powtórzono przepis (Obiad)", substring = true))
     }
 
     @Test fun generatorShowsWhyNothingWasAddedInsteadOfLeavingTheSpinnerRunning() {
@@ -401,6 +403,7 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()
         compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        waitFor(hasText("Nie dodano żadnej potrawy.", substring = true))
         waitFor(hasText("Brak potraw z kaloriami przypisanych do:", substring = true))
         compose.onNodeWithTag("planner_generation_progress").assertDoesNotExist()
         assertTrue(runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.isEmpty())

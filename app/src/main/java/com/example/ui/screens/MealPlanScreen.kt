@@ -156,7 +156,9 @@ internal fun MealPlanScreen(
         com.example.ui.components.DietBreakDialog(viewModel.dietBreaks, today, upcomingBreak) { managingBreak = false }
     }
     if (showAiPlanOptions) {
-        var allowRepeats by remember(selectedDate) { mutableStateOf(false) }
+        var allowRepeats by remember(selectedDate) {
+            mutableStateOf(com.example.viewmodel.LocalFourMealPlanner.DEFAULT_ALLOW_REPEATS)
+        }
         val missing = remember(selectedDate, mealPlans) {
             com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans)
         }
@@ -172,7 +174,7 @@ internal fun MealPlanScreen(
                     } else {
                         Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
                     }
-                    Text("Uzupełnimy tylko puste miejsca. Jeśli wszystkie pasujące dania były niedawno użyte, zostawimy miejsce puste.")
+                    Text("Uzupełnimy tylko puste miejsca. Najpierw szukamy innych pasujących dań, a powtórkę wybieramy tylko w razie potrzeby.")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowRepeats, onCheckedChange = { allowRepeats = it },
                             modifier = Modifier.testTag("planner_allow_repeats"))

@@ -13,6 +13,7 @@ object LocalFourMealPlanner {
     val SLOTS = listOf("Śniadanie", "II śniadanie", "Obiad", "Kolacja")
     private val shares = listOf(0.25, 0.15, 0.35, 0.25)
     private const val ROTATION_DAYS = 7L
+    internal const val DEFAULT_ALLOW_REPEATS = true
     private val categorySeparator = Regex("[/,;|&]|\\s+(?:lub|and|or)\\s+", RegexOption.IGNORE_CASE)
     private val mainMealTags = Regex("\\b(?:dani[ae] glowne|danie obiadowe|main (?:courses?|dish(?:es)?|meals?)|entrees?|soups?|zup[ay])\\b")
 
@@ -64,7 +65,7 @@ object LocalFourMealPlanner {
 
     internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
         existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
-        generatedHistory: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = true,
+        generatedHistory: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = DEFAULT_ALLOW_REPEATS,
         ingredientsByRecipe: Map<Long, List<RecipeIngredientEntity>> = emptyMap(),
         existingCalories: (MealPlanEntity) -> Int = { it.calories },
         portionCalories: (RecipeEntity, Float) -> Int = { recipe, servings ->
@@ -144,10 +145,12 @@ object LocalFourMealPlanner {
                         (recent.minOrNull()?.let { (ROTATION_DAYS + 1 - it).toInt() } ?: 0)
                     candidate.portions.map { (size, calories) -> Choice(candidate, size, calories, repeat, cost) }
                 }
-                val meaningful = allChoices.filter { it.calories >= ideal * 0.65 }
-                val eligible = meaningful.ifEmpty { allChoices }
-                if (eligible.isEmpty()) noRecipeBySlot[slot] = noRecipeBySlot.getOrDefault(slot, 0) + 1
-                eligible.filter { allowRepeats || !it.repeated }
+                if (allChoices.isEmpty()) noRecipeBySlot[slot] = noRecipeBySlot.getOrDefault(slot, 0) + 1
+                // Filter explicit strict mode before applying the calorie preference. A recent
+                // large portion must not hide an otherwise valid smaller, unused dish.
+                val allowed = if (allowRepeats) allChoices else allChoices.filterNot { it.repeated }
+                val meaningful = allowed.filter { it.calories >= ideal * 0.65 }
+                meaningful.ifEmpty { allowed }
                     .groupBy { it.calories / 5 }.entries
                     .let { buckets ->
                         if (buckets.size <= MAX_CALORIE_BUCKETS) buckets.toList()

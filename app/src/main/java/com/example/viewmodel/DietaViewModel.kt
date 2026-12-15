@@ -548,9 +548,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
      * Preserve filled slots; by default leave a slot empty rather than save a repeated dish.
      * No network calls, AI recipe creation or Health Connect writes.
      */
-    fun generateAiMealPlan(day: String, allowRepeats: Boolean = false) = generateLocalMealPlan(day, 1, allowRepeats)
+    fun generateAiMealPlan(day: String, allowRepeats: Boolean = LocalFourMealPlanner.DEFAULT_ALLOW_REPEATS) =
+        generateLocalMealPlan(day, 1, allowRepeats)
 
-    fun generateAiMultiDayPlan(startDay: String, days: Int, allowRepeats: Boolean = false) =
+    fun generateAiMultiDayPlan(startDay: String, days: Int, allowRepeats: Boolean = LocalFourMealPlanner.DEFAULT_ALLOW_REPEATS) =
         generateLocalMealPlan(startDay, days, allowRepeats)
 
     private data class LocalPlannerSnapshot(
@@ -669,7 +670,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (generation.noRecipeBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
-                    notices += "Brak potraw z kaloriami przypisanych do: $slots."
+                    notices += "Brak potraw z kaloriami przypisanych do: $slots. W Przepisach sprawdź kategorię potrawy i kalorie na porcję."
                 }
                 if (generation.constrainedRepeatSlots.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()
@@ -681,13 +682,13 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     notices += "W planie: $totals przy celu $target kcal. Z dostępnych potraw i porcji nie udało się zbliżyć do celu."
                 }
-                if (notices.isNotEmpty()) _mealPlanNotice.value = notices.joinToString(" ")
-                else if (generation.meals.isEmpty()) {
-                    _mealPlanError.value = "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
-                } else {
-                    _mealPlanNotice.value = if (generation.meals.size == 1) "Dodano 1 potrawę do jadłospisu."
-                        else "Dodano potrawy do jadłospisu: ${generation.meals.size}."
+                val summary = when (generation.meals.size) {
+                    0 -> if (notices.isEmpty()) "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
+                         else "Nie dodano żadnej potrawy."
+                    1 -> "Dodano 1 potrawę do jadłospisu."
+                    else -> "Dodano potrawy do jadłospisu: ${generation.meals.size}."
                 }
+                _mealPlanNotice.value = (listOf(summary) + notices).joinToString(" ")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 _mealPlanError.value = e.message ?: "Nie udało się wygenerować jadłospisu z Twojej bazy przepisów."

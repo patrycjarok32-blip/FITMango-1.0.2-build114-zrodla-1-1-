@@ -265,6 +265,17 @@ class LocalFourMealPlannerTest {
     }
 
 
+    @Test fun inStrictModeALargerRecentDishDoesNotHideAnUnusedSmallerDish() {
+        val lunch = recipes[2]
+        val smaller = lunch.copy(id = 42, title = "Kanapka z warzywami", calories = 100)
+        val savedLunch = MealPlanEntity(dayOfWeek = start.minusDays(1).toString(), mealType = "Obiad",
+            recipeId = lunch.id, recipeTitle = lunch.title, calories = lunch.calories)
+        val result = LocalFourMealPlanner.generateDetailed(start, 1, recipes + smaller,
+            listOf(savedLunch), 1700, allowRepeats = false)
+        assertEquals(smaller.id, result.meals.single { it.mealType == "Obiad" }.recipeId)
+        assertTrue(result.skippedRepeatsBySlot.isEmpty())
+    }
+
     @Test fun plans1700FromA1300KcalSetUsingOnlyDishesAssignedToTheSlot() {
         val base = recipes.zip(listOf(320, 200, 480, 300)).map { (recipe, kcal) -> recipe.copy(calories = kcal) }
         val own = base[1].copy(id = 101, title = "Jogurt", ingredients = "Jogurt — 100 g",
