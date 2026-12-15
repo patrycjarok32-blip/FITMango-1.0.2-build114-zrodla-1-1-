@@ -382,6 +382,23 @@ class LocalFourMealPlannerTest {
         })
     }
 
+    @Test fun expiredInferenceBudgetDoesNotDiscardReadyDishesOrInventCalories() {
+        val unpricedBreakfast = recipes[0].copy(id = 90L, title = "Owsianka bez kalorii", calories = 0)
+        val unpricedDinner = recipes[3].copy(calories = 0)
+        val budgetChecks = mutableListOf<Boolean>()
+        val result = LocalFourMealPlanner.generateDetailed(start, 1,
+            listOf(unpricedBreakfast, unpricedDinner) + recipes.take(3), emptyList(), 1700,
+            portionCalories = { recipe, _ ->
+                check(recipe.calories > 0) { "An expensive estimate ran after the budget expired" }
+                recipe.calories
+            },
+            canInferCalories = { ready -> budgetChecks += ready; false })
+        assertEquals(listOf(true, false), budgetChecks)
+        assertEquals(setOf("Śniadanie", "II śniadanie", "Obiad"), result.meals.map { it.mealType }.toSet())
+        assertEquals(setOf("Śniadanie", "Kolacja"), result.deferredCaloriesBySlot)
+        assertTrue("Kolacja" !in result.noRecipeBySlot && "Kolacja" !in result.missingCaloriesBySlot)
+    }
+
     @Test fun largeCatalogRefillPreservesExistingBreakfastAndHitsTheDayTarget() {
         val saved = MealPlanEntity(id = 9, dayOfWeek = start.toString(), mealType = "Śniadanie",
             recipeId = recipes.first().id, recipeTitle = recipes.first().title, calories = 400, isCompleted = true)

@@ -82,6 +82,7 @@ object LocalFourMealPlanner {
         val noRecipeBySlot: Map<String, Int> = emptyMap(),
         val farFromTargetByDay: Map<LocalDate, Long> = emptyMap(),
         val missingCaloriesBySlot: Map<String, Int> = emptyMap(),
+        val deferredCaloriesBySlot: Set<String> = emptySet(),
     )
 
     internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
@@ -93,6 +94,7 @@ object LocalFourMealPlanner {
             (recipe.calories * servings).roundToInt()
         },
         checkActive: () -> Unit = {},
+        canInferCalories: (hasReadyDishForAllItsSlots: Boolean) -> Boolean = { true },
     ): GenerationResult {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
@@ -111,17 +113,28 @@ object LocalFourMealPlanner {
         val needed = gapsByDate.values.flatten().toSet()
         val assignedDishes = mutableMapOf<String, Int>()
         val categoryCache = mutableMapOf<String, Set<String>>()
-        val available = recipes.asSequence()
+        val readySlots = mutableSetOf<String>()
+        val deferredSlots = linkedSetOf<String>()
+        // Establish candidates with actual saved calories first. Optional estimates for
+        // an unpriced library must not consume the time needed to pick a valid plan.
+        val available = (recipes.asSequence().filter { it.calories > 0 } +
+            recipes.asSequence().filter { it.calories <= 0 })
             .filter { it.id > 0L && it.title.isNotBlank() }
             .mapNotNull { recipe ->
                 checkActive()
                 val categories = categoryCache.getOrPut(recipe.category) { recipeSlots(recipe.category) }
-                if (categories.none { it in needed } || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) return@mapNotNull null
-                categories.forEach { slot -> assignedDishes[slot] = assignedDishes.getOrDefault(slot, 0) + 1 }
+                val matchingSlots = categories.filter { it in needed }
+                if (matchingSlots.isEmpty() || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) return@mapNotNull null
+                if (recipe.calories <= 0 && !canInferCalories(matchingSlots.all { it in readySlots })) {
+                    deferredSlots.addAll(matchingSlots)
+                    return@mapNotNull null
+                }
+                matchingSlots.forEach { slot -> assignedDishes[slot] = assignedDishes.getOrDefault(slot, 0) + 1 }
                 val portions = portionSizes.mapNotNull { size ->
                     portionCalories(recipe, size).takeIf { it > 0 }?.let { size to it }
                 }
                 portions.takeIf { it.isNotEmpty() }?.let {
+                    readySlots.addAll(matchingSlots)
                     Candidate(recipe, RecipeCategories.normalized(recipe.title), categories, it)
                 }
             }.toList()
@@ -172,7 +185,7 @@ object LocalFourMealPlanner {
                         (recent.minOrNull()?.let { (ROTATION_DAYS + 1 - it).toInt() } ?: 0)
                     candidate.portions.map { (size, calories) -> Choice(candidate, size, calories, repeat, cost) }
                 }
-                if (allChoices.isEmpty()) {
+                if (allChoices.isEmpty() && slot !in deferredSlots) {
                     val reason = if (assignedDishes.containsKey(slot)) missingCaloriesBySlot else noRecipeBySlot
                     reason[slot] = reason.getOrDefault(slot, 0) + 1
                 }
@@ -248,7 +261,7 @@ object LocalFourMealPlanner {
             }
             if (abs(selected.calories - target) > 25) farFromTargetByDay[date] = selected.calories
         }
-        return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay, missingCaloriesBySlot)
+        return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay, missingCaloriesBySlot, deferredSlots)
     }
 
     private class OptionOrder(

@@ -611,6 +611,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                         val byRecipe = snapshot.ingredients.groupBy { it.recipeId }
                         val unitCalories = mutableMapOf<Long, Int>()
                         val existingTotals = mutableMapOf<MealPlanEntity, Int>()
+                        val startedAt = android.os.SystemClock.elapsedRealtime()
                         val draft = LocalFourMealPlanner.generateDetailed(start, days, snapshot.recipes, snapshot.meals,
                             snapshot.target, snapshot.paused, history, allowRepeats,
                             ingredientsByRecipe = byRecipe,
@@ -632,7 +633,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 (onePortion * servings).roundToInt()
                             },
-                            checkActive = { scope.ensureActive() })
+                            checkActive = { scope.ensureActive() },
+                            canInferCalories = { hasReadyDish ->
+                                android.os.SystemClock.elapsedRealtime() - startedAt < (if (hasReadyDish) 1_500L else 4_000L)
+                            })
                         if (draft.meals.isEmpty()) draft else {
                             // Recompute nutrition only for the selected recipes. The quick search
                             // does not need to evaluate all possible ingredient substitutions.
@@ -715,6 +719,10 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 if (generation.missingCaloriesBySlot.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.missingCaloriesBySlot }.joinToString()
                     notices += "Potrawy są przypisane, ale brak kalorii na porcję: $slots."
+                }
+                if (generation.deferredCaloriesBySlot.isNotEmpty()) {
+                    notices += "Nie sprawdzono wszystkich przepisów bez zapisanych kalorii. " +
+                        "Możesz uzupełnić wartości w Przepisach."
                 }
                 if (generation.constrainedRepeatSlots.isNotEmpty()) {
                     val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()
