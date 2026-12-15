@@ -4,6 +4,7 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 import java.time.LocalDate
+import java.util.TreeSet
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -17,6 +18,7 @@ object LocalFourMealPlanner {
 
     private val portionSizes = listOf(1f, 0.75f, 1.25f, 1.5f, 0.5f, 1.75f, 2f)
     private const val MAX_DAY_OPTIONS = 128
+    private const val MAX_CALORIE_BUCKETS = 96
     internal const val REDO_HISTORY_SIZE = 5
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
@@ -68,6 +70,7 @@ object LocalFourMealPlanner {
         portionCalories: (RecipeEntity, Float) -> Int = { recipe, servings ->
             (recipe.calories * servings).roundToInt()
         },
+        checkActive: () -> Unit = {},
     ): GenerationResult {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
@@ -87,6 +90,7 @@ object LocalFourMealPlanner {
         val available = recipes.asSequence()
             .filter { it.id > 0L && it.title.isNotBlank() }
             .mapNotNull { recipe ->
+                checkActive()
                 val categories = recipeSlots(recipe.category)
                 if (categories.none { it in needed } || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) return@mapNotNull null
                 val portions = portionSizes.mapNotNull { size ->
@@ -117,6 +121,7 @@ object LocalFourMealPlanner {
         val farFromTargetByDay = linkedMapOf<LocalDate, Long>()
         val target = targetCalories.coerceAtLeast(1).toLong()
         for ((date, gaps) in gapsByDate) {
+            checkActive()
             if (gaps.isEmpty()) continue
             val day = date.toEpochDay()
             val scheduled = mealsByDate[date].orEmpty()
@@ -143,7 +148,11 @@ object LocalFourMealPlanner {
                 val eligible = meaningful.ifEmpty { allChoices }
                 if (eligible.isEmpty()) noRecipeBySlot[slot] = noRecipeBySlot.getOrDefault(slot, 0) + 1
                 eligible.filter { allowRepeats || !it.repeated }
-                    .groupBy { it.calories / 5 }.values.flatMap { group ->
+                    .groupBy { it.calories / 5 }.entries
+                    .let { buckets ->
+                        if (buckets.size <= MAX_CALORIE_BUCKETS) buckets.toList()
+                        else buckets.sortedBy { abs(it.key * 5.0 - ideal) }.take(MAX_CALORIE_BUCKETS)
+                    }.flatMap { (_, group) ->
                         group.sortedWith(compareBy<Choice> { it.key in usedToday }.thenBy { it.repeated }
                             .thenBy { it.rotationCost }.thenBy { abs(it.servings - 1f) }
                             .thenBy { abs(it.calories - ideal) }.thenBy { it.candidate.recipe.id })
@@ -165,23 +174,24 @@ object LocalFourMealPlanner {
                     .thenBy { maxOf(0L, it.calories + low - target, target - it.calories - high) }
                     .thenBy { abs(it.calories + expectedLater - target) }
                     .thenBy { it.rotationCost }.thenBy { it.portionCost }.thenBy { it.mealBalanceCost }
-                // Keep a bounded set of combinations near the attainable day total; never change saved meals.
-                options = options.asSequence().flatMap { option ->
-                    sequence {
-                        // Keep the blank branch in case a multi-category dish is needed for a later slot.
-                        yield(option)
-                        for (choice in choices) {
-                            val duplicate = choice.key in option.used
-                            if (duplicate && !allowRepeats) continue
-                            yield(DayOption(option.selections + (slot to choice), option.used + choice.key,
-                                option.calories + choice.calories, option.duplicateCount + if (duplicate) 1 else 0,
-                                option.repeatCount + if (choice.repeated || duplicate) 1 else 0,
-                                option.rotationCost + choice.rotationCost, option.portionCost + abs(choice.servings - 1f),
-                                option.mealBalanceCost + abs(choice.calories - ideal)))
-                        }
+                // Retain only the best frontier while scanning. Do not allocate/sort a list
+                // of every partial combination for large recipe libraries.
+                val frontier = BoundedFrontier(order)
+                for (option in options) {
+                    checkActive()
+                    frontier.offer(option)
+                    for (choice in choices) {
+                        val duplicate = choice.key in option.used
+                        if (duplicate && !allowRepeats) continue
+                        frontier.offer(DayOption(option.selections + (slot to choice), option.used + choice.key,
+                            option.calories + choice.calories, option.duplicateCount + if (duplicate) 1 else 0,
+                            option.repeatCount + if (choice.repeated || duplicate) 1 else 0,
+                            option.rotationCost + choice.rotationCost, option.portionCost + abs(choice.servings - 1f),
+                            option.mealBalanceCost + abs(choice.calories - ideal)))
                     }
-                }.sortedWith(order).distinctBy { Triple(it.selections.size, it.calories / 3, it.used) }
-                    .take(MAX_DAY_OPTIONS).toList()
+                }
+                options = frontier.options()
+
             }
             val selected = options.first()
             val selectedBySlot = selected.selections.toMap()
@@ -204,6 +214,33 @@ object LocalFourMealPlanner {
             if (abs(selected.calories - target) > 25) farFromTargetByDay[date] = selected.calories
         }
         return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay)
+    }
+
+    private class BoundedFrontier(private val order: Comparator<DayOption>) {
+        private data class Key(val filled: Int, val calories: Long, val recipes: Set<String>)
+        private data class Entry(val orderAdded: Int, val option: DayOption, val key: Key)
+        private var serial = 0
+        private val entries = TreeSet<Entry> { a, b ->
+            val rank = order.compare(a.option, b.option)
+            if (rank != 0) rank else a.orderAdded.compareTo(b.orderAdded)
+        }
+        private val byKey = HashMap<Key, Entry>()
+
+        fun offer(option: DayOption) {
+            if (entries.size >= MAX_DAY_OPTIONS && order.compare(option, entries.last().option) >= 0) return
+            val key = Key(option.selections.size, option.calories / 3, option.used)
+            val previous = byKey[key]
+            if (previous != null) {
+                if (order.compare(option, previous.option) >= 0) return
+                entries.remove(previous)
+            }
+            val entry = Entry(serial++, option, key)
+            entries.add(entry)
+            byKey[key] = entry
+            if (entries.size > MAX_DAY_OPTIONS) entries.pollLast()?.let { byKey.remove(it.key) }
+        }
+
+        fun options(): List<DayOption> = entries.map { it.option }
     }
 
     private fun isDish(recipe: RecipeEntity, structured: List<RecipeIngredientEntity>): Boolean {

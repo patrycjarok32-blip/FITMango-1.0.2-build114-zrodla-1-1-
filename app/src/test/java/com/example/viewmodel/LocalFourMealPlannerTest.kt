@@ -302,6 +302,22 @@ class LocalFourMealPlannerTest {
         assertFalse(result.meals.any { it.mealType == "Kolacja" || it.recipeId == dinner.id })
     }
 
+    @Test(timeout = 15_000L)
+    fun generatesSevenDaysFromALargeLibraryWithoutFallingBackToRepeats() {
+        val largeLibrary = recipes.flatMapIndexed { slot, dish ->
+            List(550) { index ->
+                dish.copy(id = (slot * 550 + index + 1).toLong(), title = "${dish.title} dzień $index",
+                    calories = 180 + (index * 43 + slot * 47) % 970)
+            }
+        }
+        val plan = LocalFourMealPlanner.generateDetailed(start, 7, largeLibrary, emptyList(), 1700, allowRepeats = false)
+        assertEquals(28, plan.meals.size)
+        assertEquals(28, plan.meals.map { it.recipeId }.distinct().size)
+        assertTrue(plan.meals.groupBy { it.dayOfWeek }.values.all { day ->
+            kotlin.math.abs(day.sumOf { it.calories } - 1700) <= 25
+        })
+    }
+
     @Test fun strictWeeklyPlanningAlsoAvoidsAdjacentDeletedSuggestionsAndNewDuplicates() {
         val previous = LocalFourMealPlanner.historyKey(start.minusDays(1), "Obiad") to listOf("ryz")
         val alternative = recipes[2].copy(id = 8L, title = "Gulasz z soczewicy", calories = 550)

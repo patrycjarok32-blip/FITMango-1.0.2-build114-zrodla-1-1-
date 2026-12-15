@@ -134,7 +134,9 @@ internal fun MealPlanScreen(
         sportWorkouts.filter { it.ended > 0L }.groupingBy { it.date }.eachCount()
     }
     val recipeIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isGeneratingMealPlan.collectAsStateWithLifecycle()
+    val isSavingPlan by viewModel.isSavingGeneratedPlan.collectAsStateWithLifecycle()
+    val mealPlanError by viewModel.mealPlanError.collectAsStateWithLifecycle()
     val mealPlanNotice by viewModel.mealPlanNotice.collectAsStateWithLifecycle()
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()
     var showMealRepairBatch by remember { mutableStateOf(false) }
@@ -558,11 +560,15 @@ internal fun MealPlanScreen(
 
 
             if (isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = OrangeInk,
-                    trackColor = WarmBrown
-                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("planner_generation_progress"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (isSavingPlan) "Zapisuję jadłospis…" else "Dobieram potrawy…",
+                            style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = OrangeInk, trackColor = WarmBrown)
+                    }
+                    if (!isSavingPlan) TextButton(onClick = viewModel::cancelMealPlanGeneration) { Text("Anuluj") }
+                }
             }
 
             // All 5 meal categories (Śniadanie, II śniadanie, Obiad, Przekąska, Kolacja)
@@ -630,13 +636,13 @@ internal fun MealPlanScreen(
                                         Text("Generuj", fontWeight = FontWeight.Bold)
                                     }
                                 }
-                                mealPlanNotice?.let { notice ->
+                                (mealPlanError ?: mealPlanNotice)?.let { notice ->
                                     Row(Modifier.fillMaxWidth().testTag("planner_rotation_notice"),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Text(notice, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         IconButton(onClick = viewModel::dismissMealPlanNotice) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "Zamknij informację o powtórkach")
+                                            Icon(Icons.Outlined.Close, contentDescription = "Zamknij informację o generowaniu")
                                         }
                                     }
                                 }

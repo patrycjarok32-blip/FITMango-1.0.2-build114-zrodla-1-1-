@@ -360,6 +360,25 @@ class TrainingWeekMealsUiTest {
         assertEquals(id, (after - before.toSet()).single().recipeId)
     }
 
+    @Test fun generatorShowsWhyNothingWasAddedInsteadOfLeavingTheSpinnerRunning() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        runBlocking(Dispatchers.IO) {
+            dao.insertRecipe(RecipeEntity(title = "Jogurt gotowy", description = "Produkt z etykiety",
+                ingredients = "Jogurt — 100 g", instructions = "Produkt gotowy do spożycia.", calories = 100,
+                protein = 5, carbs = 10, fat = 3, category = "II śniadanie", source = "Etykieta produktu"))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        waitFor(hasText("Brak potraw z kaloriami przypisanych do:", substring = true))
+        compose.onNodeWithTag("planner_generation_progress").assertDoesNotExist()
+        assertTrue(runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.isEmpty())
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()

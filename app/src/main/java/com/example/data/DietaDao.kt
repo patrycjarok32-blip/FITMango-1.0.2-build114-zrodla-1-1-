@@ -186,6 +186,9 @@ interface DietaDao {
     @Query("SELECT * FROM recipes")
     fun getAllRecipes(): Flow<List<RecipeEntity>>
 
+    @Query("SELECT * FROM recipes")
+    suspend fun recipesForPlanner(): List<RecipeEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecipe(recipe: RecipeEntity): Long
 
@@ -198,6 +201,9 @@ interface DietaDao {
     // Recipe Ingredients
     @Query("SELECT * FROM recipe_ingredients")
     fun getAllRecipeIngredients(): Flow<List<RecipeIngredientEntity>>
+
+    @Query("SELECT * FROM recipe_ingredients")
+    suspend fun ingredientsForPlanner(): List<RecipeIngredientEntity>
 
     @Query("SELECT * FROM recipe_ingredients WHERE recipeId = :recipeId")
     fun getIngredientsForRecipe(recipeId: Long): Flow<List<RecipeIngredientEntity>>
@@ -328,6 +334,9 @@ interface DietaDao {
     // User Profile
     @Query("SELECT * FROM user_profile WHERE id = 1")
     fun getUserProfile(): Flow<UserProfileEntity?>
+
+    @Query("SELECT targetCalories FROM user_profile WHERE id = 1")
+    suspend fun calorieTargetForPlanner(): Int?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveUserProfile(profile: UserProfileEntity)
