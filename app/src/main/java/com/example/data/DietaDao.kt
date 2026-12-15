@@ -205,6 +205,16 @@ interface DietaDao {
     @Query("SELECT * FROM recipe_ingredients")
     suspend fun ingredientsForPlanner(): List<RecipeIngredientEntity>
 
+    @Query("SELECT * FROM recipe_ingredients WHERE recipeId IN (:recipeIds)")
+    suspend fun plannerIngredientsByIds(recipeIds: List<Long>): List<RecipeIngredientEntity>
+
+    @Query("""
+        SELECT * FROM meal_plans
+        WHERE TRIM(dayOfWeek) BETWEEN :fromDay AND :throughDay
+           OR TRIM(completedDate) BETWEEN :fromDay AND :throughDay
+    """)
+    suspend fun mealsForPlanner(fromDay: String, throughDay: String): List<MealPlanEntity>
+
     @Query("SELECT * FROM recipe_ingredients WHERE recipeId = :recipeId")
     fun getIngredientsForRecipe(recipeId: Long): Flow<List<RecipeIngredientEntity>>
 

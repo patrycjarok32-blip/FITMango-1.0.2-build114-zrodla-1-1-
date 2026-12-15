@@ -169,7 +169,7 @@ internal fun MealSatietyEstimateLine(
         }
         glycemicReferences?.let { references ->
             Text(
-                if (references.isEmpty()) "IG potrawy: brak wiarygodnych danych."
+                if (references.isEmpty()) "IG potrawy: brak danych o konkretnym rodzaju składników (np. pieczywa). Sam IG nie określa czasu sytości."
                 else "IG składników z tabeli: ${references.joinToString("; ")}. To nie jest IG całej potrawy.",
                 modifier = Modifier.testTag("meal_glycemic_context"),
                 style = MaterialTheme.typography.bodySmall,

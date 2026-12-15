@@ -44,6 +44,8 @@ class MealSatietyTest {
         val context = com.example.viewmodel.MealGlycemicContext
         assertEquals(listOf("Gotowana soczewica: zwykle niższy IG"), context.referenceLabels(listOf("Gotowana soczewica")))
         assertEquals(listOf("Płatki kukurydziane: często wyższy IG"), context.referenceLabels(listOf("Płatki kukurydziane", "Mleko")))
+        assertEquals(listOf("Biały chleb pszenny: często wyższy IG"),
+            context.referenceLabels(listOf("Biały chleb pszenny", "Feta", "Pomidor")))
         assertTrue(context.referenceLabels(listOf("Ryż", "Zupa z soczewicy", "Pieczywo")).isEmpty())
     }
 

@@ -54,6 +54,22 @@ class LocalFourMealPlannerTest {
         assertTrue("Obiad" !in result.noRecipeBySlot)
     }
 
+    @Test fun savedCaloriesAvoidIngredientEstimationForTheWholeLibrary() {
+        var fallbackCalls = 0
+        repeat(4000) { index ->
+            assertEquals(400, LocalFourMealPlanner.caloriesForCandidate(recipes.first().copy(id = index.toLong())) {
+                fallbackCalls++
+                null
+            })
+        }
+        assertEquals(0, fallbackCalls)
+        assertEquals(375, LocalFourMealPlanner.caloriesForCandidate(recipes.first().copy(calories = 0)) {
+            fallbackCalls++
+            375
+        })
+        assertEquals(1, fallbackCalls)
+    }
+
     @Test fun rejectsEmptyDatabaseWithoutInventingRecipes() {
         assertTrue(runCatching { LocalFourMealPlanner.generate(start, 1, emptyList(), emptyList(), 1700) }.isFailure)
     }

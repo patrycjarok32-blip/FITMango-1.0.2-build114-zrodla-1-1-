@@ -577,51 +577,87 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                 val db = AppDatabase.getDatabase(app)
                 val dao = db.dietaDao()
                 val rotation = app.getSharedPreferences("FITMangoMealRotation", Context.MODE_PRIVATE)
-                val planned = withTimeoutOrNull(15_000L) {
-                    val (snapshot, history) = withContext(Dispatchers.IO) {
+                val firstDay = start.minusDays(7).toString()
+                val throughDay = start.plusDays(days + 6L).toString()
+                val input = withTimeoutOrNull(15_000L) {
+                    withContext(Dispatchers.IO) {
                         val paused = DietBreak.pausedDays(dietBreaks.read(), start, days)
                         require(paused.size < days) { "Wybrane dni obejmuje przerwa od diety. Nadal możesz dodać posiłek ręcznie." }
-                        val savedHistory = rotation.all.mapNotNull { (key, value) ->
+                        val history = rotation.all.mapNotNull { (key, value) ->
                             (value as? String)?.let { key to LocalFourMealPlanner.readRotationHistory(it) }
                         }.toMap()
-                        // Use one-shot DAO queries. Never collect Room flows or optimize inside a write transaction.
-                        val input = db.withTransaction {
-                            LocalPlannerSnapshot((dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1),
-                                dao.recipesForPlanner(), dao.ingredientsForPlanner(), dao.mealPlansDirect(), paused)
-                        }
-                        input to savedHistory
+                        val target = (dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1)
+                        val meals = dao.mealsForPlanner(firstDay, throughDay)
+                        val recipes = dao.recipesForPlanner()
+                        val occupiedIds = meals.mapTo(mutableSetOf()) { it.recipeId }
+                        val occupiedNames = meals.mapTo(mutableSetOf()) { RecipeCategories.normalized(it.recipeTitle) }
+                        val neededIds = recipes.asSequence().filter {
+                            it.ingredients.isBlank() || it.calories <= 0 || it.id in occupiedIds ||
+                                (occupiedNames.isNotEmpty() && RecipeCategories.normalized(it.title) in occupiedNames)
+                        }.map { it.id }.toMutableSet()
+                        meals.filter { it.id > 0L }.forEach { neededIds += -it.id }
+                        val rows = neededIds.toList().chunked(400).flatMap { dao.plannerIngredientsByIds(it) }
+                        LocalPlannerSnapshot(target, recipes, rows, meals, paused) to history
                     }
-                    val generation = withContext(Dispatchers.Default) {
+                } ?: run {
+                    _mealPlanError.value = "Nie udało się wczytać przepisów na czas. Jadłospis nie został zmieniony."
+                    return@launch
+                }
+                val (snapshot, history) = input
+                val generation = withTimeoutOrNull(15_000L) {
+                    withContext(Dispatchers.Default) {
                         val scope = coroutineContext
                         val byId = snapshot.recipes.associateBy { it.id }
                         val byRecipe = snapshot.ingredients.groupBy { it.recipeId }
                         val unitCalories = mutableMapOf<Long, Int>()
-                        LocalFourMealPlanner.generateDetailed(start, days, snapshot.recipes, snapshot.meals,
+                        val existingTotals = mutableMapOf<MealPlanEntity, Int>()
+                        val draft = LocalFourMealPlanner.generateDetailed(start, days, snapshot.recipes, snapshot.meals,
                             snapshot.target, snapshot.paused, history, allowRepeats,
                             ingredientsByRecipe = byRecipe,
                             existingCalories = { meal ->
-                                val recipe = byId[meal.recipeId] ?: snapshot.recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
-                                val relevant = recipe?.let { byRecipe[it.id] }.orEmpty() + byRecipe[-meal.id].orEmpty()
-                                IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, relevant).calories ?: 0
+                                existingTotals.getOrPut(meal) {
+                                    val recipe = byId[meal.recipeId] ?: snapshot.recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
+                                    val relevant = recipe?.let { byRecipe[it.id] }.orEmpty() + byRecipe[-meal.id].orEmpty()
+                                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, relevant).calories ?: 0
+                                }
                             },
                             portionCalories = { recipe, servings ->
                                 val onePortion = unitCalories.getOrPut(recipe.id) {
-                                    val preview = MealPlanEntity(dayOfWeek = startDay, mealType = "",
-                                        recipeId = recipe.id, recipeTitle = recipe.title, calories = 0)
-                                    IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
-                                        preview, recipe, byRecipe[recipe.id].orEmpty()).calories
-                                        ?: recipe.calories.coerceAtLeast(0)
+                                    LocalFourMealPlanner.caloriesForCandidate(recipe) {
+                                        val preview = MealPlanEntity(dayOfWeek = startDay, mealType = "",
+                                            recipeId = recipe.id, recipeTitle = recipe.title, calories = 0)
+                                        IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                                            preview, recipe, byRecipe[recipe.id].orEmpty()).calories
+                                    }
                                 }
                                 (onePortion * servings).roundToInt()
                             },
                             checkActive = { scope.ensureActive() })
+                        if (draft.meals.isEmpty()) draft else {
+                            // Recompute nutrition only for the selected recipes. The quick search
+                            // does not need to evaluate all possible ingredient substitutions.
+                            val selectedIds = draft.meals.map { it.recipeId }.distinct()
+                            val selectedRows = withContext(Dispatchers.IO) { dao.plannerIngredientsByIds(selectedIds) }
+                                .groupBy { it.recipeId }
+                            val selected = draft.meals.map { meal ->
+                                val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                                    meal, byId[meal.recipeId], selectedRows[meal.recipeId].orEmpty())
+                                meal.copy(calories = nutrition.calories ?: meal.calories)
+                            }
+                            val far = draft.farFromTargetByDay.toMutableMap()
+                            val savedByDate = existingTotals.entries.groupBy { LegacyPlanDates.knownDate(it.key) }
+                            selected.groupBy { java.time.LocalDate.parse(it.dayOfWeek) }.forEach { (date, meals) ->
+                                val total = meals.sumOf { it.calories.toLong() } + savedByDate[date].orEmpty().sumOf { it.value.toLong() }
+                                if (kotlin.math.abs(total - snapshot.target) > 25) far[date] = total else far.remove(date)
+                            }
+                            draft.copy(meals = selected, farFromTargetByDay = far)
+                        }
                     }
-                    Triple(snapshot, history, generation)
                 } ?: run {
-                    _mealPlanError.value = "Generowanie trwało za długo. Nic nie zapisano. Spróbuj uzupełnić jeden dzień."
+                    _mealPlanError.value = "Dobieranie potraw trwało za długo. Nic nie zapisano." +
+                        if (days > 1) " Spróbuj uzupełnić jeden dzień." else ""
                     return@launch
                 }
-                val (snapshot, history, generation) = planned
                 val target = snapshot.target
                 if (generation.meals.isNotEmpty()) {
                     _isSavingGeneratedPlan.value = true
@@ -638,7 +674,7 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                 db.withTransaction {
                                     require(currentlyPaused == snapshot.paused &&
                                         (dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1) == target &&
-                                        relevant(dao.mealPlansDirect()) == relevant(snapshot.meals) &&
+                                        relevant(dao.mealsForPlanner(firstDay, throughDay)) == relevant(snapshot.meals) &&
                                         ids.all { id -> dao.recipeById(id) == expected[id] }) {
                                         "Dane jadłospisu lub przepisów zmieniły się podczas generowania. Spróbuj ponownie."
                                     }

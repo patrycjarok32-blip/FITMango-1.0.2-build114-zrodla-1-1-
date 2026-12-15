@@ -20,9 +20,12 @@ object LocalFourMealPlanner {
     private val mainMealTags = Regex("\\b(?:dani[ae] glowne|danie obiadowe|main (?:courses?|dish(?:es)?|meals?)|entrees?|soups?|zup[ay])\\b")
 
     private val portionSizes = listOf(1f, 0.75f, 1.25f, 1.5f, 0.5f, 1.75f, 2f)
-    private const val MAX_DAY_OPTIONS = 128
-    private const val MAX_CALORIE_BUCKETS = 96
+    private const val MAX_DAY_OPTIONS = 96
+    private const val MAX_CALORIE_BUCKETS = 72
     internal const val REDO_HISTORY_SIZE = 5
+
+    internal inline fun caloriesForCandidate(recipe: RecipeEntity, compute: () -> Int?): Int =
+        recipe.calories.takeIf { it > 0 } ?: (compute()?.coerceAtLeast(0) ?: 0)
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
     fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>): List<String> =
@@ -92,11 +95,12 @@ object LocalFourMealPlanner {
 
         val needed = gapsByDate.values.flatten().toSet()
         val assignedDishes = mutableMapOf<String, Int>()
+        val categoryCache = mutableMapOf<String, Set<String>>()
         val available = recipes.asSequence()
             .filter { it.id > 0L && it.title.isNotBlank() }
             .mapNotNull { recipe ->
                 checkActive()
-                val categories = recipeSlots(recipe.category)
+                val categories = categoryCache.getOrPut(recipe.category) { recipeSlots(recipe.category) }
                 if (categories.none { it in needed } || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) return@mapNotNull null
                 categories.forEach { slot -> assignedDishes[slot] = assignedDishes.getOrDefault(slot, 0) + 1 }
                 val portions = portionSizes.mapNotNull { size ->
@@ -106,7 +110,9 @@ object LocalFourMealPlanner {
                     Candidate(recipe, RecipeCategories.normalized(recipe.title), categories, it)
                 }
             }.toList()
-        val keyById = recipes.associate { it.id to RecipeCategories.normalized(it.title) }
+        val scheduledIds = mealsByDate.values.flatten().mapTo(mutableSetOf()) { it.recipeId }
+        val keyById = recipes.asSequence().filter { it.id in scheduledIds }
+            .associate { it.id to RecipeCategories.normalized(it.title) }
         val usesByKey = mutableMapOf<String, MutableSet<Long>>()
         fun keyOf(meal: MealPlanEntity) = keyById[meal.recipeId] ?: RecipeCategories.normalized(meal.recipeTitle)
         mealsByDate.forEach { (date, meals) ->

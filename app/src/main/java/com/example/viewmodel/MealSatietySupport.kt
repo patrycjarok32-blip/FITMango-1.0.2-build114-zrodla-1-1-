@@ -67,6 +67,8 @@ internal object MealGlycemicContext {
     private val references = listOf(
         Reference("Gotowana soczewica: zwykle niższy IG", setOf("gotowana soczewica", "soczewica gotowana", "cooked lentils", "boiled lentils")),
         Reference("Płatki kukurydziane: często wyższy IG", setOf("platki kukurydziane", "cornflakes", "corn flakes")),
+        Reference("Biały chleb pszenny: często wyższy IG", setOf("bialy chleb pszenny", "chleb pszenny bialy",
+            "biale pieczywo pszenne", "white wheat bread")),
         Reference("Gotowany biały ryż: często wyższy IG", setOf("gotowany bialy ryz", "bialy ryz gotowany", "cooked white rice", "boiled white rice")),
     )
 
