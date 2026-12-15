@@ -146,7 +146,7 @@ internal fun MealPlanScreen(
 
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.parse(currentDate)
-    var selectedDayName by remember(currentDate) { mutableStateOf(today.toString()) }
+    var selectedDayName by rememberSaveable(currentDate) { mutableStateOf(today.toString()) }
     val selectedDate = MealPlannerSupport.dateForDay(selectedDayName, today) ?: today
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedBreak = dietBreaks.firstOrNull { selectedDate in it }
@@ -528,7 +528,10 @@ internal fun MealPlanScreen(
                             .background(if (dropTarget) LeafGreen.copy(alpha = .2f) else if (isSelected) MutedSurface2 else Color.Transparent)
                             .onGloballyPositioned { dragController.register(dayDate, it.boundsInRoot(),
                                 selectedDate.minusDays(selectedDate.dayOfWeek.value - 1L).toString()) }
-                            .semantics { contentDescription = "$dayDate, zaplanowane: $plannedCount, zjedzone: $eatenCount" }
+                            .semantics {
+                                selected = isSelected
+                                contentDescription = "$dayDate, zaplanowane: $plannedCount, zjedzone: $eatenCount"
+                            }
                             .clickable { selectedDayName = dayDate }
                             .testTag("planner_day_${daySpec.canonicalName}")
                             .padding(horizontal = 5.dp, vertical = 5.dp)
@@ -608,6 +611,22 @@ internal fun MealPlanScreen(
                 }
             }
 
+            // Keep the result visible even if the balance card has scrolled out of view.
+            (mealPlanError ?: mealPlanNotice)?.takeUnless { isLoading }?.let { notice ->
+                Card(Modifier.fillMaxWidth().testTag("planner_rotation_notice"),
+                    colors = CardDefaults.cardColors(containerColor = MutedSurface1)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(notice, Modifier.weight(1f).heightIn(max = 96.dp).verticalScroll(rememberScrollState())
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mealPlanError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconButton(onClick = viewModel::dismissMealPlanNotice) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Zamknij informację o generowaniu")
+                        }
+                    }
+                }
+            }
+
             // All 5 meal categories (Śniadanie, II śniadanie, Obiad, Przekąska, Kolacja)
             var dragPreview by remember { mutableFloatStateOf(0f) }
             val previewOffset by animateFloatAsState(
@@ -671,16 +690,6 @@ internal fun MealPlanScreen(
                                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(5.dp))
                                         Text("Generuj", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                (mealPlanError ?: mealPlanNotice)?.let { notice ->
-                                    Row(Modifier.fillMaxWidth().testTag("planner_rotation_notice"),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Text(notice, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        IconButton(onClick = viewModel::dismissMealPlanNotice) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "Zamknij informację o generowaniu")
-                                        }
                                     }
                                 }
                                 val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)

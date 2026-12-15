@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import java.time.Instant
 import java.time.ZoneOffset
 import androidx.compose.ui.text.style.TextDecoration
@@ -46,7 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShoppingScreen(viewModel: DietaViewModel) {
+fun ShoppingScreen(viewModel: DietaViewModel, onBack: (() -> Unit)? = null) {
     val allItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -82,6 +83,13 @@ fun ShoppingScreen(viewModel: DietaViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("shopping_back_to_meal_plan")) {
+                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Wróć do jadłospisu")
+                        }
+                    }
+                },
                 title = {
                     MangoIllustratedTitle(com.example.R.drawable.fit_icon_shopping, size = 24.dp) {
                         Text("Lista Zakupów", fontWeight = FontWeight.Black)

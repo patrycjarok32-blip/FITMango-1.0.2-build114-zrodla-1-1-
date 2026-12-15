@@ -48,6 +48,34 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("home3_calorie_summary").assertExists()
     }
 
+    @Test fun shoppingBackAndPlannerTabReturnToTheSelectedDay() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = DietaViewModel(app)
+        viewModel.healthConnect.readerOverride = object : HealthConnectReader {
+            override suspend fun checkAvailability() = HealthConnectAvailability.Available
+            override suspend fun getGrantedPermissions() = emptySet<String>()
+            override suspend fun syncAllHealthData() = HealthSyncResult()
+        }
+        compose.setContent { MainNavigation(viewModel) }
+        compose.onNodeWithTag("nav_tab_meal_plan").performClick()
+        val today = java.time.LocalDate.parse(viewModel.currentDate.value)
+        val other = if (today.dayOfWeek.value == 7) today.minusDays(1) else today.plusDays(1)
+        val tag = "planner_day_" + com.example.viewmodel.MealPlannerSupport.weekDays(today)[other.dayOfWeek.value - 1].canonicalName
+        compose.onNodeWithTag(tag).performClick().assertIsSelected()
+        fun openShopping() {
+            compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("meal_plan_shopping"))
+            compose.onNodeWithTag("meal_plan_shopping").performClick()
+            compose.onNodeWithTag("shopping_back_to_meal_plan").assertIsDisplayed()
+        }
+        openShopping()
+        compose.onNodeWithTag("shopping_back_to_meal_plan").performClick()
+        compose.onNodeWithTag(tag).assertIsSelected()
+        openShopping()
+        compose.onNodeWithTag("nav_tab_meal_plan").performClick()
+        compose.onNodeWithTag(tag).assertIsSelected()
+        compose.onNodeWithTag("shopping_back_to_meal_plan").assertDoesNotExist()
+    }
+
     @Test fun addingIngredientThroughDialogUpdatesSavedRecipeAndPreservesOtherIngredients() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val repo = com.example.data.DietaRepository(com.example.data.AppDatabase.getDatabase(app).dietaDao())

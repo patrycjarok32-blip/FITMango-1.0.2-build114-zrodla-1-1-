@@ -219,6 +219,11 @@ fun MainNavigation(viewModel: DietaViewModel) {
     val activeRoute = currentEntry?.destination?.route
     val navigatePrimaryTab: (Screen) -> Unit = { screen ->
         keyboard?.hide()
+        // Shopping is a child of the planner, not part of the saved primary tab stack.
+        // Pop it before handling bottom navigation, so tapping the planner cannot restore Shopping.
+        if (navController.currentDestination?.route == Screen.Shopping.route) {
+            navController.popBackStack()
+        }
         if (navController.currentBackStackEntry?.destination?.route != screen.route) {
             navController.navigate(screen.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -307,7 +312,9 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 NutritionFixScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Screen.MealPlan.route) {
-                MealPlanScreen(viewModel = viewModel, onShopping = { navController.navigate(Screen.Shopping.route) })
+                MealPlanScreen(viewModel = viewModel, onShopping = {
+                    navController.navigate(Screen.Shopping.route) { launchSingleTop = true }
+                })
             }
             composable(Screen.Documents.route) {
                 DocumentsScreen(viewModel = viewModel, onNavigateHome = {
@@ -340,7 +347,12 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 })
             }
             composable(Screen.Shopping.route) {
-                ShoppingScreen(viewModel = viewModel)
+                ShoppingScreen(viewModel = viewModel, onBack = {
+                    if (navController.currentDestination?.route == Screen.Shopping.route &&
+                        !navController.popBackStack()) {
+                        navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
+                    }
+                })
             }
             composable(Screen.Profile.route) {
                 ProfileScreen(

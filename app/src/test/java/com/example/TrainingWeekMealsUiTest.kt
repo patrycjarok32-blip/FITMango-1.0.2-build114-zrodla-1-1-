@@ -406,6 +406,8 @@ class TrainingWeekMealsUiTest {
         waitFor(hasText("Nie dodano żadnej potrawy.", substring = true))
         waitFor(hasText("Brak potraw z kaloriami przypisanych do:", substring = true))
         compose.onNodeWithTag("planner_generation_progress").assertDoesNotExist()
+        compose.onNodeWithTag("meal_plan_lazy_column").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("planner_rotation_notice").assertIsDisplayed()
         assertTrue(runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.isEmpty())
     }
 
