@@ -147,7 +147,7 @@ internal fun MealSatietyHint(summary: SatietySummary, modifier: Modifier = Modif
 internal fun MealSatietyEstimateLine(
     estimate: MealSatietyEstimate?,
     modifier: Modifier = Modifier,
-    glycemicReferences: List<String>? = null,
+    glycemic: com.example.viewmodel.MealGlycemicContext.Result? = null,
 ) {
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -167,14 +167,24 @@ internal fun MealSatietyEstimateLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        glycemicReferences?.let { references ->
-            Text(
-                if (references.isEmpty()) "IG potrawy: brak danych o konkretnym rodzaju składników (np. pieczywa). Sam IG nie określa czasu sytości."
-                else "IG składników z tabeli: ${references.joinToString("; ")}. To nie jest IG całej potrawy.",
-                modifier = Modifier.testTag("meal_glycemic_context"),
+        glycemic?.let { result ->
+            val coverage = result.coveragePercent?.let { " · ok. $it% węglowodanów z danymi o IG" }.orEmpty()
+            val label = when {
+                result.wholeDish -> "Szacowany IG potrawy: ok. ${result.index}$coverage"
+                result.index != null -> "Szacowany IG rozpoznanej części: ok. ${result.index}$coverage"
+                result.noCarbs -> "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."
+                result.hints.isNotEmpty() -> "IG składników: ${result.hints.joinToString("; ")}. Do oszacowania potrawy potrzebne są ilości."
+                else -> "IG potrawy: brak rozpoznanych składników z wartością IG."
+            }
+            Text(label, modifier = Modifier.testTag("meal_glycemic_context"),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!result.wholeDish && result.missing.isNotEmpty() && !result.noCarbs) {
+                val names = result.missing.take(3).joinToString()
+                val more = (result.missing.size - 3).takeIf { it > 0 }?.let { " i jeszcze $it" }.orEmpty()
+                Text("Brak ilości lub danych o IG: $names$more.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -63,19 +63,95 @@ internal fun estimateMealSatiety(nutrition: ScaledMealNutrition): MealSatietyEst
  * Never convert these bands to minutes or infer mixed-meal GI from ingredient names.
  */
 internal object MealGlycemicContext {
-    private data class Reference(val label: String, val aliases: Set<String>)
-    private val references = listOf(
-        Reference("Gotowana soczewica: zwykle niższy IG", setOf("gotowana soczewica", "soczewica gotowana", "cooked lentils", "boiled lentils")),
-        Reference("Płatki kukurydziane: często wyższy IG", setOf("platki kukurydziane", "cornflakes", "corn flakes")),
-        Reference("Biały chleb pszenny: często wyższy IG", setOf("bialy chleb pszenny", "chleb pszenny bialy",
-            "biale pieczywo pszenne", "white wheat bread")),
-        Reference("Gotowany biały ryż: często wyższy IG", setOf("gotowany bialy ryz", "bialy ryz gotowany", "cooked white rice", "boiled white rice")),
+    private data class Reference(val label: String, val gi: Int?, val availableCarbsPer100g: Double)
+    private data class Entry(val reference: Reference, val aliases: List<String>)
+    private fun food(label: String, gi: Int?, carbs: Double, vararg aliases: String) =
+        Entry(Reference(label, gi, carbs), aliases.toList())
+
+    // GI: Atkinson et al., Diabetes Care 2008, table 1 (glucose = 100).
+    // Approximate available carbs: USDA FoodData Central SR Legacy (total minus fiber).
+    // Aliases are exact on purpose: unknown preparation or bread type can change GI.
+    private val entries = listOf(
+        food("Gotowana soczewica: zwykle niższy IG", 32, 12.2, "gotowana soczewica", "soczewica gotowana", "cooked lentils", "boiled lentils"),
+        food("Płatki kukurydziane: często wyższy IG", 81, 80.8, "platki kukurydziane", "cornflakes", "corn flakes"),
+        food("Biały chleb pszenny: często wyższy IG", 75, 46.7, "bialy chleb pszenny", "chleb pszenny bialy", "biale pieczywo pszenne", "white wheat bread"),
+        food("Gotowany biały ryż: często wyższy IG", 73, 27.8, "gotowany bialy ryz", "bialy ryz gotowany", "cooked white rice", "boiled white rice"),
+        food("Gotowane ziemniaki: często wyższy IG", 78, 18.3, "ziemniaki gotowane", "gotowane ziemniaki", "boiled potatoes"),
+        food("Surowe jabłko: zwykle niższy IG", 36, 11.4, "jablko", "jablka", "surowe jablko", "raw apple"),
+        food("Surowy banan: zwykle niższy IG", 51, 20.2, "banan", "banany", "surowy banan", "raw banana"),
+        food("Surowa pomarańcza: zwykle niższy IG", 43, 9.4, "pomarancza", "pomarancze", "raw orange"),
+        food("Gotowana marchew: zwykle niższy IG", 39, 5.2, "marchew gotowana", "gotowana marchew", "boiled carrots"),
+        food("Pomidor", null, 2.7, "pomidor", "pomidory", "pomidor surowy", "raw tomato"),
+        food("Feta", null, 4.1, "feta", "ser feta", "feta cheese"),
+        food("Jajko", null, 1.0, "jajko", "jajka", "jajo", "whole egg"),
+        food("Oliwa", null, 0.0, "oliwa", "oliwa z oliwek", "olive oil"),
+        food("Woda", null, 0.0, "woda", "water"),
+    )
+    private val catalog = entries.flatMap { entry -> entry.aliases.map { it to entry.reference } }.toMap()
+
+    internal data class Result(
+        val index: Int?,
+        val coveragePercent: Int?,
+        val wholeDish: Boolean,
+        val missing: List<String>,
+        val hints: List<String>,
+        val noCarbs: Boolean,
     )
 
-    fun referenceLabels(names: Iterable<String>): List<String> {
-        val normalized = names.mapTo(mutableSetOf(), RecipeCategories::normalized)
-        return references.filter { reference -> reference.aliases.any { it in normalized } }.map { it.label }
+    fun referenceLabels(names: Iterable<String>): List<String> =
+        names.mapNotNull { catalog[RecipeCategories.normalized(it)]?.takeIf { ref -> ref.gi != null }?.label }.distinct()
+
+    fun estimate(ingredients: List<ResolvedMealIngredientItem>, mealCarbs: Int?): Result {
+        val missing = linkedSetOf<String>()
+        val hints = linkedSetOf<String>()
+        var quantifiedCarbs = 0.0
+        var withGi = 0.0
+        var weightedGi = 0.0
+        var allQuantified = ingredients.isNotEmpty()
+        for (ingredient in ingredients) {
+            val name = ingredient.ingredientName
+            if (IngredientSubstitutionSupport.isIgnoredSeasoning(name)) continue
+            val reference = catalog[RecipeCategories.normalized(name)]
+            if (reference?.gi != null) hints += reference.label
+
+            // A stored substitution may use total rather than net carbs; use it only
+            // in the denominator for unclassified foods, never to assign them GI.
+            val per100 = reference?.availableCarbsPer100g ?: ingredient.substitution?.carbsPer100g
+                ?.takeIf { it.isFinite() && it in 0f..100f }?.toDouble()
+            if (per100 == 0.0) continue
+            val amount = ingredient.quantityForMeal?.takeIf { it.isFinite() && it > 0f }?.toDouble()
+            val grams = when (RecipeCategories.normalized(ingredient.unit)) {
+                "g", "gram", "grams", "gramy", "gramow" -> amount
+                "kg" -> amount?.times(1000.0)
+                "mg" -> amount?.div(1000.0)
+                else -> null
+            }
+            if (per100 == null || grams == null) {
+                allQuantified = false
+                missing += name
+                continue
+            }
+            val carbs = grams * per100 / 100.0
+            quantifiedCarbs += carbs
+            val gi = reference?.gi
+            if (gi == null) missing += name else {
+                withGi += carbs
+                weightedGi += gi * carbs
+            }
+        }
+        val knownMealCarbs = mealCarbs?.takeIf { it > 0 }?.toDouble()
+        val denominator = if (allQuantified || knownMealCarbs != null) {
+            maxOf(quantifiedCarbs, knownMealCarbs ?: 0.0)
+        } else null
+        val fraction = denominator?.takeIf { it > 0.0 }?.let { (withGi / it).coerceIn(0.0, 1.0) }
+        val result = if (withGi > 0.0) ((weightedGi / withGi) / 5.0).roundToInt() * 5 else null
+        val reliableCoverage = allQuantified && fraction != null && fraction >= 0.9
+        return Result(result, fraction?.let { (it * 100).toInt() }, reliableCoverage,
+            missing.toList(), hints.toList(), ingredientHasNoCarbs(allQuantified, denominator))
     }
+
+    private fun ingredientHasNoCarbs(allQuantified: Boolean, denominator: Double?) =
+        allQuantified && denominator == 0.0
 }
 
 internal enum class SatietyBand(val label: String) {

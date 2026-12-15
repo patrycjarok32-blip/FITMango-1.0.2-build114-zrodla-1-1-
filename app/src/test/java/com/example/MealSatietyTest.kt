@@ -49,6 +49,30 @@ class MealSatietyTest {
         assertTrue(context.referenceLabels(listOf("Ryż", "Zupa z soczewicy", "Pieczywo")).isEmpty())
     }
 
+    @Test fun dishGiIsCarbWeightedAndPartialDataDoesNotPretendToCoverTheDish() {
+        fun item(name: String, grams: Float?) = com.example.viewmodel.ResolvedMealIngredientItem(
+            name, name, grams, "g", name, grams, "g")
+        val context = com.example.viewmodel.MealGlycemicContext
+        val bread = item("Biały chleb pszenny", 50f)
+        val tomato = item("Pomidor", 50f)
+        val feta = item("Feta", 20f)
+        val sandwich = context.estimate(listOf(bread, tomato, feta), 25)
+        assertEquals(75, sandwich.index)
+        assertTrue(sandwich.wholeDish)
+        val lentils = item("Gotowana soczewica", 100f)
+        val blended = context.estimate(listOf(bread, lentils), null)
+        assertEquals(60, blended.index)
+        assertTrue(blended.wholeDish)
+        val partial = context.estimate(listOf(bread, item("Nierozpoznany sos", null)), 43)
+        assertEquals(75, partial.index)
+        assertFalse(partial.wholeDish)
+        assertTrue(partial.coveragePercent!! in 53..55)
+        assertEquals(listOf("Nierozpoznany sos"), partial.missing)
+        assertNull(context.estimate(listOf(item("Pieczywo", 50f)), 25).index)
+        assertNull(context.estimate(listOf(item("Biały chleb pszenny", null)), 25).index)
+        assertTrue(context.estimate(listOf(item("Oliwa z oliwek", 10f)), 0).noCarbs)
+    }
+
     @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
         val clock = com.example.viewmodel.MealSatietyClock
         val zone = java.time.ZoneId.of("UTC")

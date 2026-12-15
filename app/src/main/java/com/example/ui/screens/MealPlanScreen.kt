@@ -250,7 +250,7 @@ internal fun MealPlanScreen(
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
     val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName) {
-        mutableStateOf<Map<Long, Pair<MealSatietyEstimate?, List<String>>>>(emptyMap())
+        mutableStateOf<Map<Long, Pair<MealSatietyEstimate?, com.example.viewmodel.MealGlycemicContext.Result>>>(emptyMap())
     }
     LaunchedEffect(eatenSatiety) {
         if (!showEatenHistory) return@LaunchedEffect
@@ -259,9 +259,8 @@ internal fun MealPlanScreen(
                 val recipe = recipes.firstOrNull { it.id == meal.recipeId }
                 val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
-                val names = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)
-                    .map { it.ingredientName }
-                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.referenceLabels(names))
+                val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)
+                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.estimate(ingredients, nutrition.carbs.takeUnless { nutrition.isPartial }))
             }
         }
     }
@@ -2067,10 +2066,10 @@ internal fun PlannedMealDetailCard(
 
             if (nutrition != null && (isUpcoming || expanded)) {
                 val ingredients = detail?.ingredients
-                val glycemicReferences = remember(ingredients) {
-                    ingredients?.let { com.example.viewmodel.MealGlycemicContext.referenceLabels(it.map { item -> item.ingredientName }) }
+                val glycemic = remember(ingredients, nutrition.carbs, nutrition.isPartial) {
+                    ingredients?.let { com.example.viewmodel.MealGlycemicContext.estimate(it, nutrition.carbs.takeUnless { nutrition.isPartial }) }
                 }
-                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp), glycemicReferences)
+                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp), glycemic)
             }
 
             if (expanded) detail?.batchWeight?.let { weight ->
