@@ -114,6 +114,14 @@ internal object MealGlycemicContext {
     fun referenceLabels(names: Iterable<String>): List<String> =
         names.mapNotNull { catalog[RecipeCategories.normalized(it)]?.takeIf { ref -> ref.gi != null }?.label }.distinct()
 
+    // Every import is a saved RecipeEntity. Source labels are not part of the calculation.
+    fun estimateSavedRecipe(recipe: RecipeEntity, rows: List<RecipeIngredientEntity>): Result {
+        val portion = MealPlanEntity(dayOfWeek = "", mealType = "", recipeId = recipe.id,
+            recipeTitle = recipe.title, calories = recipe.calories)
+        val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, portion, rows)
+        return estimate(ingredients, recipe.carbs.takeIf { it >= 0 })
+    }
+
     fun estimate(ingredients: List<ResolvedMealIngredientItem>, mealCarbs: Int?): Result {
         val missing = linkedSetOf<String>()
         val hints = linkedSetOf<String>()

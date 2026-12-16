@@ -1083,6 +1083,17 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         Text(recipe.description, fontSize = 11.sp, color = MangoYellow, fontWeight = FontWeight.SemiBold)
                     }
 
+                    val ingredientRows = remember(recipe.id, calorieIngredients) {
+                        calorieIngredients.filter { it.recipeId == recipe.id }
+                    }
+                    key(recipe, ingredientRows) {
+                        val glycemic by produceState<com.example.viewmodel.MealGlycemicContext.Result?>(null) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                com.example.viewmodel.MealGlycemicContext.estimateSavedRecipe(recipe, ingredientRows)
+                            }
+                        }
+                        glycemic?.let { MealGlycemicEstimateLine(it, showDetails = true) }
+                    }
                     val wholeRecipe = com.example.viewmodel.RecipePortionSupport.cookidooYield(recipe)?.takeIf { it > 1f }
                     Text(if (wholeRecipe != null) "Składniki na cały przepis (${MealPlannerSupport.formatServingsLabel(wholeRecipe)}):"
                         else "Składniki i gramatura:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Cream)

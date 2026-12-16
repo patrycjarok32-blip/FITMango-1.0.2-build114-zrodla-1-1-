@@ -15,6 +15,8 @@ internal data class MealDetailPresentation(
     val quantityInBaseUnit: Map<ResolvedMealIngredientItem, Float?>,
     val energyLabels: Map<ResolvedMealIngredientItem, String>,
     val batchWeight: Float?,
+    val glycemic: MealGlycemicContext.Result = MealGlycemicContext.estimate(ingredients,
+        nutrition.carbs.takeUnless { nutrition.isPartial }),
 ) {
     companion object {
         fun build(meal: MealPlanEntity, recipe: RecipeEntity?, allRows: List<RecipeIngredientEntity>, includeLabels: Boolean = true): MealDetailPresentation {

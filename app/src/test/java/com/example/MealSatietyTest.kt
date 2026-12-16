@@ -102,6 +102,46 @@ class MealSatietyTest {
         assertNull(context.estimate(listOf(item("Mleko 1.5% lub napój roślinny", 100f, "ml")), 5).index)
     }
 
+    @Test fun savedRecipesFromEveryImportSourceUseTheSameIngredientsForGi() {
+        val sources = listOf("App", "Cookidoo", "https://cookidoo.pl/recipes/recipe/pl/r1",
+            "Instagram", "https://www.instagram.com/p/test/", "PDF", "Zdjęcie OCR",
+            "https://example.com/przepis", "Tekst", "AI")
+        val context = com.example.viewmodel.MealGlycemicContext
+        for (source in sources) {
+            val saved = recipe.copy(source = source, ingredients = "50 g płatków owsianych", carbs = 29)
+            val fromLibrary = context.estimateSavedRecipe(saved, emptyList())
+            assertEquals(source, 55, fromLibrary.index)
+            assertTrue(source, fromLibrary.wholeDish)
+            val inPlan = com.example.viewmodel.MealDetailPresentation.build(meal, saved, emptyList()).glycemic
+            assertEquals(source, 55, inPlan.index)
+        }
+        val incomplete = recipe.copy(source = "PDF", ingredients = "płatki owsiane")
+        assertNull(context.estimateSavedRecipe(incomplete, emptyList()).index)
+        val fromStoredRows = recipe.copy(source = "Instagram", ingredients = "", carbs = 29)
+        assertEquals(55, context.estimateSavedRecipe(fromStoredRows, listOf(
+            ingredient.copy(foodName = "Płatki owsiane", quantity = 50f, grams = 50f, unit = "g")
+        )).index)
+    }
+
+    @Test fun nonUpcomingUnexpandedMealStillShowsItsGlycemicEstimate() {
+        val planned = meal.copy(isCompleted = false)
+        val imported = recipe.copy(source = "PDF", ingredients = "50 g płatków owsianych", carbs = 29)
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.screens.PlannedMealDetailCard(
+                    meal = planned, recipe = imported, recipeIngredients = emptyList(), timeRange = "13:00",
+                    onDecreaseServings = {}, onIncreaseServings = {}, onEditServingsClick = {},
+                    onSwapIngredientClick = {}, onViewInstructionsClick = {}, onChangeRecipeClick = {},
+                    onMoveMealClick = {}, onRemoveMealClick = {}, onToggleEatenClick = {},
+                    detailDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                )
+            }
+        }
+        compose.onNodeWithTag("meal_glycemic_context").assertExists()
+        compose.onNodeWithText("Szacowany IG potrawy: ok. 55", substring = true).assertExists()
+        compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
+    }
+
     @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
         val clock = com.example.viewmodel.MealSatietyClock
         val zone = java.time.ZoneId.of("UTC")

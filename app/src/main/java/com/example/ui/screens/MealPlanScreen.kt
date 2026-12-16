@@ -2116,12 +2116,14 @@ internal fun PlannedMealDetailCard(
                 RecipePhotoDialog(photoRecipe, viewModel, fromMealPlan = true) { showPhotoPicker = false }
             }
 
-            if (nutrition != null && (isUpcoming || expanded)) {
-                val ingredients = detail?.ingredients
-                val glycemic = remember(ingredients, nutrition.carbs, nutrition.isPartial) {
-                    ingredients?.let { com.example.viewmodel.MealGlycemicContext.estimate(it, nutrition.carbs.takeUnless { nutrition.isPartial }) }
+            detail?.let { current ->
+                if (isUpcoming || expanded) {
+                    MealSatietyEstimateLine(estimateMealSatiety(current.nutrition),
+                        Modifier.padding(vertical = 2.dp), current.glycemic)
+                } else {
+                    com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
+                        Modifier.padding(vertical = 2.dp))
                 }
-                MealSatietyEstimateLine(estimateMealSatiety(nutrition), Modifier.padding(vertical = 2.dp), glycemic)
             }
 
             if (expanded) detail?.batchWeight?.let { weight ->

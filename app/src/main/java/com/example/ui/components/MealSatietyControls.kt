@@ -167,27 +167,41 @@ internal fun MealSatietyEstimateLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        glycemic?.let { result ->
-            val coverage = result.coveragePercent?.let { " · ok. $it% węglowodanów z danymi o IG" }.orEmpty()
-            val label = when {
-                result.wholeDish -> "Szacowany IG potrawy: ok. ${result.index}$coverage"
-                result.index != null -> "Szacowany IG rozpoznanej części: ok. ${result.index}$coverage"
-                result.noCarbs -> "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."
-                result.hints.isNotEmpty() -> "IG składników: ${result.hints.joinToString("; ")}. Do oszacowania potrawy potrzebne są ilości."
-                else -> "IG potrawy: brak rozpoznanych składników z wartością IG."
-            }
-            Text(label, modifier = Modifier.testTag("meal_glycemic_context"),
-                style = MaterialTheme.typography.bodySmall,
+        glycemic?.let { MealGlycemicEstimateLine(it, showDetails = true) }
+    }
+}
+
+@Composable
+internal fun MealGlycemicEstimateLine(
+    result: com.example.viewmodel.MealGlycemicContext.Result,
+    modifier: Modifier = Modifier,
+    showDetails: Boolean = false,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val coverage = if (showDetails && result.index != null && !result.wholeDish) {
+            result.coveragePercent?.let { " · ok. $it% węglowodanów z danymi o IG" }.orEmpty()
+        } else ""
+        val label = when {
+            result.wholeDish -> "Szacowany IG potrawy: ok. ${result.index}"
+            result.index != null -> "Szacowany IG rozpoznanej części: ok. ${result.index}$coverage"
+            result.noCarbs -> "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."
+            result.hints.isNotEmpty() && showDetails ->
+                "IG składników: ${result.hints.joinToString("; ")}. Do oszacowania potrawy potrzebne są ilości."
+            result.hints.isNotEmpty() -> "IG potrawy: brakuje ilości składników."
+            else -> "IG potrawy: brak rozpoznanych składników z wartością IG."
+        }
+        Text(label, modifier = Modifier.testTag("meal_glycemic_context"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (showDetails && !result.wholeDish && result.missing.isNotEmpty() && !result.noCarbs) {
+            val names = result.missing.take(3).joinToString()
+            val more = (result.missing.size - 3).takeIf { it > 0 }?.let { " i jeszcze $it" }.orEmpty()
+            Text("Brak ilości lub danych o IG: $names$more.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!result.wholeDish && result.missing.isNotEmpty() && !result.noCarbs) {
-                val names = result.missing.take(3).joinToString()
-                val more = (result.missing.size - 3).takeIf { it > 0 }?.let { " i jeszcze $it" }.orEmpty()
-                Text("Brak ilości lub danych o IG: $names$more.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }
+
 
 
 /** The clock describes the portion estimate, not a schedule for when to eat. */
