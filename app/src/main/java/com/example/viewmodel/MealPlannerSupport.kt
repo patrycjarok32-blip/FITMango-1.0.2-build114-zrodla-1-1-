@@ -207,6 +207,19 @@ object MealPlannerSupport {
         return if (formatted.endsWith(".0")) formatted.dropLast(2) else formatted
     }
 
+    private val decimalServing = Regex("""(?:\d+(?:[.,]\d*)?|[.,]\d+)""")
+
+    fun parseServingInput(text: String, batchSize: Float? = null): Float? {
+        val value = text.trim()
+        if (!decimalServing.matches(value)) return null
+        val count = value.replace(',', '.').toFloatOrNull() ?: return null
+        val servings = if (batchSize == null) count else count * batchSize
+        return servings.takeIf { it.isFinite() && it > 0f && it <= 1000f }
+    }
+
+    fun formatServingInput(servings: Float): String =
+        java.math.BigDecimal(safeServings(servings).toString()).stripTrailingZeros().toPlainString().replace('.', ',')
+
     fun safeServings(value: Float): Float = if (value.isFinite() && value > 0f) value else 0.25f
 
     fun servingsFromGrams(eatenGrams: Float, portionGrams: Float): Float {
@@ -221,6 +234,7 @@ object MealPlannerSupport {
     fun formatServingsLabel(servings: Float): String {
         val safe = MealPlannerSupport.safeServings(servings)
         val roundedInt = safe.roundToInt()
+        if (safe < .01f) return "${formatServingInput(safe)} porcji"
         if (abs(safe - roundedInt) >= 0.01f) {
             return "${String.format(Locale.US, "%.3f", safe).trimEnd('0').trimEnd('.')} porcji"
         }

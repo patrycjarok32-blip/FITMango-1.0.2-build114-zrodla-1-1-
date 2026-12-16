@@ -1389,7 +1389,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     if (showAddToPlanDialog && recipeToAddToPlan != null) {
         val recipe = recipeToAddToPlan!!
         val cookidooYield = com.example.viewmodel.RecipePortionSupport.cookidooYield(recipe)?.takeIf { it > 1f }
-        val parsedServings = servingsInput.replace(',', '.').toFloatOrNull()?.coerceAtLeast(0.25f) ?: 1.0f
+        var byBatchFraction by remember(recipe.id) { mutableStateOf(false) }
+        val parsedServings = MealPlannerSupport.parseServingInput(servingsInput, cookidooYield.takeIf { byBatchFraction })
 
         MangoEditSheet(
             dismissEnabled = !planSaving,
@@ -1402,17 +1403,31 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                 Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     planError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     Text(
-                        text = "${recipe.title} — ${MealPlannerSupport.formatServingsLabel(parsedServings)}",
+                        text = parsedServings?.let { "${recipe.title} — ${MealPlannerSupport.formatServingsLabel(it)}" } ?: recipe.title,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = Cream
                     )
 
                     cookidooYield?.let { batch ->
-                        Text("Cały przepis: ${MealPlannerSupport.formatServingsLabel(batch)}. Wpisz 1, aby dodać jedną porcję, nie cały przepis.",
+                        Text("Cały przepis: ${MealPlannerSupport.formatServingsLabel(batch)}. Aby dodać dwie porcje, wybierz „Pojedyncze porcje” i wpisz 2.",
                             style = MaterialTheme.typography.bodySmall)
-                        if (recipe.calories > 0) Text("${(recipe.calories * parsedServings + 0.5f).toInt()} kcal dla wybranej ilości",
-                            style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(!byBatchFraction, {
+                                if (byBatchFraction) {
+                                    servingsInput = parsedServings?.let(MealPlannerSupport::formatServingInput).orEmpty()
+                                    byBatchFraction = false
+                                }
+                            }, label = { Text("Pojedyncze porcje") })
+                            FilterChip(byBatchFraction, {
+                                if (!byBatchFraction) {
+                                    servingsInput = ""
+                                    byBatchFraction = true
+                                }
+                            }, label = { Text("Część przepisu") })
+                        }
+                        if (recipe.calories > 0 && parsedServings != null) Text("${(recipe.calories * parsedServings + 0.5f).toInt()} kcal dla wybranej ilości",
+                            modifier = Modifier.testTag("recipe_plan_calorie_preview"), style = MaterialTheme.typography.labelLarge)
                     }
 
                     PlanDateSelector(selectedPlanDay, { selectedPlanDay = it }, "select_plan_day")
@@ -1433,8 +1448,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                         }
                     }
 
-                    Text("Liczba porcji:", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.SemiBold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!byBatchFraction) Text("Liczba porcji:", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.SemiBold)
+                    if (!byBatchFraction) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("1", "2", "3", "4")) { preset ->
                             FilterChip(
                                 selected = servingsInput.trim() == preset || servingsInput.trim() == "$preset.0",
@@ -1451,7 +1466,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                     OutlinedTextField(
                         value = servingsInput,
                         onValueChange = { servingsInput = it },
-                        label = { Text("Liczba porcji") },
+                        label = { Text(if (byBatchFraction) "Część całego przepisu" else "Liczba porcji") },
+                        supportingText = { Text(if (byBatchFraction) "Np. 0,5 oznacza połowę całego przepisu." else "Możesz wpisać np. 0,125 lub 1,5.") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("servings_input_field"),
@@ -1467,11 +1486,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
             confirmButton = {
                 MangoPrimaryButton(
                     text = if (planSaving) "Zapisywanie…" else "Zapisz",
-                    enabled = !planSaving,
+                    enabled = !planSaving && parsedServings != null,
                     modifier = Modifier.testTag("confirm_add_to_plan_button"),
                     onClick = {
+                        val servings = parsedServings ?: return@MangoPrimaryButton
                         planSaving = true; planError = null
-                        val servings = servingsInput.replace(',', '.').toFloatOrNull()?.coerceAtLeast(0.25f) ?: 1.0f
                         viewModel.addMealPlan(selectedPlanDay, selectedMealSlot, recipe, servings) { saved, error ->
                             planSaving = false
                             if (saved) { planFeedback++; showAddToPlanDialog = false; recipeToAddToPlan = null }

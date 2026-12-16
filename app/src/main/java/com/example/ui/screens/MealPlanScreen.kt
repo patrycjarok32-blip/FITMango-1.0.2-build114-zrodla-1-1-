@@ -825,7 +825,7 @@ internal fun MealPlanScreen(
                             viewModel.updateMealPlanServings(meal, next)
                         },
                         onEditServingsClick = { meal ->
-                            customServingsText = MealPlannerSupport.formatQuantityNumber(meal.servings)
+                            customServingsText = MealPlannerSupport.formatServingInput(meal.servings)
                             mealToEditServings = meal
                         },
                         onSwapIngredientClick = { meal, line -> openIngredientSwap(meal, line) },
@@ -1298,6 +1298,7 @@ internal fun MealPlanScreen(
 
     // 3. Edit Servings Dialog
     mealToEditServings?.let { meal ->
+        val parsedServings = MealPlannerSupport.parseServingInput(customServingsText)
         com.example.ui.components.MangoEditSheet(
             onDismissRequest = { mealToEditServings = null },
             containerColor = MaterialTheme.colorScheme.surface,
@@ -1327,8 +1328,12 @@ internal fun MealPlanScreen(
                     OutlinedTextField(
                         value = customServingsText,
                         onValueChange = { customServingsText = it },
-                        label = { Text("Liczba porcji") },
-                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Liczba pojedynczych porcji") },
+                        supportingText = { Text("Np. 0,125 lub 1,5.") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("planner_edit_servings_input"),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = JuicyOrange,
                             unfocusedBorderColor = WarmBrown,
@@ -1341,8 +1346,9 @@ internal fun MealPlanScreen(
             confirmButton = {
                 MangoPrimaryButton(
                     text = "Zapisz",
+                    enabled = parsedServings != null,
                     onClick = {
-                        val newServings = customServingsText.replace(',', '.').toFloatOrNull()?.coerceAtLeast(0.25f) ?: meal.servings
+                        val newServings = parsedServings ?: return@MangoPrimaryButton
                         viewModel.updateMealPlanServings(meal, newServings)
                         mealToEditServings = null
                     }

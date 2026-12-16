@@ -7,7 +7,7 @@ import java.util.Locale
 /** Cookidoo saves the ingredient list for the whole batch, but nutrition per portion. */
 internal object RecipePortionSupport {
     private val yieldLine = Regex(
-        """^Porcje:\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:porcja|porcje|porcji|serving|servings|portion|portions)?\s*$""",
+        """^Porcje:\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:porcja|porcje|porcji|serving|servings|portion|portions|szt\.?|sztuka|sztuki|sztuk|piece|pieces|naleśnik|naleśniki|naleśników|pancake|pancakes)?\s*$""",
         RegexOption.IGNORE_CASE,
     )
 

@@ -1389,7 +1389,7 @@ class DietaViewModel internal constructor(
             val normalizedDay = try {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     require(servings.isFinite() && servings > 0 && servings <= 1000)
-                    val safeServings = servings.coerceAtLeast(0.25f)
+                    val safeServings = servings
                     val day = MealPlannerSupport.normalizeDayOfWeek(dayOfWeek)
                     val type = MealPlannerSupport.normalizeMealType(mealType)
                     val meal = LegacyPlanDates.newEntry(MealPlanEntity(

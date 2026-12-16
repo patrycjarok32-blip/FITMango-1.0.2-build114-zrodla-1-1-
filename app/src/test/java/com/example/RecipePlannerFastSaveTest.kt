@@ -73,6 +73,31 @@ class RecipePlannerFastSaveTest {
         }
     }
 
+    @Test fun enteredDecimalServingSmallerThanAQuarterIsSavedAsEntered() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val draft = RecipeEntity(title = "Naleśniki testowe", description = "Porcje: 14 sztuk",
+            ingredients = "Mleko — 850 g\nMąka — 350 g", instructions = "", calories = 186,
+            protein = 7, carbs = 22, fat = 8, category = "Śniadanie", source = "Cookidoo")
+        val recipeId = runBlocking(Dispatchers.IO) { dao.insertRecipe(draft) }
+        val vm = DietaViewModel(app)
+        try {
+            val date = LocalDate.now().plusDays(3).toString()
+            val portions = com.example.viewmodel.MealPlannerSupport.parseServingInput("0,143")!!
+            val result = AtomicReference<Boolean?>()
+            vm.addMealPlan(date, "Śniadanie", draft.copy(id = recipeId), portions) { saved, _ -> result.set(saved) }
+            waitFor { result.get() != null }
+            assertEquals(true, result.get())
+            val persisted = runBlocking(Dispatchers.IO) {
+                dao.getAllMealPlans().first().single { it.recipeId == recipeId }
+            }
+            assertEquals(.143f, persisted.servings, .00001f)
+            assertEquals(27, persisted.calories)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
     @Test fun copyPreservesServingsAndOverridesAndConfirmsBeforeShoppingRefresh() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()
