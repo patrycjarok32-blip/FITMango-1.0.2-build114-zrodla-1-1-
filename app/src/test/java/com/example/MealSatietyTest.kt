@@ -162,6 +162,25 @@ class MealSatietyTest {
         compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
     }
 
+    @Test fun personalWindowUsesOnlyEarlierExactComparableMeals() {
+        val key = requireNotNull(MealSatietySupport.comparable(meal, recipe, listOf(ingredient)))
+        val old = (1..4).map { n -> meal.copy(id = (10 + n).toLong(), completedDate = "2026-12-0$n") }
+        val future = meal.copy(id = 20, completedDate = "2026-12-08")
+        val different = meal.copy(id = 21, servings = 2f, completedDate = "2026-12-05")
+        val notes = (old + listOf(meal, future, different)).mapIndexed { i, recorded ->
+            MealSatietyNote(requireNotNull(MealSatietySupport.occurrence(recorded)),
+                if (recorded == different) "different" else key, SatietyBand.TWO_TO_THREE,
+                if (i == 3) null else if (i <= 2) 120 + 15 * i else 500)
+        }
+        val all = old + listOf(meal, future, different)
+        val summary = MealSatietySupport.priorSummary(meal, recipe, listOf(ingredient), all, notes)
+        assertEquals(3, summary.exactCount)
+        assertEquals(120..150, summary.observedRange)
+        assertNull(MealSatietySupport.priorSummary(meal, recipe, listOf(ingredient),
+            all.filterNot { it.id == old.first().id }, notes).observedRange)
+        assertNull(MealSatietySupport.priorSummary(meal.copy(servings = 0.5f), recipe, listOf(ingredient), all, notes).observedRange)
+    }
+
     @Test fun plannedHungerWindowUsesAnExplicitlyConditionalEndAndHandlesMidnight() {
         val estimate = MealSatietyEstimate(150, 240, 475, 29)
         assertEquals("Jeśli skończysz o 09:30: głód może wrócić ok. 12:00–13:30.",

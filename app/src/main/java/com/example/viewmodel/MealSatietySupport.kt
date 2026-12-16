@@ -270,6 +270,33 @@ internal object MealSatietySupport {
         return fingerprint(listOf(recipe.id, recipe.ingredients, meal.servings, meal.calories) + ingredients)
     }
 
+    /** Only already-observed, comparable meals may inform the estimate for this meal. */
+    fun priorSummary(
+        meal: MealPlanEntity,
+        recipe: RecipeEntity?,
+        rows: List<RecipeIngredientEntity>,
+        meals: List<MealPlanEntity>,
+        notes: List<MealSatietyNote>,
+    ): SatietySummary {
+        if (notes.isEmpty()) return SatietySummary(0, null)
+        val comparable = comparable(meal, recipe, rows) ?: return SatietySummary(0, null)
+        val date = runCatching { LocalDate.parse(meal.completedDate ?: meal.dayOfWeek) }.getOrNull()
+            ?: return SatietySummary(0, null)
+        val active = meals.asSequence().filter { other ->
+            if (!other.isCompleted || other.id == meal.id || other.recipeId != meal.recipeId) false
+            else {
+                val otherDay = runCatching { LocalDate.parse(other.completedDate ?: other.dayOfWeek) }.getOrNull()
+                val earlierSameDay = if (otherDay == date) {
+                    val cutoff = meal.completedAtMillis
+                    val previousEnd = other.completedAtMillis
+                    cutoff != null && previousEnd != null && previousEnd < cutoff
+                } else false
+                (earlierSameDay || (otherDay != null && otherDay.isBefore(date)))
+            }
+        }.mapNotNull(::occurrence).toSet()
+        return summarize(notes, comparable, active)
+    }
+
     fun summarize(notes: List<MealSatietyNote>, comparable: String?, active: Set<String>): SatietySummary {
         if (comparable == null) return SatietySummary(0, null)
         val recent = notes.filter { it.comparable == comparable && it.occurrence in active }

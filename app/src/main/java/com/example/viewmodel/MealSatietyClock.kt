@@ -27,9 +27,12 @@ internal object MealSatietyClock {
 
     fun timeLabel(time: Long, zone: ZoneId): String = Instant.ofEpochMilli(time).atZone(zone).format(timeFormat)
 
-    fun window(start: Long, estimate: MealSatietyEstimate, zone: ZoneId): String {
-        val from = Instant.ofEpochMilli(start + estimate.minimumMinutes * MINUTE_MS).atZone(zone)
-        val until = Instant.ofEpochMilli(start + estimate.maximumMinutes * MINUTE_MS).atZone(zone)
+    fun window(start: Long, estimate: MealSatietyEstimate, zone: ZoneId): String =
+        window(start, estimate.minimumMinutes..estimate.maximumMinutes, zone)
+
+    fun window(start: Long, minutes: IntRange, zone: ZoneId): String {
+        val from = Instant.ofEpochMilli(start + minutes.first * MINUTE_MS).atZone(zone)
+        val until = Instant.ofEpochMilli(start + minutes.last * MINUTE_MS).atZone(zone)
         val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
         fun label(time: java.time.ZonedDateTime): String = time.format(timeFormat) +
             if (time.toLocalDate() == day) "" else " (" + time.format(dayFormat) + ")"

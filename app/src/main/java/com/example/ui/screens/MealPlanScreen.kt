@@ -295,8 +295,8 @@ internal fun MealPlanScreen(
 
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
-    val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName) {
-        mutableStateOf<Map<Long, Pair<MealSatietyEstimate?, com.example.viewmodel.MealGlycemicContext.Result>>>(emptyMap())
+    val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName, mealPlans, satietyNotes) {
+        mutableStateOf<Map<Long, Triple<MealSatietyEstimate?, com.example.viewmodel.MealGlycemicContext.Result, SatietySummary>>>(emptyMap())
     }
     LaunchedEffect(eatenSatiety) {
         if (!showEatenHistory) return@LaunchedEffect
@@ -306,8 +306,9 @@ internal fun MealPlanScreen(
                 val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
                 val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)
-                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.estimateForMeal(
-                    ingredients, nutrition.carbs.takeUnless { nutrition.isPartial }, recipe, meal, rows))
+                val personal = MealSatietySupport.priorSummary(meal, recipe, rows, mealPlans, satietyNotes.orEmpty())
+                meal.id to Triple(estimateMealSatiety(nutrition), com.example.viewmodel.MealGlycemicContext.estimateForMeal(
+                    ingredients, nutrition.carbs.takeUnless { nutrition.isPartial }, recipe, meal, rows), personal)
             }
         }
     }
@@ -343,11 +344,8 @@ internal fun MealPlanScreen(
         val meal = nextSatietyMeal ?: return@LaunchedEffect
         val notes = satietyNotes?.takeIf { it.any { note -> note.comparable != null } } ?: return@LaunchedEffect
         nextSatietyState.value = withContext(Dispatchers.Default) {
-            val comparable = MealSatietySupport.comparable(meal, recipes.firstOrNull { it.id == meal.recipeId }, recipeIngredients)
-            val noteKeys = notes.filter { it.comparable == comparable }.map { it.occurrence }.toSet()
-            val active = mealPlans.asSequence().filter { it.recipeId == meal.recipeId && it.isCompleted }
-                .mapNotNull(MealSatietySupport::occurrence).filter { it in noteKeys }.toSet()
-            MealSatietySupport.summarize(notes, comparable, active)
+            MealSatietySupport.priorSummary(meal, recipes.firstOrNull { it.id == meal.recipeId },
+                recipeIngredients, mealPlans, notes)
         }
     }
 
@@ -369,6 +367,17 @@ internal fun MealPlanScreen(
     val reducedMotion = com.example.ui.components.LocalReducedMangoMotion.current
     val clockEstimate = finishedClock.value?.second
     val clockFinishedAt = lastFinishedMeal?.completedAtMillis
+    val personalDay = remember(lastFinishedMeal, recipes, recipeIngredients, mealPlans, satietyNotes) {
+        mutableStateOf<SatietySummary?>(null)
+    }
+    LaunchedEffect(personalDay) {
+        val source = lastFinishedMeal ?: return@LaunchedEffect
+        val notes = satietyNotes?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        personalDay.value = withContext(Dispatchers.Default) {
+            MealSatietySupport.priorSummary(source, recipes.firstOrNull { it.id == source.recipeId },
+                recipeIngredients, mealPlans, notes)
+        }
+    }
     val clockNow = if (clockFinishedAt != null && clockEstimate != null) {
         rememberMealSatietyNow(clockFinishedAt, clockEstimate)
     } else null
@@ -618,7 +627,13 @@ internal fun MealPlanScreen(
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         renderSatietyClock(true)
-                        if (clockFinishedAt != null && clockEstimate != null && clockNow != null &&
+                        val summary = personalDay.value
+                        val observed = summary?.observedRange
+                        if (clockFinishedAt != null && summary != null && observed != null) {
+                            Text("Z Twoich zapisów (${summary.exactCount}): ok. ${MealSatietyClock.window(clockFinishedAt, observed, java.time.ZoneId.systemDefault())}",
+                                modifier = Modifier.testTag("meal_satiety_personal_day_window"),
+                                style = MaterialTheme.typography.bodySmall)
+                        } else if (clockFinishedAt != null && clockEstimate != null && clockNow != null &&
                             (MealSatietyClock.upperLimitMinutesLeft(clockFinishedAt, clockEstimate, clockNow) ?: 0) > 0) {
                             Text("Głód może wrócić ok. ${MealSatietyClock.window(clockFinishedAt, clockEstimate, java.time.ZoneId.systemDefault())}",
                                 modifier = Modifier.testTag("meal_satiety_day_hunger_window"),
@@ -1036,6 +1051,13 @@ internal fun MealPlanScreen(
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
                         val satiety = eatenSatiety.value[meal.id]
                         if (satiety != null) {
+                            val finished = meal.completedAtMillis
+                            val observed = satiety.third.observedRange
+                            if (finished != null && observed != null) {
+                                Text("Z Twoich zapisów (${satiety.third.exactCount}): głód może wrócić ok. ${MealSatietyClock.window(finished, observed, java.time.ZoneId.systemDefault())}",
+                                    modifier = Modifier.testTag("meal_satiety_personal_eaten_window"),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
                             MealSatietyEstimateLine(satiety.first, Modifier.padding(top = 4.dp), satiety.second)
                         }
                         androidx.compose.runtime.key(meal.id) {
