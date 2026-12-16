@@ -471,6 +471,41 @@ class TrainingWeekMealsUiTest {
         assertEquals(1700, saved.sumOf { it.calories })
     }
 
+    @Test fun regenerateReplacesOnlyTheMarkedUneatenMealAndNeverAddsOtherSlots() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now().toString()
+        val (oldId, newRecipeId, savedBreakfast) = runBlocking(Dispatchers.IO) {
+            val breakfast = RecipeEntity(title = "Zjedzona owsianka", description = "", ingredients = "Płatki, mleko",
+                instructions = "", calories = 400, protein = 20, carbs = 45, fat = 12, category = "Śniadanie")
+            val breakfastId = dao.insertRecipe(breakfast)
+            val eaten = MealPlanEntity(dayOfWeek = today, mealType = "Śniadanie", recipeId = breakfastId,
+                recipeTitle = breakfast.title, calories = 400, isCompleted = true, completedDate = today)
+            val eatenId = dao.insertMealPlan(eaten)
+            val lunch = breakfast.copy(title = "Stary obiad", category = "Obiad", ingredients = "Ryż, kurczak")
+            val lunchId = dao.insertRecipe(lunch)
+            val replacementId = dao.insertRecipe(lunch.copy(title = "Świeży obiad"))
+            val plannedId = dao.insertMealPlan(MealPlanEntity(dayOfWeek = today, mealType = "Obiad",
+                recipeId = lunchId, recipeTitle = lunch.title, calories = 400))
+            Triple(plannedId, replacementId, eaten.copy(id = eatenId))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        compose.onNodeWithTag("planner_regenerate").performClick()
+        compose.onNodeWithTag("planner_replace_${savedBreakfast.id}").assertDoesNotExist()
+        compose.onNodeWithTag("planner_replace_$oldId").performClick()
+        compose.onNodeWithTag("planner_confirm_regenerate").performClick()
+        waitFor(hasText("Wymieniono potrawy: 1.", substring = true))
+        val meals = runBlocking(Dispatchers.IO) { dao.mealPlansDirect().filter { it.dayOfWeek == today } }
+        assertEquals(2, meals.size)
+        assertEquals(savedBreakfast, meals.single { it.mealType == "Śniadanie" })
+        assertEquals(newRecipeId, meals.single { it.mealType == "Obiad" }.recipeId)
+        assertTrue(meals.none { it.id == oldId })
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()

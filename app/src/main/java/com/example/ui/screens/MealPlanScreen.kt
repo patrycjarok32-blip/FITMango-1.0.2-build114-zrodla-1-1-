@@ -155,6 +155,12 @@ internal fun MealPlanScreen(
     if (managingBreak) {
         com.example.ui.components.DietBreakDialog(viewModel.dietBreaks, today, upcomingBreak) { managingBreak = false }
     }
+    var showRegenerateOptions by remember(selectedDate) { mutableStateOf(false) }
+    var allowReplacementRepeats by remember(selectedDate) { mutableStateOf(true) }
+    val replaceable = remember(selectedDate, mealPlans, recipeIngredients) {
+        val edited = recipeIngredients.asSequence().filter { it.recipeId < 0 }.map { -it.recipeId }.toSet()
+        com.example.viewmodel.LocalFourMealPlanner.replaceableMeals(selectedDate, mealPlans, edited)
+    }
     if (showAiPlanOptions) {
         var allowRepeats by remember(selectedDate) {
             mutableStateOf(com.example.viewmodel.LocalFourMealPlanner.DEFAULT_ALLOW_REPEATS)
@@ -193,6 +199,13 @@ internal fun MealPlanScreen(
                         showAiPlanOptions = false
                         viewModel.generateAiMealPlan(selectedDate.toString(), allowRepeats)
                     }) { Text("Uzupełnij ten dzień") }
+                    if (replaceable.isNotEmpty() && selectedBreak == null && selectedDate.toString() !in closedDates) {
+                        TextButton(enabled = !isLoading, onClick = {
+                            allowReplacementRepeats = allowRepeats
+                            showAiPlanOptions = false
+                            showRegenerateOptions = true
+                        }, modifier = Modifier.testTag("planner_regenerate")) { Text("Wygeneruj ponownie") }
+                    }
                     TextButton(enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
                         viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3, allowRepeats)
@@ -204,6 +217,38 @@ internal fun MealPlanScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { showAiPlanOptions = false }) { Text("Anuluj") } }
+        )
+    }
+
+    if (showRegenerateOptions) {
+        var selectedIds by remember(selectedDate) { mutableStateOf(emptySet<Long>()) }
+        val marked = replaceable.filter { it.id in selectedIds }
+        AlertDialog(
+            onDismissRequest = { showRegenerateOptions = false },
+            title = { Text("Wybierz dania do wymiany") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Wymienimy tylko zaznaczone dania i tylko wtedy, gdy znajdziemy inne przepisy w ich kategoriach. Zjedzone i zmienione składnikowo posiłki zostają bez zmian.")
+                    replaceable.forEach { meal ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val checked = meal.id in selectedIds
+                            val toggle = { selectedIds = if (checked) selectedIds - meal.id else selectedIds + meal.id }
+                            Checkbox(checked = checked, onCheckedChange = { toggle() },
+                                modifier = Modifier.testTag("planner_replace_${meal.id}"))
+                            Text("${com.example.viewmodel.LocalFourMealPlanner.mealSlot(meal)}: ${meal.recipeTitle}",
+                                modifier = Modifier.clickable { toggle() })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = marked.isNotEmpty() && !isLoading &&
+                    selectedBreak == null && selectedDate.toString() !in closedDates, onClick = {
+                    showRegenerateOptions = false
+                    viewModel.regenerateMeals(selectedDate.toString(), marked, allowReplacementRepeats)
+                }, modifier = Modifier.testTag("planner_confirm_regenerate")) { Text("Wymień zaznaczone") }
+            },
+            dismissButton = { TextButton(onClick = { showRegenerateOptions = false }) { Text("Anuluj") } }
         )
     }
 

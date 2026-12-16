@@ -45,6 +45,21 @@ object LocalFourMealPlanner {
             (recipe.calories <= 0 || recipe.ingredients.none { it == '\n' || it == ';' || it == ',' })
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
+    internal fun mealSlot(meal: MealPlanEntity): String =
+        primarySlot(meal.mealType) ?: MealPlannerSupport.normalizeMealType(meal.mealType)
+
+    internal fun replaceableMeals(
+        day: LocalDate, existing: List<MealPlanEntity>, editedMealIds: Set<Long>,
+    ): List<MealPlanEntity> =
+        existing.filter { LegacyPlanDates.knownDate(it) == day }
+            .groupBy(::mealSlot).values.mapNotNull { group ->
+                group.singleOrNull()?.takeIf { meal ->
+                    meal.id > 0 && meal.recipeId > 0 && !meal.isCompleted &&
+                        meal.completedDate.isNullOrBlank() && meal.completedAtMillis == null &&
+                        meal.id !in editedMealIds && mealSlot(meal) in PLAN_SLOTS
+                }
+            }.sortedBy { PLAN_SLOTS.indexOf(mealSlot(it)) }
+
     fun planningSlots(recipes: List<RecipeEntity>): List<String> {
         val tagged = recipes.asSequence().filter { it.source != QuickUseSupport.PRODUCT_SOURCE }
             .map { it.category }.distinct().mapNotNull(::primarySlot).toSet()
@@ -104,6 +119,7 @@ object LocalFourMealPlanner {
         history: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = DEFAULT_ALLOW_REPEATS,
         ingredientsByRecipe: Map<Long, List<RecipeIngredientEntity>> = emptyMap(),
         checkActive: () -> Unit = {},
+        onlySlots: Set<String>? = null,
     ): GenerationResult {
         require(days in setOf(1, 3, 7))
         val first = start.minusDays(ROTATION_DAYS)
@@ -111,7 +127,7 @@ object LocalFourMealPlanner {
         val byDate = existing.mapNotNull { meal ->
             LegacyPlanDates.knownDate(meal)?.takeIf { it in first..last }?.let { it to meal }
         }.groupBy({ it.first }, { it.second })
-        val slots = planningSlots(recipes)
+        val slots = onlySlots?.let { PLAN_SLOTS.filter(it::contains) } ?: planningSlots(recipes)
         val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
             .associateWith { missingSlots(byDate[it].orEmpty(), slots) }
         val wanted = gapsByDate.values.flatten().toSet()
@@ -234,6 +250,7 @@ object LocalFourMealPlanner {
         },
         checkActive: () -> Unit = {},
         canInferCalories: (hasReadyDishForAllItsSlots: Boolean) -> Boolean = { true },
+        onlySlots: Set<String>? = null,
     ): GenerationResult {
         require(days in setOf(1, 3, 7))
         // A complete plan is a no-op even when its original recipes are no longer in the library.
@@ -244,7 +261,7 @@ object LocalFourMealPlanner {
             // Only dates recoverable from the entry itself are allowed to occupy slots.
             LegacyPlanDates.knownDate(meal)?.takeIf { it in firstDay..lastDay }?.let { it to meal }
         }.groupBy({ it.first }, { it.second })
-        val slots = planningSlots(recipes)
+        val slots = onlySlots?.let { PLAN_SLOTS.filter(it::contains) } ?: planningSlots(recipes)
         val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
             .associateWith { date -> missingSlots(mealsByDate[date].orEmpty(), slots) }
         if (gapsByDate.values.all { it.isEmpty() }) return GenerationResult(emptyList(), emptySet())

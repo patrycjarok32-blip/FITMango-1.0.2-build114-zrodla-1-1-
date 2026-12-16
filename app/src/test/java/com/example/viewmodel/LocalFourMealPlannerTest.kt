@@ -19,6 +19,18 @@ class LocalFourMealPlannerTest {
             calories = 400, protein = 20, carbs = 30, fat = 15, category = "Dinner")
     )
 
+    @Test fun onlyUntouchedUneatenSingleMealsAreEligibleForReplacement() {
+        fun meal(id: Long, slot: String) = MealPlanEntity(id = id, dayOfWeek = start.toString(), mealType = slot,
+            recipeId = id, recipeTitle = "Danie $id", calories = 400)
+        val kept = meal(1L, "Obiad")
+        val edited = meal(2L, "Kolacja")
+        val eaten = meal(3L, "Śniadanie").copy(isCompleted = true, completedDate = start.toString())
+        val duplicated = listOf(meal(4L, "II śniadanie"), meal(5L, "2. śniadanie"))
+        assertEquals(listOf(kept), LocalFourMealPlanner.replaceableMeals(start, listOf(kept, edited, eaten) + duplicated, setOf(2L)))
+        val proposed = LocalFourMealPlanner.generateQuick(start, 1, recipes, listOf(eaten), 1700, onlySlots = setOf("Obiad"))
+        assertEquals(listOf("Obiad"), proposed.meals.map { it.mealType })
+    }
+
     @Test fun breakfastAndDinnerDoNotLeakAcrossSlotsAndSnackHasItsOwnSlot() {
         val breakfast = recipes[0].copy(category = "Śniadania / Lunch", title = "Śniadanie z dodatkowym tagiem")
         val snack = recipes[1].copy(category = "Przekąski / Kolacja", title = "Przekąska z dodatkowym tagiem")
