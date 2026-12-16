@@ -60,10 +60,10 @@ internal fun estimateMealSatiety(nutrition: ScaledMealNutrition): MealSatietyEst
 /**
  * Selected reference food groups from the international GI tables (Atkinson et al.,
  * AJCN 2021, doi:10.1093/ajcn/nqab233). These are not measurements of the logged meal.
- * Never convert these bands to minutes or infer mixed-meal GI from ingredient names.
+ * Never convert these references to minutes or treat a carb-weighted estimate as a measured mixed-meal GI.
  */
 internal object MealGlycemicContext {
-    private data class Reference(val label: String, val gi: Int?, val availableCarbsPer100g: Double)
+    private data class Reference(val label: String, val gi: Int?, val availableCarbsPer100g: Double, val gramsPerMl: Double? = null)
     private data class Entry(val reference: Reference, val aliases: List<String>)
     private fun food(label: String, gi: Int?, carbs: Double, vararg aliases: String) =
         Entry(Reference(label, gi, carbs), aliases.toList())
@@ -81,6 +81,19 @@ internal object MealGlycemicContext {
         food("Surowy banan: zwykle niższy IG", 51, 20.2, "banan", "banany", "surowy banan", "raw banana"),
         food("Surowa pomarańcza: zwykle niższy IG", 43, 9.4, "pomarancza", "pomarancze", "raw orange"),
         food("Gotowana marchew: zwykle niższy IG", 39, 5.2, "marchew gotowana", "gotowana marchew", "boiled carrots"),
+        // Ordinary oats are a proxy based on cooked rolled-oat porridge (GI 55).
+        // Use the dry oats' available carbohydrates (USDA FDC 173904) for ingredient weights.
+        food("Płatki owsiane: orientacyjnie jak owsianka z płatków", 55, 57.6,
+            "platki owsiane", "platkow owsianych", "platki owsiane zwykle", "platki owsiane gorskie",
+            "platkow owsianych gorskich", "rolled oats", "old fashioned rolled oats", "oat flakes"),
+        food("Błyskawiczne płatki owsiane: orientacyjnie jak owsianka błyskawiczna", 79, 57.6,
+            "platki owsiane blyskawiczne", "platkow owsianych blyskawicznych", "instant oats", "instant oatmeal"),
+        // Skim-milk GI is a reference proxy for plain lower-fat cow's milk.
+        // Do not match unresolved alternatives, e.g. "mleko 1.5% lub napój roślinny".
+        Entry(Reference("Mleko krowie o obniżonej zawartości tłuszczu: zwykle niższy IG", 37, 5.0, 1.03),
+            listOf("mleko 1.5%", "mleko 1,5%", "mleko 1.5 %", "mleko 1,5 %", "mleka 1.5%", "mleka 1,5%",
+                "mleko odtluszczone", "mleka odtluszczonego", "skimmed milk", "skim milk", "semi-skimmed milk")),
+        food("Miód: referencyjny IG", 61, 82.2, "miod", "miodu", "honey"),
         food("Pomidor", null, 2.7, "pomidor", "pomidory", "pomidor surowy", "raw tomato"),
         food("Feta", null, 4.1, "feta", "ser feta", "feta cheese"),
         food("Jajko", null, 1.0, "jajko", "jajka", "jajo", "whole egg"),
@@ -124,6 +137,8 @@ internal object MealGlycemicContext {
                 "g", "gram", "grams", "gramy", "gramow" -> amount
                 "kg" -> amount?.times(1000.0)
                 "mg" -> amount?.div(1000.0)
+                "ml", "mililitr", "mililitry", "mililitrow" -> reference?.gramsPerMl?.let { density -> amount?.times(density) }
+                "l", "litr", "litry", "litrow" -> reference?.gramsPerMl?.let { density -> amount?.times(1000.0 * density) }
                 else -> null
             }
             if (per100 == null || grams == null) {

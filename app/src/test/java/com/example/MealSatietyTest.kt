@@ -73,6 +73,35 @@ class MealSatietyTest {
         assertTrue(context.estimate(listOf(item("Oliwa z oliwek", 10f)), 0).noCarbs)
     }
 
+    @Test fun oatPuddingShowsPartialIndexWithoutGuessingTheMilkAlternative() {
+        fun item(name: String, weight: Float, unit: String) = com.example.viewmodel.ResolvedMealIngredientItem(
+            name, name, weight, unit, name, weight, unit)
+        val unknownMilk = "Mleko 1.5% lub napój roślinny"
+        val cocoa = "Niskotłuszczowe kakao"
+        val result = com.example.viewmodel.MealGlycemicContext.estimate(
+            listOf(item("Płatki owsiane", 45f, "g"), item(unknownMilk, 100f, "ml"), item(cocoa, 5f, "g")), 41)
+        assertEquals(55, result.index)
+        assertEquals(63, result.coveragePercent)
+        assertFalse(result.wholeDish)
+        assertEquals(listOf(unknownMilk, cocoa), result.missing)
+        compose.setContent {
+            MojaDietaAiTheme { MealSatietyEstimateLine(null, glycemic = result) }
+        }
+        compose.onNodeWithText("Szacowany IG rozpoznanej części: ok. 55", substring = true).assertExists()
+    }
+
+    @Test fun explicitLowFatCowMilkInMlAndSpecificOatTypesGetSeparateReferences() {
+        fun item(name: String, weight: Float, unit: String) = com.example.viewmodel.ResolvedMealIngredientItem(
+            name, name, weight, unit, name, weight, unit)
+        val context = com.example.viewmodel.MealGlycemicContext
+        val milk = context.estimate(listOf(item("Mleko 1,5%", 100f, "ml")), null)
+        assertEquals(35, milk.index)
+        assertTrue(milk.wholeDish)
+        assertEquals(80, context.estimate(listOf(item("Płatki owsiane błyskawiczne", 30f, "g")), null).index)
+        assertNull(context.estimate(listOf(item("Płatki owsiane z czekoladą", 30f, "g")), null).index)
+        assertNull(context.estimate(listOf(item("Mleko 1.5% lub napój roślinny", 100f, "ml")), 5).index)
+    }
+
     @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
         val clock = com.example.viewmodel.MealSatietyClock
         val zone = java.time.ZoneId.of("UTC")
