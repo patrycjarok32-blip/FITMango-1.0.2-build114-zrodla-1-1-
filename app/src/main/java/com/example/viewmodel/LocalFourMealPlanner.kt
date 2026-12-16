@@ -11,7 +11,9 @@ import kotlin.math.roundToInt
 /** Generates only references to recipes already present in the user's local database. */
 object LocalFourMealPlanner {
     val SLOTS = listOf("Śniadanie", "II śniadanie", "Obiad", "Kolacja")
-    private val shares = listOf(0.25, 0.15, 0.35, 0.25)
+    val PLAN_SLOTS = listOf("Śniadanie", "II śniadanie", "Obiad", "Przekąska", "Kolacja")
+    private val shares = mapOf("Śniadanie" to .25, "II śniadanie" to .15, "Obiad" to .35,
+        "Przekąska" to .12, "Kolacja" to .25)
     private const val ROTATION_DAYS = 7L
     internal const val DEFAULT_ALLOW_REPEATS = true
     private val categorySeparator = Regex("[/,;|&]|\\s+(?:lub|and|or)\\s+", RegexOption.IGNORE_CASE)
@@ -43,12 +45,21 @@ object LocalFourMealPlanner {
             (recipe.calories <= 0 || recipe.ingredients.none { it == '\n' || it == ';' || it == ',' })
 
     /** Use the same occupancy rules for the dialog and the transactional generator. */
-    fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>): List<String> =
-        missingSlots(existing.filter { LegacyPlanDates.knownDate(it) == date })
+    fun planningSlots(recipes: List<RecipeEntity>): List<String> {
+        val tagged = recipes.asSequence().filter { it.source != QuickUseSupport.PRODUCT_SOURCE }
+            .map { it.category }.distinct().mapNotNull(::primarySlot).toSet()
+        if ("Przekąska" !in tagged) return SLOTS
+        return PLAN_SLOTS.filter { it != "II śniadanie" || it in tagged }
+    }
 
-    private fun missingSlots(scheduled: List<MealPlanEntity>): List<String> {
-        val occupied = scheduled.mapTo(mutableSetOf()) { MealPlannerSupport.normalizeMealType(it.mealType) }
-        return SLOTS.filterNot { it in occupied }
+    fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>, slots: List<String> = SLOTS): List<String> =
+        missingSlots(existing.filter { LegacyPlanDates.knownDate(it) == date }, slots)
+
+    private fun missingSlots(scheduled: List<MealPlanEntity>, slots: List<String>): List<String> {
+        val occupied = scheduled.mapTo(mutableSetOf()) {
+            primarySlot(it.mealType) ?: MealPlannerSupport.normalizeMealType(it.mealType)
+        }
+        return slots.filterNot { it in occupied }
     }
 
     private data class Candidate(val recipe: RecipeEntity, val key: String, val categories: Set<String>, val portions: List<Pair<Float, Int>>)
@@ -100,8 +111,9 @@ object LocalFourMealPlanner {
         val byDate = existing.mapNotNull { meal ->
             LegacyPlanDates.knownDate(meal)?.takeIf { it in first..last }?.let { it to meal }
         }.groupBy({ it.first }, { it.second })
+        val slots = planningSlots(recipes)
         val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
-            .associateWith { missingSlots(byDate[it].orEmpty()) }
+            .associateWith { missingSlots(byDate[it].orEmpty(), slots) }
         val wanted = gapsByDate.values.flatten().toSet()
         if (wanted.isEmpty()) return GenerationResult(emptyList(), emptySet())
         require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
@@ -159,7 +171,7 @@ object LocalFourMealPlanner {
             }
             var total = scheduled.sumOf { it.calories.coerceAtLeast(0).toLong() }
             // Don't reserve calories for a slot with no usable dishes.
-            var weight = gaps.filter { available[it].orEmpty().isNotEmpty() }.sumOf { shares[SLOTS.indexOf(it)] }
+            var weight = gaps.filter { available[it].orEmpty().isNotEmpty() }.sumOf { shares.getValue(it) }
             for (slot in gaps) {
                 val candidates = available[slot].orEmpty()
                 if (candidates.isEmpty()) {
@@ -167,7 +179,7 @@ object LocalFourMealPlanner {
                     counts[slot] = counts.getOrDefault(slot, 0) + 1
                     continue
                 }
-                val share = shares[SLOTS.indexOf(slot)]
+                val share = shares.getValue(slot)
                 val ideal = maxOf((target - total) * share / weight.coerceAtLeast(share), target * share * .35)
                 weight -= share
                 var best: Pick? = null
@@ -232,8 +244,9 @@ object LocalFourMealPlanner {
             // Only dates recoverable from the entry itself are allowed to occupy slots.
             LegacyPlanDates.knownDate(meal)?.takeIf { it in firstDay..lastDay }?.let { it to meal }
         }.groupBy({ it.first }, { it.second })
+        val slots = planningSlots(recipes)
         val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
-            .associateWith { date -> missingSlots(mealsByDate[date].orEmpty()) }
+            .associateWith { date -> missingSlots(mealsByDate[date].orEmpty(), slots) }
         if (gapsByDate.values.all { it.isEmpty() }) return GenerationResult(emptyList(), emptySet())
         require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
 
@@ -295,9 +308,9 @@ object LocalFourMealPlanner {
             val scheduled = mealsByDate[date].orEmpty()
             val usedToday = scheduled.mapTo(mutableSetOf(), ::keyOf)
             val savedCalories = scheduled.sumOf { existingCalories(it).coerceAtLeast(0).toLong() }
-            val totalShare = gaps.sumOf { shares[SLOTS.indexOf(it)] }
+            val totalShare = gaps.sumOf { shares.getValue(it) }
             val ideals = gaps.map { slot ->
-                val share = shares[SLOTS.indexOf(slot)]
+                val share = shares.getValue(slot)
                 maxOf((target - savedCalories) * share / totalShare, target * share * 0.5)
             }
             val choicesBySlot = gaps.mapIndexed { index, slot ->
@@ -391,6 +404,124 @@ object LocalFourMealPlanner {
         return GenerationResult(added, constrainedRepeatSlots, skippedRepeatsBySlot, noRecipeBySlot, farFromTargetByDay, missingCaloriesBySlot, deferredSlots)
     }
 
+    data class Macros(val protein: Double = 0.0, val carbs: Double = 0.0, val fat: Double = 0.0) {
+        val active get() = protein > 0 || carbs > 0 || fat > 0
+        operator fun plus(other: Macros) = Macros(protein + other.protein, carbs + other.carbs, fat + other.fat)
+        operator fun minus(other: Macros) = Macros(protein - other.protein, carbs - other.carbs, fat - other.fat)
+        fun distance(target: Macros): Double {
+            fun error(value: Double, goal: Double) = if (goal > 0) abs(value - goal) / goal else 0.0
+            return 1.6 * error(protein, target.protein) + .55 * error(carbs, target.carbs) + .55 * error(fat, target.fat)
+        }
+    }
+
+    internal fun recipeMacros(recipe: RecipeEntity?, servings: Float): Macros? {
+        if (recipe == null || minOf(recipe.protein, recipe.carbs, recipe.fat) < 0 ||
+            maxOf(recipe.protein, recipe.carbs, recipe.fat) <= 0) return null
+        return Macros(recipe.protein * servings.toDouble(), recipe.carbs * servings.toDouble(),
+            recipe.fat * servings.toDouble())
+    }
+
+    /** Improve a usable plan in-place without widening categories or rewriting saved meals.
+     * Two bounded coordinate passes avoid reintroducing the expensive combinatorial search. */
+    internal fun refineMacros(
+        draft: GenerationResult,
+        recipes: List<RecipeEntity>,
+        existing: List<MealPlanEntity>,
+        targetCalories: Int,
+        goals: Macros,
+        existingMacros: (MealPlanEntity) -> Macros?,
+        history: Map<String, List<String>>,
+        allowRepeats: Boolean,
+        structured: Map<Long, List<RecipeIngredientEntity>>,
+        checkActive: () -> Unit = {},
+    ): GenerationResult {
+        if (draft.meals.isEmpty() || !goals.active) return draft
+        val byId = recipes.associateBy { it.id }
+        val wanted = draft.meals.mapTo(mutableSetOf()) { it.mealType }
+        val cache = mutableMapOf<String, String?>()
+        val candidates = wanted.associateWith { mutableListOf<RecipeEntity>() }
+        for (recipe in recipes) {
+            checkActive()
+            if (recipe.id <= 0 || recipe.calories <= 0 || recipeMacros(recipe, 1f) == null) continue
+            val slot = if (recipe.category in cache) cache[recipe.category] else primarySlot(recipe.category)
+                .also { cache[recipe.category] = it }
+            if (slot != null && slot in wanted && isDish(recipe, structured[recipe.id].orEmpty())) candidates[slot]?.add(recipe)
+        }
+        val target = targetCalories.coerceAtLeast(1)
+        val savedByDate = existing.groupBy { LegacyPlanDates.knownDate(it) }
+        val seen = mutableMapOf<String, MutableSet<LocalDate>>()
+        val titles = mutableMapOf<String, String>()
+        fun key(title: String) = titles.getOrPut(title) { RecipeCategories.normalized(title) }
+        existing.forEach { meal ->
+            LegacyPlanDates.knownDate(meal)?.let { date ->
+                seen.getOrPut(key(meal.recipeTitle)) { mutableSetOf() }.add(date)
+            }
+        }
+        history.forEach { (historyKey, recipeKeys) ->
+            MealPlannerSupport.parsePlanDate(historyKey.substringBefore('|'))?.let { date ->
+                recipeKeys.forEach { seen.getOrPut(it) { mutableSetOf() }.add(date) }
+            }
+        }
+        val byDay = draft.meals.groupBy { LocalDate.parse(it.dayOfWeek) }
+        val replacements = mutableListOf<MealPlanEntity>()
+        val far = draft.farFromTargetByDay.toMutableMap()
+        for ((date, fresh) in byDay) {
+            checkActive()
+            val chosen = fresh.toMutableList()
+            val saved = savedByDate[date].orEmpty()
+            val future = byDay.filterKeys { it > date }.values.flatten().groupBy { key(it.recipeTitle) }
+            fun elsewhere(title: String): Boolean =
+                seen[title].orEmpty().any { abs(it.toEpochDay() - date.toEpochDay()) <= ROTATION_DAYS } ||
+                    future[title].orEmpty().any { abs(LocalDate.parse(it.dayOfWeek).toEpochDay() - date.toEpochDay()) <= ROTATION_DAYS }
+            var kcal = (saved + chosen).sumOf { it.calories.toLong().coerceAtLeast(0) }
+            val energyGuard = maxOf(60L, abs(kcal - target))
+            var totals = saved.mapNotNull(existingMacros).fold(Macros(), Macros::plus) +
+                chosen.mapNotNull { recipeMacros(byId[it.recipeId], it.servings) }.fold(Macros(), Macros::plus)
+            fun score(energy: Long, macro: Macros, missing: Boolean): Double =
+                2.5 * abs(energy - target) / target + macro.distance(goals) + if (missing) .35 else 0.0
+            repeat(2) {
+                for (index in chosen.indices) {
+                    checkActive()
+                    val current = chosen[index]
+                    val baseKcal = kcal - current.calories
+                    val currentMacros = recipeMacros(byId[current.recipeId], current.servings)
+                    val baseMacros = totals - (currentMacros ?: Macros())
+                    var rank = score(kcal, totals, currentMacros == null)
+                    var best = current
+                    var bestMacros = totals
+                    val currentKey = key(current.recipeTitle)
+                    val occupied = (saved + chosen.filterIndexed { i, _ -> i != index }).mapTo(mutableSetOf()) { key(it.recipeTitle) }
+                    for (recipe in candidates[current.mealType].orEmpty()) {
+                        checkActive()
+                        val candidateKey = key(recipe.title)
+                        if (recipe.id != current.recipeId && (candidateKey in occupied ||
+                            (elsewhere(candidateKey) && (!allowRepeats || !elsewhere(currentKey))))) continue
+                        for (portion in portionSizes) {
+                            val cal = (recipe.calories * portion).roundToInt()
+                            val energy = baseKcal + cal
+                            if (abs(energy - target) > energyGuard) continue
+                            val comparable = baseMacros + (recipeMacros(recipe, portion) ?: continue)
+                            val option = score(energy, comparable, false)
+                            if (option + 1e-6 < rank) {
+                                rank = option
+                                best = current.copy(recipeId = recipe.id, recipeTitle = recipe.title,
+                                    servings = portion, calories = cal)
+                                bestMacros = comparable
+                            }
+                        }
+                    }
+                    chosen[index] = best
+                    kcal = baseKcal + best.calories
+                    totals = bestMacros
+                }
+            }
+            if (abs(kcal - target) > 25) far[date] = kcal else far.remove(date)
+            chosen.forEach { seen.getOrPut(key(it.recipeTitle)) { mutableSetOf() }.add(date) }
+            replacements += chosen
+        }
+        return draft.copy(meals = replacements, farFromTargetByDay = far)
+    }
+
     private class OptionOrder(
         private val low: Long, private val high: Long, private val expectedLater: Long, private val target: Long
     ) : Comparator<DayOption> {
@@ -481,19 +612,27 @@ object LocalFourMealPlanner {
         (listOf(RecipeCategories.normalized(title)) + previous).filter { it.isNotBlank() }
             .distinct().take(REDO_HISTORY_SIZE)
 
-    private fun recipeSlots(category: String): Set<String> = category.split(categorySeparator).mapNotNull { part ->
-        val tag = RecipeCategories.normalized(part).trim('"', '[', ']').trim()
-        when {
-            secondBreakfast.containsMatchIn(tag) -> "II śniadanie"
-            tag.contains("sniadan") || tag.contains("breakfast") ||
-                RecipeCategories.canonical(tag) == "Śniadanie" -> "Śniadanie"
-            tag.contains("obiad") || tag.contains("lunch") || mainMealTags.containsMatchIn(tag) ||
-                RecipeCategories.canonical(tag) == "Obiad" -> "Obiad"
-            tag.contains("kolac") || tag.contains("dinner") || tag.contains("supper") ||
-                RecipeCategories.canonical(tag) == "Kolacja" -> "Kolacja"
-            tag.contains("przekask") || tag.contains("snack") ||
-                RecipeCategories.canonical(tag) == "Przekąska" -> "II śniadanie"
-            else -> null
+    private val sourcePrefix = Regex("""^(?:cookidoo|thermomix|instagram|pdf|app):\s*""")
+
+    // Category names, not title or incidental substrings, determine the assigned slot.
+    // For old multi-tag imports the first explicit meal type is the primary one.
+    internal fun primarySlot(category: String): String? {
+        val tags = category.split(categorySeparator).map {
+            RecipeCategories.normalized(it).trim('"', '[', ']').trim().replaceFirst(sourcePrefix, "").trim()
         }
-    }.toSet()
+        val explicit = tags.firstNotNullOfOrNull { tag ->
+            when {
+                secondBreakfast.matches(tag) -> "II śniadanie"
+                tag in setOf("sniadanie", "sniadania", "breakfast", "breakfasts", "brunch") -> "Śniadanie"
+                tag in setOf("obiad", "obiady", "lunch", "lunches") -> "Obiad"
+                tag in setOf("kolacja", "kolacje", "dinner", "dinners", "supper") -> "Kolacja"
+                tag in setOf("przekaska", "przekaski", "przekasek", "snack", "snacks", "podwieczorek",
+                    "deser", "desery", "dessert", "desserts") -> "Przekąska"
+                else -> null
+            }
+        }
+        return explicit ?: tags.firstOrNull { mainMealTags.matches(it) }?.let { "Obiad" }
+    }
+
+    private fun recipeSlots(category: String): Set<String> = primarySlot(category)?.let { setOf(it) }.orEmpty()
 }

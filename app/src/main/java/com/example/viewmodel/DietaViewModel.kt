@@ -560,8 +560,15 @@ class DietaViewModel internal constructor(
     fun generateAiMultiDayPlan(startDay: String, days: Int, allowRepeats: Boolean = LocalFourMealPlanner.DEFAULT_ALLOW_REPEATS) =
         generateLocalMealPlan(startDay, days, allowRepeats)
 
+    private fun plannerMacroGoals(profile: UserProfileEntity?) = LocalFourMealPlanner.Macros(
+        profile?.targetProtein?.coerceAtLeast(0)?.toDouble() ?: 0.0,
+        profile?.targetCarbs?.coerceAtLeast(0)?.toDouble() ?: 0.0,
+        profile?.targetFat?.coerceAtLeast(0)?.toDouble() ?: 0.0,
+    )
+
     private data class LocalPlannerSnapshot(
         val target: Int,
+        val macroGoals: LocalFourMealPlanner.Macros,
         val recipes: List<RecipeEntity>,
         val ingredients: List<RecipeIngredientEntity>,
         val meals: List<MealPlanEntity>,
@@ -592,7 +599,8 @@ class DietaViewModel internal constructor(
                         val history = rotation.all.mapNotNull { (key, value) ->
                             (value as? String)?.let { key to LocalFourMealPlanner.readRotationHistory(it) }
                         }.toMap()
-                        val target = (dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1)
+                        val profile = dao.profileForPlanner()
+                        val target = (profile?.targetCalories ?: 2000).coerceAtLeast(1)
                         val meals = dao.mealsForPlanner(firstDay, throughDay)
                         val recipes = dao.recipesForPlanner()
                         val occupiedIds = meals.mapTo(mutableSetOf()) { it.recipeId }
@@ -603,7 +611,7 @@ class DietaViewModel internal constructor(
                         }.map { it.id }.toMutableSet()
                         meals.filter { it.id > 0L }.forEach { neededIds += -it.id }
                         val rows = neededIds.toList().chunked(400).flatMap { dao.plannerIngredientsByIds(it) }
-                        LocalPlannerSnapshot(target, recipes, rows, meals, paused) to history
+                        LocalPlannerSnapshot(target, plannerMacroGoals(profile), recipes, rows, meals, paused) to history
                     }
                 } ?: run {
                     _mealPlanError.value = "Nie udało się wczytać przepisów na czas. Jadłospis nie został zmieniony."
@@ -618,9 +626,10 @@ class DietaViewModel internal constructor(
                     val quick = LocalFourMealPlanner.generateQuick(start, days, snapshot.recipes, snapshot.meals,
                         snapshot.target, snapshot.paused, history, allowRepeats, byRecipe,
                         checkActive = { scope.ensureActive() })
+                    val slots = LocalFourMealPlanner.planningSlots(snapshot.recipes)
                     val expectedCount = (0 until days).sumOf { offset ->
                         val date = start.plusDays(offset.toLong())
-                        if (date in snapshot.paused) 0 else LocalFourMealPlanner.missingSlots(date, snapshot.meals).size
+                        if (date in snapshot.paused) 0 else LocalFourMealPlanner.missingSlots(date, snapshot.meals, slots).size
                     }
                     val existingTotals = mutableMapOf<MealPlanEntity, Int>()
                     // On a single day take the quick result if it fills every gap
@@ -658,7 +667,31 @@ class DietaViewModel internal constructor(
                             })
                     }
                     val usedQuick = improved == null || improved.meals.size < quick.meals.size
-                    val draft = if (usedQuick) quick else checkNotNull(improved)
+                    val original = if (usedQuick) quick else checkNotNull(improved)
+                    val recipesByTitle = snapshot.recipes.associateBy { RecipeCategories.normalized(it.title) }
+                    val draft = if (!snapshot.macroGoals.active || original.meals.isEmpty()) original else
+                        withTimeoutOrNull(3_000L) {
+                            val macroScope = coroutineContext
+                            LocalFourMealPlanner.refineMacros(original, snapshot.recipes, snapshot.meals,
+                                snapshot.target, snapshot.macroGoals,
+                                existingMacros = { meal ->
+                                    val recipe = byId[meal.recipeId] ?: recipesByTitle[RecipeCategories.normalized(meal.recipeTitle)]
+                                    val overrides = byRecipe[-meal.id].orEmpty()
+                                    if (overrides.isEmpty()) LocalFourMealPlanner.recipeMacros(recipe, meal.servings)
+                                    else {
+                                        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
+                                            meal, recipe, recipe?.let { byRecipe[it.id] }.orEmpty() + overrides)
+                                        val protein = nutrition.protein
+                                        val carbs = nutrition.carbs
+                                        val fat = nutrition.fat
+                                        if (!nutrition.isPartial && protein != null && carbs != null && fat != null)
+                                            LocalFourMealPlanner.Macros(protein.toDouble(), carbs.toDouble(), fat.toDouble())
+                                        else null
+                                    }
+                                },
+                                history = history, allowRepeats = allowRepeats, structured = byRecipe,
+                                checkActive = { macroScope.ensureActive() })
+                        } ?: original
                     if (draft.meals.isEmpty()) Triple(draft, usedQuick, true) else {
                         // Ingredient rechecking is useful but must not discard a valid plan.
                         // Recipe totals used in the picker remain the fallback.
@@ -702,8 +735,10 @@ class DietaViewModel internal constructor(
                                     LegacyPlanDates.knownDate(it)?.let { date -> date in relatedDates } == true
                                 }.sortedBy { it.id }
                                 db.withTransaction {
+                                    val currentProfile = dao.profileForPlanner()
                                     require(currentlyPaused == snapshot.paused &&
-                                        (dao.calorieTargetForPlanner() ?: 2000).coerceAtLeast(1) == target &&
+                                        (currentProfile?.targetCalories ?: 2000).coerceAtLeast(1) == target &&
+                                        plannerMacroGoals(currentProfile) == snapshot.macroGoals &&
                                         relevant(dao.mealsForPlanner(startDay, start.plusDays(days - 1L).toString())) == relevant(snapshot.meals) &&
                                         ids.all { id -> expected[id]?.let {
                                             LocalFourMealPlanner.sameRecipeForSave(it, dao.recipeById(id))
@@ -732,17 +767,17 @@ class DietaViewModel internal constructor(
                 }
                 val notices = mutableListOf<String>()
                 if (generation.skippedRepeatsBySlot.isNotEmpty()) {
-                    val slots = LocalFourMealPlanner.SLOTS.mapNotNull { slot ->
+                    val slots = LocalFourMealPlanner.PLAN_SLOTS.mapNotNull { slot ->
                         generation.skippedRepeatsBySlot[slot]?.let { count -> if (count == 1) slot else "$slot × $count" }
                     }.joinToString()
                     notices += "Bez powtórek: pozostawiono puste miejsca ($slots). Możesz wybrać przepis ręcznie lub zezwolić na powtórki."
                 }
                 if (generation.noRecipeBySlot.isNotEmpty()) {
-                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
+                    val slots = LocalFourMealPlanner.PLAN_SLOTS.filter { it in generation.noRecipeBySlot }.joinToString()
                     notices += "Nie znaleziono pełnych potraw przypisanych do: $slots. Sprawdź kategorie przepisów; pojedynczych produktów nie dodajemy."
                 }
                 if (generation.missingCaloriesBySlot.isNotEmpty()) {
-                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.missingCaloriesBySlot }.joinToString()
+                    val slots = LocalFourMealPlanner.PLAN_SLOTS.filter { it in generation.missingCaloriesBySlot }.joinToString()
                     notices += "Potrawy są przypisane, ale brak kalorii na porcję: $slots."
                 }
                 if (generation.deferredCaloriesBySlot.isNotEmpty()) {
@@ -750,7 +785,7 @@ class DietaViewModel internal constructor(
                         "Możesz uzupełnić wartości w Przepisach."
                 }
                 if (generation.constrainedRepeatSlots.isNotEmpty()) {
-                    val slots = LocalFourMealPlanner.SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()
+                    val slots = LocalFourMealPlanner.PLAN_SLOTS.filter { it in generation.constrainedRepeatSlots }.joinToString()
                     notices += "Powtórzono przepis ($slots), bo zabrakło pasującego dania bez powtórki."
                 }
                 if (generation.farFromTargetByDay.isNotEmpty()) {
@@ -764,8 +799,30 @@ class DietaViewModel internal constructor(
                 if (!refreshedNutrition) {
                     notices += "Zapisano z wartościami przepisów bez ponownego przeliczenia składników."
                 }
+                if (days == 1 && generation.meals.isNotEmpty() && snapshot.macroGoals.active) {
+                    val gross = withContext(Dispatchers.Default) {
+                        val recipeIds = snapshot.recipes.associateBy { it.id }
+                        val recipeTitles = snapshot.recipes.associateBy { RecipeCategories.normalized(it.title) }
+                        val overriddenMeals = snapshot.ingredients.filter { it.recipeId < 0 }.mapTo(mutableSetOf()) { -it.recipeId }
+                        val dayMeals = snapshot.meals.filter { LegacyPlanDates.knownDate(it) == start } + generation.meals
+                        val known = dayMeals.mapNotNull { meal ->
+                            if (meal.id in overriddenMeals) null else LocalFourMealPlanner.recipeMacros(
+                                recipeIds[meal.recipeId] ?: recipeTitles[RecipeCategories.normalized(meal.recipeTitle)], meal.servings)
+                        }
+                        if (known.isEmpty()) null else known.fold(LocalFourMealPlanner.Macros(), LocalFourMealPlanner.Macros::plus) to
+                            (known.size < dayMeals.size)
+                    }
+                    gross?.let { (value, partial) ->
+                        val goal = snapshot.macroGoals
+                        val parts = listOf("B" to (value.protein to goal.protein), "W" to (value.carbs to goal.carbs),
+                            "T" to (value.fat to goal.fat)).filter { it.second.second > 0 }.joinToString(" · ") {
+                            (label, values) -> "$label ${values.first.roundToInt()}/${values.second.roundToInt()} g"
+                        }
+                        notices += "Makro z zapisanych danych: $parts${if (partial) " (niepełne)" else ""}."
+                    }
+                }
                 val summary = when (generation.meals.size) {
-                    0 -> if (notices.isEmpty()) "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."
+                    0 -> if (notices.isEmpty()) "Wszystkie wybrane pory posiłków są już zaplanowane na wybrane dni."
                          else "Nie dodano żadnej potrawy."
                     1 -> "Dodano 1 potrawę do jadłospisu."
                     else -> "Dodano potrawy do jadłospisu: ${generation.meals.size}."

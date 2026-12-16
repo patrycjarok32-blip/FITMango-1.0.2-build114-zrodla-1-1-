@@ -348,6 +348,9 @@ interface DietaDao {
     @Query("SELECT targetCalories FROM user_profile WHERE id = 1")
     suspend fun calorieTargetForPlanner(): Int?
 
+    @Query("SELECT * FROM user_profile WHERE id = 1")
+    suspend fun profileForPlanner(): UserProfileEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveUserProfile(profile: UserProfileEntity)
 

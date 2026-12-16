@@ -12,12 +12,48 @@ class LocalFourMealPlannerTest {
         RecipeEntity(id = 1, title = "Owsianka", description = "", ingredients = "Płatki, mleko", instructions = "",
             calories = 400, protein = 20, carbs = 50, fat = 12, category = "Breakfast"),
         RecipeEntity(id = 2, title = "Kanapki", description = "", ingredients = "Chleb, twaróg", instructions = "",
-            calories = 250, protein = 12, carbs = 32, fat = 8, category = "Snack"),
+            calories = 250, protein = 12, carbs = 32, fat = 8, category = "II śniadanie"),
         RecipeEntity(id = 3, title = "Ryż", description = "", ingredients = "Ryż, warzywa", instructions = "",
             calories = 600, protein = 25, carbs = 80, fat = 12, category = "Lunch"),
         RecipeEntity(id = 4, title = "Sałatka", description = "", ingredients = "Sałata, fasola", instructions = "",
             calories = 400, protein = 20, carbs = 30, fat = 15, category = "Dinner")
     )
+
+    @Test fun breakfastAndDinnerDoNotLeakAcrossSlotsAndSnackHasItsOwnSlot() {
+        val breakfast = recipes[0].copy(category = "Śniadania / Lunch", title = "Śniadanie z dodatkowym tagiem")
+        val snack = recipes[1].copy(category = "Przekąski / Kolacja", title = "Przekąska z dodatkowym tagiem")
+        val lunch = recipes[2].copy(category = "Cookidoo: Obiad")
+        val dinner = recipes[3].copy(category = "Kolacje")
+        val lib = listOf(breakfast, snack, lunch, dinner)
+        val expected = mapOf("Śniadanie" to breakfast.id, "Obiad" to lunch.id, "Przekąska" to snack.id, "Kolacja" to dinner.id)
+        assertEquals(expected, LocalFourMealPlanner.generateQuick(start, 1, lib, emptyList(), 1700).meals
+            .associate { it.mealType to it.recipeId })
+        assertEquals(expected, LocalFourMealPlanner.generateDetailed(start, 1, lib, emptyList(), 1700).meals
+            .associate { it.mealType to it.recipeId })
+        assertNull(LocalFourMealPlanner.primarySlot("Lunchbox ideas"))
+        assertEquals("Kolacja", LocalFourMealPlanner.primarySlot("Dania główne / Kolacja"))
+    }
+
+    @Test fun macroPassUsesSavedProteinAndChoosesProteinRichLunchWithoutChangingCaloriesOrCategory() {
+        val lunch = recipes[2].copy(calories = 500, protein = 15, carbs = 45, fat = 10)
+        val proteinLunch = lunch.copy(id = 90L, title = "Kurczak z fasolą", protein = 54)
+        val wrongCategory = proteinLunch.copy(id = 91L, title = "Mocna kolacja", category = "Kolacja", protein = 68)
+        val already = listOf("Śniadanie", "II śniadanie", "Kolacja").mapIndexed { idx, slot ->
+            MealPlanEntity(id = 10L + idx, dayOfWeek = start.toString(), mealType = slot,
+                recipeTitle = "Zapisano $idx", calories = 400, isCompleted = true)
+        }
+        val bare = LocalFourMealPlanner.generateQuick(start, 1, listOf(lunch), already, 1700)
+        assertEquals(lunch.id, bare.meals.single().recipeId)
+        val result = LocalFourMealPlanner.refineMacros(bare, listOf(lunch, proteinLunch, wrongCategory),
+            already, 1700, LocalFourMealPlanner.Macros(protein = 114.0),
+            existingMacros = { LocalFourMealPlanner.Macros(protein = 20.0) },
+            history = emptyMap(), allowRepeats = false, structured = emptyMap())
+        val selected = result.meals.single()
+        assertEquals("Obiad", selected.mealType)
+        assertEquals(proteinLunch.id, selected.recipeId)
+        assertEquals(500, selected.calories)
+        assertEquals(114.0, 60.0 + LocalFourMealPlanner.recipeMacros(proteinLunch, selected.servings)!!.protein, .001)
+    }
 
     @Test fun generatesFourSavedRecipesForOneThreeAndSevenDays() {
         for (days in listOf(1, 3, 7)) {

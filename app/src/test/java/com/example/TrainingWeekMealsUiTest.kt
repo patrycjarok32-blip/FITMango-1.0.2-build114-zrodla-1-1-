@@ -438,6 +438,39 @@ class TrainingWeekMealsUiTest {
         assertTrue(saved.all { it.calories > 0 })
     }
 
+    @Test fun generateUsesSavedProteinGoalAndNeverBorrowsFromDinner() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now().toString()
+        val expected = runBlocking(Dispatchers.IO) {
+            dao.saveUserProfile(com.example.data.UserProfileEntity(targetCalories = 1700, targetProtein = 114,
+                targetCarbs = 0, targetFat = 0))
+            val base = RecipeEntity(title = "Zapisane śniadanie", description = "", ingredients = "Mleko, płatki",
+                instructions = "", calories = 400, protein = 20, carbs = 35, fat = 10, category = "Śniadanie")
+            val baseId = dao.insertRecipe(base)
+            listOf("Śniadanie", "II śniadanie", "Kolacja").forEach { slot ->
+                dao.insertMealPlan(MealPlanEntity(dayOfWeek = today, mealType = slot,
+                    recipeId = baseId, recipeTitle = base.title, calories = 400))
+            }
+            val low = base.copy(title = "Sałatka z makaronem", category = "Obiad", calories = 500, protein = 15)
+            dao.insertRecipe(low)
+            dao.insertRecipe(low.copy(title = "Kolacja białkowa", category = "Kolacja / Obiad", protein = 57))
+            dao.insertRecipe(low.copy(title = "Kurczak z fasolą", protein = 54))
+        }
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        waitFor(hasText("Brakuje: Obiad."))
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        waitFor(hasText("B 114/114 g", substring = true))
+        val saved = runBlocking(Dispatchers.IO) { dao.mealPlansDirect().filter { it.dayOfWeek == today } }
+        assertEquals(4, saved.size)
+        assertEquals(expected, saved.single { it.mealType == "Obiad" }.recipeId)
+        assertEquals(1700, saved.sumOf { it.calories })
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
