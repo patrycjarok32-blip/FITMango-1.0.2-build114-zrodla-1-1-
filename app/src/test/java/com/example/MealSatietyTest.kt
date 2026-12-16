@@ -123,6 +123,26 @@ class MealSatietyTest {
         )).index)
     }
 
+    @Test fun importedIngredientTextCanUseOneMatchingSavedQuantityWithoutChangingTheMeal() {
+        val source = recipe.copy(source = "PDF", ingredients = "Płatki owsiane", carbs = 29)
+        val exact = ingredient.copy(foodName = "PŁATKI OWSIANE", quantity = 50f, grams = 50f, unit = "g")
+        val unrelated = exact.copy(recipeId = 99, quantity = 80f)
+        val context = com.example.viewmodel.MealGlycemicContext
+        assertEquals(55, context.estimateSavedRecipe(source, listOf(exact, unrelated)).index)
+        val half = meal.copy(servings = 0.5f)
+        val snapshot = com.example.viewmodel.MealDetailPresentation.build(half, source, listOf(exact, unrelated))
+        assertNull(snapshot.ingredients.single().quantityForMeal)
+        assertEquals(55, snapshot.glycemic.index)
+        val matched = context.withSavedQuantities(snapshot.ingredients, source, half, listOf(exact))
+        assertEquals(25.0, matched.single().quantityForMeal!!.toDouble(), 0.001)
+        val duplicate = exact.copy(id = 2, quantity = 80f)
+        assertNull(context.estimateSavedRecipe(source, listOf(exact, duplicate)).index)
+        val alternative = source.copy(ingredients = "Płatki owsiane lub jęczmienne")
+        assertNull(context.estimateSavedRecipe(alternative, listOf(exact)).index)
+        val explicit = snapshot.ingredients.single().copy(quantityForMeal = 20f)
+        assertEquals(listOf(explicit), context.withSavedQuantities(listOf(explicit), source, half, listOf(exact)))
+    }
+
     @Test fun nonUpcomingUnexpandedMealStillShowsItsGlycemicEstimate() {
         val planned = meal.copy(isCompleted = false)
         val imported = recipe.copy(source = "PDF", ingredients = "50 g płatków owsianych", carbs = 29)

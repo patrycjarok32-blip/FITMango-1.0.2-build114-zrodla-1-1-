@@ -40,7 +40,9 @@ internal data class MealDetailPresentation(
                 IngredientSubstitutionSupport.ingredientEnergyLabel(it.ingredientName, it.quantityForMeal, it.unit, structured, it.substitution)
             }
             return MealDetailPresentation(scoped, structured, nutrition, resolved, missing, missingMacros, quantity,
-                labels, MealConvenienceSupport.batchPortionWeight(meal.id, scoped))
+                labels, MealConvenienceSupport.batchPortionWeight(meal.id, scoped),
+                MealGlycemicContext.estimateForMeal(resolved, nutrition.carbs.takeUnless { nutrition.isPartial },
+                    recipe, meal, structured))
         }
     }
 }

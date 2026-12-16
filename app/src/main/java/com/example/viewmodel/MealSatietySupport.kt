@@ -119,7 +119,40 @@ internal object MealGlycemicContext {
         val portion = MealPlanEntity(dayOfWeek = "", mealType = "", recipeId = recipe.id,
             recipeTitle = recipe.title, calories = recipe.calories)
         val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, portion, rows)
-        return estimate(ingredients, recipe.carbs.takeIf { it >= 0 })
+        return estimateForMeal(ingredients, recipe.carbs.takeIf { it >= 0 }, recipe, portion, rows)
+    }
+
+    fun estimateForMeal(
+        ingredients: List<ResolvedMealIngredientItem>,
+        mealCarbs: Int?,
+        recipe: RecipeEntity?,
+        meal: MealPlanEntity,
+        rows: List<RecipeIngredientEntity>,
+    ): Result = estimate(withSavedQuantities(ingredients, recipe, meal, rows), mealCarbs)
+
+    // Some imports keep an ingredient name in the text and its quantity in the
+    // matching structured row. Use it only for this estimate, never for saved meals/macros.
+    internal fun withSavedQuantities(
+        ingredients: List<ResolvedMealIngredientItem>,
+        recipe: RecipeEntity?,
+        meal: MealPlanEntity,
+        rows: List<RecipeIngredientEntity>,
+    ): List<ResolvedMealIngredientItem> {
+        if (recipe == null || recipe.id <= 0L || recipe.id != meal.recipeId ||
+            ingredients.none { it.quantityForMeal == null && it.substitution == null }) return ingredients
+        val rowsByName = rows.filter { it.recipeId == recipe.id }
+            .groupBy { RecipeCategories.normalized(it.foodName) }
+        val nameCounts = ingredients.groupingBy { RecipeCategories.normalized(it.ingredientName) }.eachCount()
+        val scale = MealPlannerSupport.safeServings(meal.servings) / RecipePortionSupport.batchSize(recipe)
+        return ingredients.map { item ->
+            if (item.quantityForMeal != null || item.substitution != null) return@map item
+            val name = RecipeCategories.normalized(item.ingredientName)
+            if (name.isBlank() || nameCounts[name] != 1) return@map item
+            val row = rowsByName[name]?.singleOrNull() ?: return@map item
+            val portion = (row.quantity * scale).takeIf { it.isFinite() && it > 0f } ?: return@map item
+            if (row.unit.isBlank()) return@map item
+            item.copy(quantityForMeal = portion, unit = row.unit)
+        }
     }
 
     fun estimate(ingredients: List<ResolvedMealIngredientItem>, mealCarbs: Int?): Result {

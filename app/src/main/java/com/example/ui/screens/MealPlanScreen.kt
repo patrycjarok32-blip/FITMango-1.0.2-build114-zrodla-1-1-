@@ -306,7 +306,8 @@ internal fun MealPlanScreen(
                 val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
                 val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, rows)
-                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.estimate(ingredients, nutrition.carbs.takeUnless { nutrition.isPartial }))
+                meal.id to (estimateMealSatiety(nutrition) to com.example.viewmodel.MealGlycemicContext.estimateForMeal(
+                    ingredients, nutrition.carbs.takeUnless { nutrition.isPartial }, recipe, meal, rows))
             }
         }
     }
