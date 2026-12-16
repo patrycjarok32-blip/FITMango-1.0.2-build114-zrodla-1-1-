@@ -85,6 +85,133 @@ object LocalFourMealPlanner {
         val deferredCaloriesBySlot: Set<String> = emptySet(),
     )
 
+    /** Bounded single-pass picker using saved recipe calories only. No nutrition I/O or
+     * combinations of recipes. Each empty slot gets the best matching valid portion. */
+    internal fun generateQuick(
+        start: LocalDate, days: Int, recipes: List<RecipeEntity>, existing: List<MealPlanEntity>,
+        targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
+        history: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = DEFAULT_ALLOW_REPEATS,
+        ingredientsByRecipe: Map<Long, List<RecipeIngredientEntity>> = emptyMap(),
+        checkActive: () -> Unit = {},
+    ): GenerationResult {
+        require(days in setOf(1, 3, 7))
+        val first = start.minusDays(ROTATION_DAYS)
+        val last = start.plusDays(days - 1L + ROTATION_DAYS)
+        val byDate = existing.mapNotNull { meal ->
+            LegacyPlanDates.knownDate(meal)?.takeIf { it in first..last }?.let { it to meal }
+        }.groupBy({ it.first }, { it.second })
+        val gapsByDate = (0 until days).map { start.plusDays(it.toLong()) }.filterNot { it in pausedDates }
+            .associateWith { missingSlots(byDate[it].orEmpty()) }
+        val wanted = gapsByDate.values.flatten().toSet()
+        if (wanted.isEmpty()) return GenerationResult(emptyList(), emptySet())
+        require(recipes.isNotEmpty()) { "Baza przepisów jest pusta. Dodaj przepisy przed generowaniem jadłospisu." }
+
+        val memo = mutableMapOf<String, Set<String>>()
+        val available = wanted.associateWith { mutableListOf<Candidate>() }
+        val withoutCalories = mutableMapOf<String, Int>()
+        val canonicalTitles = mutableMapOf<Long, String>()
+        for (recipe in recipes) {
+            checkActive()
+            if (recipe.id <= 0 || recipe.title.isBlank()) continue
+            val categories = memo.getOrPut(recipe.category) { recipeSlots(recipe.category) }
+            val matches = categories.filter { it in wanted }
+            if (matches.isEmpty() || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) continue
+            if (recipe.calories <= 0) {
+                matches.forEach { withoutCalories[it] = withoutCalories.getOrDefault(it, 0) + 1 }
+                continue
+            }
+            val key = RecipeCategories.normalized(recipe.title)
+            canonicalTitles[recipe.id] = key
+            val candidate = Candidate(recipe, key, categories,
+                portionSizes.mapNotNull { size ->
+                    (recipe.calories * size).roundToInt().takeIf { it > 0 }?.let { size to it }
+                })
+            matches.forEach { available.getValue(it).add(candidate) }
+        }
+        val seen = mutableMapOf<String, MutableSet<Long>>()
+        byDate.forEach { (date, meals) ->
+            meals.forEach { meal ->
+                val key = canonicalTitles[meal.recipeId] ?: RecipeCategories.normalized(meal.recipeTitle)
+                seen.getOrPut(key) { mutableSetOf() }.add(date.toEpochDay())
+            }
+        }
+        history.forEach { (key, titles) ->
+            val date = MealPlannerSupport.parsePlanDate(key.substringBefore('|'))
+            if (date != null && date in first..last)
+                titles.forEach { seen.getOrPut(it) { mutableSetOf() }.add(date.toEpochDay()) }
+        }
+        val added = mutableListOf<MealPlanEntity>()
+        val forcedRepeats = linkedSetOf<String>()
+        val skipped = mutableMapOf<String, Int>()
+        val noDish = mutableMapOf<String, Int>()
+        val missingCalories = mutableMapOf<String, Int>()
+        val far = linkedMapOf<LocalDate, Long>()
+        val target = targetCalories.coerceAtLeast(1).toLong()
+        data class Pick(val candidate: Candidate, val size: Float, val calories: Int, val repeated: Boolean,
+            val tier: Int, val score: Double)
+        for ((date, gaps) in gapsByDate) {
+            checkActive()
+            if (gaps.isEmpty()) continue
+            val day = date.toEpochDay()
+            val scheduled = byDate[date].orEmpty()
+            val used = scheduled.mapTo(mutableSetOf()) {
+                canonicalTitles[it.recipeId] ?: RecipeCategories.normalized(it.recipeTitle)
+            }
+            var total = scheduled.sumOf { it.calories.coerceAtLeast(0).toLong() }
+            // Don't reserve calories for a slot with no usable dishes.
+            var weight = gaps.filter { available[it].orEmpty().isNotEmpty() }.sumOf { shares[SLOTS.indexOf(it)] }
+            for (slot in gaps) {
+                val candidates = available[slot].orEmpty()
+                if (candidates.isEmpty()) {
+                    val counts = if (slot in withoutCalories) missingCalories else noDish
+                    counts[slot] = counts.getOrDefault(slot, 0) + 1
+                    continue
+                }
+                val share = shares[SLOTS.indexOf(slot)]
+                val ideal = maxOf((target - total) * share / weight.coerceAtLeast(share), target * share * .35)
+                weight -= share
+                var best: Pick? = null
+                for (candidate in candidates) {
+                    checkActive()
+                    val duplicate = candidate.key in used
+                    val nearest = seen[candidate.key]?.minOfOrNull { abs(day - it) }
+                    val repeat = duplicate || (nearest != null && nearest <= ROTATION_DAYS)
+                    if (repeat && !allowRepeats) continue
+                    for ((size, calories) in candidate.portions) {
+                        val tier = when {
+                            duplicate -> 3
+                            !repeat && calories >= ideal * .65 -> 0
+                            repeat && calories >= ideal * .65 -> 1
+                            !repeat -> 1
+                            else -> 2
+                        }
+                        val score = abs(calories - ideal) + abs(size - 1f) * 2.0 +
+                            (if (repeat) 45.0 + (ROTATION_DAYS + 1L - (nearest ?: ROTATION_DAYS)) else 0.0)
+                        val previous = best
+                        if (previous == null || tier < previous.tier || (tier == previous.tier &&
+                                (score < previous.score || (score == previous.score && candidate.recipe.id < previous.candidate.recipe.id)))) {
+                            best = Pick(candidate, size, calories, repeat, tier, score)
+                        }
+                    }
+                }
+                val pick = best
+                if (pick == null) {
+                    skipped[slot] = skipped.getOrDefault(slot, 0) + 1
+                    continue
+                }
+                if (pick.repeated) forcedRepeats += slot
+                val recipe = pick.candidate.recipe
+                added += MealPlanEntity(dayOfWeek = date.toString(), mealType = slot, recipeId = recipe.id,
+                    recipeTitle = recipe.title, servings = pick.size, calories = pick.calories)
+                total += pick.calories
+                used += pick.candidate.key
+                seen.getOrPut(pick.candidate.key) { mutableSetOf() }.add(day)
+            }
+            if (abs(total - target) > 25) far[date] = total
+        }
+        return GenerationResult(added, forcedRepeats, skipped, noDish, far, missingCalories)
+    }
+
     internal fun generateDetailed(start: LocalDate, days: Int, recipes: List<RecipeEntity>,
         existing: List<MealPlanEntity>, targetCalories: Int, pausedDates: Set<LocalDate> = emptySet(),
         generatedHistory: Map<String, List<String>> = emptyMap(), allowRepeats: Boolean = DEFAULT_ALLOW_REPEATS,

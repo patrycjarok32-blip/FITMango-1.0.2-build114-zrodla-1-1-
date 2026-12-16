@@ -382,6 +382,18 @@ class LocalFourMealPlannerTest {
         })
     }
 
+    @Test fun quickPickerPreservesOccupiedSlotsAndSkipsProductsAndBreakDays() {
+        val breakfast = MealPlanEntity(dayOfWeek = start.toString(), mealType = "Śniadanie", recipeTitle = "Zapisany",
+            calories = 450, isCompleted = true)
+        val product = recipes[1].copy(id = 777, source = QuickUseSupport.PRODUCT_SOURCE, calories = 400)
+        val quick = LocalFourMealPlanner.generateQuick(start, 3, recipes + product, listOf(breakfast), 1700,
+            pausedDates = setOf(start.plusDays(1)))
+        val first = quick.meals.filter { it.dayOfWeek == start.toString() }
+        assertEquals(setOf("II śniadanie", "Obiad", "Kolacja"), first.map { it.mealType }.toSet())
+        assertTrue(quick.meals.none { it.recipeId == product.id || it.dayOfWeek == start.plusDays(1).toString() })
+        assertTrue(kotlin.math.abs(first.sumOf { it.calories } + breakfast.calories - 1700) <= 25)
+    }
+
     @Test fun expiredInferenceBudgetDoesNotDiscardReadyDishesOrInventCalories() {
         val unpricedBreakfast = recipes[0].copy(id = 90L, title = "Owsianka bez kalorii", calories = 0)
         val unpricedDinner = recipes[3].copy(calories = 0)

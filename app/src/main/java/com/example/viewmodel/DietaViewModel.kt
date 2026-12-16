@@ -75,7 +75,13 @@ data class ParsedRecipe(
     val sourcePageOrChunk: String = ""
 )
 
-class DietaViewModel(application: Application) : AndroidViewModel(application) {
+class DietaViewModel internal constructor(
+    application: Application,
+    private val plannerSearchMillis: Long,
+    private val plannerRefreshMillis: Long,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, 7_000L, 2_000L)
+
     val usability = UsabilityPreferences(application)
     internal val dietBreaks = DietBreakStore(application)
     private val shoppingMutex = Mutex()
@@ -604,15 +610,28 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val (snapshot, history) = input
-                val generation = withTimeoutOrNull(15_000L) {
-                    withContext(Dispatchers.Default) {
-                        val scope = coroutineContext
-                        val byId = snapshot.recipes.associateBy { it.id }
-                        val byRecipe = snapshot.ingredients.groupBy { it.recipeId }
+                val (generation, usedQuickPlan, refreshedNutrition) = withContext(Dispatchers.Default) {
+                    val byId = snapshot.recipes.associateBy { it.id }
+                    val byRecipe = snapshot.ingredients.groupBy { it.recipeId }
+                    val scope = coroutineContext
+                    // Keep a viable plan before attempting optional work that can time out.
+                    val quick = LocalFourMealPlanner.generateQuick(start, days, snapshot.recipes, snapshot.meals,
+                        snapshot.target, snapshot.paused, history, allowRepeats, byRecipe,
+                        checkActive = { scope.ensureActive() })
+                    val expectedCount = (0 until days).sumOf { offset ->
+                        val date = start.plusDays(offset.toLong())
+                        if (date in snapshot.paused) 0 else LocalFourMealPlanner.missingSlots(date, snapshot.meals).size
+                    }
+                    val existingTotals = mutableMapOf<MealPlanEntity, Int>()
+                    // On a single day take the quick result if it fills every gap
+                    // and is already close to target. Otherwise attempt the fuller search.
+                    val skipFullSearch = expectedCount == 0 ||
+                        (days == 1 && quick.meals.size == expectedCount && quick.farFromTargetByDay.isEmpty())
+                    val improved = if (skipFullSearch) null else withTimeoutOrNull(plannerSearchMillis) {
+                        val searchScope = coroutineContext
                         val unitCalories = mutableMapOf<Long, Int>()
-                        val existingTotals = mutableMapOf<MealPlanEntity, Int>()
                         val startedAt = android.os.SystemClock.elapsedRealtime()
-                        val draft = LocalFourMealPlanner.generateDetailed(start, days, snapshot.recipes, snapshot.meals,
+                        LocalFourMealPlanner.generateDetailed(start, days, snapshot.recipes, snapshot.meals,
                             snapshot.target, snapshot.paused, history, allowRepeats,
                             ingredientsByRecipe = byRecipe,
                             existingCalories = { meal ->
@@ -633,34 +652,40 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 (onePortion * servings).roundToInt()
                             },
-                            checkActive = { scope.ensureActive() },
+                            checkActive = { searchScope.ensureActive() },
                             canInferCalories = { hasReadyDish ->
                                 android.os.SystemClock.elapsedRealtime() - startedAt < (if (hasReadyDish) 1_500L else 4_000L)
                             })
-                        if (draft.meals.isEmpty()) draft else {
-                            // Recompute nutrition only for the selected recipes. The quick search
-                            // does not need to evaluate all possible ingredient substitutions.
+                    }
+                    val usedQuick = improved == null || improved.meals.size < quick.meals.size
+                    val draft = if (usedQuick) quick else checkNotNull(improved)
+                    if (draft.meals.isEmpty()) Triple(draft, usedQuick, true) else {
+                        // Ingredient rechecking is useful but must not discard a valid plan.
+                        // Recipe totals used in the picker remain the fallback.
+                        val selected = withTimeoutOrNull(plannerRefreshMillis) {
+                            val refreshScope = coroutineContext
                             val selectedIds = draft.meals.map { it.recipeId }.distinct()
-                            val selectedRows = withContext(Dispatchers.IO) { dao.plannerIngredientsByIds(selectedIds) }
+                            val rows = withContext(Dispatchers.IO) { dao.plannerIngredientsByIds(selectedIds) }
                                 .groupBy { it.recipeId }
-                            val selected = draft.meals.map { meal ->
+                            draft.meals.map { meal ->
+                                refreshScope.ensureActive()
                                 val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(
-                                    meal, byId[meal.recipeId], selectedRows[meal.recipeId].orEmpty())
+                                    meal, byId[meal.recipeId], rows[meal.recipeId].orEmpty())
                                 meal.copy(calories = nutrition.calories ?: meal.calories)
                             }
+                        }
+                        if (selected == null) Triple(draft, usedQuick, false) else {
                             val far = draft.farFromTargetByDay.toMutableMap()
-                            val savedByDate = existingTotals.entries.groupBy { LegacyPlanDates.knownDate(it.key) }
+                            val savedByDate = snapshot.meals.groupBy { LegacyPlanDates.knownDate(it) }
                             selected.groupBy { java.time.LocalDate.parse(it.dayOfWeek) }.forEach { (date, meals) ->
-                                val total = meals.sumOf { it.calories.toLong() } + savedByDate[date].orEmpty().sumOf { it.value.toLong() }
+                                val total = meals.sumOf { it.calories.toLong() } + savedByDate[date].orEmpty().sumOf {
+                                    (if (usedQuick) it.calories else existingTotals[it] ?: it.calories).coerceAtLeast(0).toLong()
+                                }
                                 if (kotlin.math.abs(total - snapshot.target) > 25) far[date] = total else far.remove(date)
                             }
-                            draft.copy(meals = selected, farFromTargetByDay = far)
+                            Triple(draft.copy(meals = selected, farFromTargetByDay = far), usedQuick, true)
                         }
                     }
-                } ?: run {
-                    _mealPlanError.value = "Dobieranie potraw trwało za długo. Nic nie zapisano." +
-                        if (days > 1) " Spróbuj uzupełnić jeden dzień." else ""
-                    return@launch
                 }
                 val target = snapshot.target
                 if (generation.meals.isNotEmpty()) {
@@ -732,7 +757,12 @@ class DietaViewModel(application: Application) : AndroidViewModel(application) {
                     val totals = generation.farFromTargetByDay.entries.joinToString("; ") { (date, kcal) ->
                         if (days == 1) "$kcal kcal" else "${date.dayOfMonth}.${date.monthValue}: $kcal kcal"
                     }
-                    notices += "W planie: $totals przy celu $target kcal. Z dostępnych potraw i porcji nie udało się zbliżyć do celu."
+                    notices += "W planie: $totals przy celu $target kcal." +
+                        if (usedQuickPlan) " Użyto uproszczonego doboru." else
+                            " Z dostępnych potraw i porcji nie udało się zbliżyć do celu."
+                }
+                if (!refreshedNutrition) {
+                    notices += "Zapisano z wartościami przepisów bez ponownego przeliczenia składników."
                 }
                 val summary = when (generation.meals.size) {
                     0 -> if (notices.isEmpty()) "Wszystkie cztery pory posiłków są już zaplanowane na wybrane dni."

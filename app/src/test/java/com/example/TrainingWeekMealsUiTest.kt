@@ -411,6 +411,33 @@ class TrainingWeekMealsUiTest {
         assertTrue(runBlocking(Dispatchers.IO) { dao.mealPlansDirect() }.isEmpty())
     }
 
+    @Test fun pressingGenerateSavesTheQuickPlanWhenOptionalWorkHasNoTimeLeft() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        val today = LocalDate.now().toString()
+        val categories = listOf("Śniadanie", "II śniadanie", "Obiad", "Kolacja")
+        val ids = runBlocking(Dispatchers.IO) {
+            categories.mapIndexed { index, category ->
+                dao.insertRecipe(RecipeEntity(title = "Domowe danie $index", description = "",
+                    ingredients = "Ryż, brokuł", instructions = "", calories = 90,
+                    protein = 4, carbs = 10, fat = 3, category = category))
+            }
+        }
+        // Budget 0 deterministically simulates a timeout of both optional stages.
+        val vm = DietaViewModel(app, 0L, 0L).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
+        compose.onNodeWithTag("planner_generate_local").performClick()
+        compose.onNodeWithText("Uzupełnij ten dzień").performClick()
+        waitFor(hasText("Zapisano z wartościami przepisów bez ponownego przeliczenia składników.", substring = true))
+        compose.onNodeWithTag("planner_generation_progress").assertDoesNotExist()
+        val saved = runBlocking(Dispatchers.IO) { dao.mealPlansDirect().filter { it.dayOfWeek == today } }
+        assertEquals(categories.toSet(), saved.map { it.mealType }.toSet())
+        assertEquals(ids.toSet(), saved.map { it.recipeId }.toSet())
+        assertTrue(saved.all { it.calories > 0 })
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) {
         compose.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
