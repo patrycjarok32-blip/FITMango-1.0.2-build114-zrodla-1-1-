@@ -148,6 +148,7 @@ internal fun MealSatietyEstimateLine(
     estimate: MealSatietyEstimate?,
     modifier: Modifier = Modifier,
     glycemic: com.example.viewmodel.MealGlycemicContext.Result? = null,
+    plannedTimeRange: String? = null,
 ) {
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -167,7 +168,20 @@ internal fun MealSatietyEstimateLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        glycemic?.let { MealGlycemicEstimateLine(it, showDetails = true) }
+        if (estimate != null && plannedTimeRange != null) {
+            com.example.viewmodel.MealSatietyClock.plannedHungerHint(plannedTimeRange, estimate)?.let {
+                Text(it, modifier = Modifier.testTag("planned_hunger_window"),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        glycemic?.let {
+            MealGlycemicEstimateLine(it, showDetails = true)
+            if (it.index != null) {
+                Text("IG opisuje wpływ potrawy na glukozę, nie wyznacza godziny głodu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -225,7 +239,8 @@ internal fun MealSatietyCountdown(
         if (finishedAt != null) {
             Text("Koniec posiłku: ${clock.timeLabel(finishedAt, zone)}", style = MaterialTheme.typography.bodyMedium)
             if (estimate != null) {
-                Text("Orientacyjnie: ${clock.window(finishedAt, estimate, zone)}", style = MaterialTheme.typography.bodyMedium)
+                Text("Głód może wrócić ok. ${clock.window(finishedAt, estimate, zone)}",
+                    modifier = Modifier.testTag("actual_hunger_window"), style = MaterialTheme.typography.bodyMedium)
                 clock.remaining(finishedAt, estimate, now)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }

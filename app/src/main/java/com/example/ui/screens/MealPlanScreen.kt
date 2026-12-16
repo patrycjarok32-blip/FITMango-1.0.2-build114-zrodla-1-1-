@@ -618,6 +618,12 @@ internal fun MealPlanScreen(
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         renderSatietyClock(true)
+                        if (clockFinishedAt != null && clockEstimate != null && clockNow != null &&
+                            (MealSatietyClock.upperLimitMinutesLeft(clockFinishedAt, clockEstimate, clockNow) ?: 0) > 0) {
+                            Text("Głód może wrócić ok. ${MealSatietyClock.window(clockFinishedAt, clockEstimate, java.time.ZoneId.systemDefault())}",
+                                modifier = Modifier.testTag("meal_satiety_day_hunger_window"),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (eatenMeals.isNotEmpty()) {
                         TextButton(onClick = { showEatenHistory = true }, modifier = Modifier.testTag("meal_satiety_day_details")) {
@@ -2120,7 +2126,7 @@ internal fun PlannedMealDetailCard(
             detail?.let { current ->
                 if (isUpcoming || expanded) {
                     MealSatietyEstimateLine(estimateMealSatiety(current.nutrition),
-                        Modifier.padding(vertical = 2.dp), current.glycemic)
+                        Modifier.padding(vertical = 2.dp), current.glycemic, plannedTimeRange = timeRange)
                 } else {
                     com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
                         Modifier.padding(vertical = 2.dp))

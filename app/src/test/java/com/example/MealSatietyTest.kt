@@ -162,6 +162,31 @@ class MealSatietyTest {
         compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
     }
 
+    @Test fun plannedHungerWindowUsesAnExplicitlyConditionalEndAndHandlesMidnight() {
+        val estimate = MealSatietyEstimate(150, 240, 475, 29)
+        assertEquals("Jeśli skończysz o 09:30: głód może wrócić ok. 12:00–13:30.",
+            MealSatietyClock.plannedHungerHint("08:00 - 09:30", estimate))
+        assertEquals("Jeśli skończysz o 23:00: głód może wrócić ok. 01:30 (następnego dnia)–03:00 (następnego dnia).",
+            MealSatietyClock.plannedHungerHint("22:00–23:00", estimate))
+        assertNull(MealSatietyClock.plannedHungerHint("08:00", estimate))
+    }
+
+    @Test fun eatenWindowUsesRecordedEndAndNeverAppearsWithoutIt() {
+        val zone = java.time.ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-12-07T09:10:00Z").toEpochMilli()
+        val estimate = MealSatietyEstimate(150, 240, 475, 29)
+        val finished = androidx.compose.runtime.mutableStateOf<Long?>(null)
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.MealSatietyCountdown(finished.value, estimate, start + 60_000L,
+                    { _, _, _ -> }, zone)
+            }
+        }
+        compose.onNodeWithTag("actual_hunger_window").assertDoesNotExist()
+        compose.runOnIdle { finished.value = start }
+        compose.onNodeWithText("Głód może wrócić ok. 11:40–13:10").assertExists()
+    }
+
     @Test fun countdownUsesEndTimeAndDoesNotInventOneForOlderMeals() {
         val clock = com.example.viewmodel.MealSatietyClock
         val zone = java.time.ZoneId.of("UTC")

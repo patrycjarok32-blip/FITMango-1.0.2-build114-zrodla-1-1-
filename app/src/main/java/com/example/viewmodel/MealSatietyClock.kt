@@ -36,6 +36,18 @@ internal object MealSatietyClock {
         return label(from) + "–" + label(until)
     }
 
+    private val scheduleRange = Regex("""^\s*(?:[01]?\d|2[0-3]):[0-5]\d\s*[-–—]\s*([01]?\d|2[0-3]):([0-5]\d)\s*$""")
+
+    // Use a scheduled end as an explicitly conditional example, never as a logged finish time.
+    fun plannedHungerHint(schedule: String, estimate: MealSatietyEstimate): String? {
+        val match = scheduleRange.matchEntire(schedule) ?: return null
+        val endMinutes = match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()
+        fun label(minutes: Int): String = LocalTime.ofSecondOfDay((minutes % 1440) * 60L).format(timeFormat) +
+            if (minutes >= 1440) " (następnego dnia)" else ""
+        return "Jeśli skończysz o ${label(endMinutes)}: głód może wrócić ok. " +
+            "${label(endMinutes + estimate.minimumMinutes)}–${label(endMinutes + estimate.maximumMinutes)}."
+    }
+
     fun latestFinished(meals: List<MealPlanEntity>, date: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): MealPlanEntity? =
         meals.asSequence().filter { meal ->
             val finishedAt = meal.completedAtMillis
