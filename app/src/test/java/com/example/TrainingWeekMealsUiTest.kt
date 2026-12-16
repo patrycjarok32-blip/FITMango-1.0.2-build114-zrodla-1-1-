@@ -307,7 +307,7 @@ class TrainingWeekMealsUiTest {
 
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag("planner_generate_local"))
         compose.onNodeWithTag("planner_generate_local").performClick()
-        waitFor(hasText("Na ten dzień wszystkie cztery pory są już uzupełnione."))
+        waitFor(hasText("Na ten dzień wszystkie pory są już uzupełnione."))
         compose.onNodeWithText("Uzupełnij ten dzień").assertIsNotEnabled()
     }
 

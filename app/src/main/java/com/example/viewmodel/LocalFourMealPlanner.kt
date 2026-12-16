@@ -491,7 +491,8 @@ object LocalFourMealPlanner {
                 seen[title].orEmpty().any { abs(it.toEpochDay() - date.toEpochDay()) <= ROTATION_DAYS } ||
                     future[title].orEmpty().any { abs(LocalDate.parse(it.dayOfWeek).toEpochDay() - date.toEpochDay()) <= ROTATION_DAYS }
             var kcal = (saved + chosen).sumOf { it.calories.toLong().coerceAtLeast(0) }
-            val energyGuard = maxOf(60L, abs(kcal - target))
+            // The macro pass must not make an already-close calorie match worse.
+            val energyGuard = abs(kcal - target)
             var totals = saved.mapNotNull(existingMacros).fold(Macros(), Macros::plus) +
                 chosen.mapNotNull { recipeMacros(byId[it.recipeId], it.servings) }.fold(Macros(), Macros::plus)
             fun score(energy: Long, macro: Macros, missing: Boolean): Double =
