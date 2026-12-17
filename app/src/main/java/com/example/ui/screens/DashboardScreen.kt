@@ -1491,8 +1491,9 @@ private fun Home3Dashboard(
         quickActions()
         repeatMeal()
         if (showActivity) {
-            val activity = steps?.let { "$it kroków" }
-            Text(listOfNotNull(activity, "$trainingMinutes min treningu").joinToString(" · "),
+            val todaySteps = steps?.let { "$it kroków dziś" } ?: "Brak aktualnego odczytu kroków"
+            Text("Aktywność: $todaySteps · $trainingMinutes min treningu",
+                modifier = Modifier.testTag("home3_activity_summary"),
                 style = MaterialTheme.typography.bodySmall)
             if (plannedSessions == 0) TextButton(onClick = onSport) { Text("Otwórz trening") }
         }

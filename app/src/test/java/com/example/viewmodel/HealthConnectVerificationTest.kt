@@ -342,10 +342,13 @@ class HealthConnectVerificationTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        // Home 3.0 shows live steps and workout activity without opening legacy cards.
+        // The compact dashboard keeps health metrics available without crowding the main actions.
         composeTestRule.onNodeWithTag("home3_calorie_summary").assertExists()
-        composeTestRule.onNodeWithText("🏃 Aktywność").assertExists()
-        // Historic sync data must not be presented as current-day steps.
+        composeTestRule.onNodeWithTag("home3_activity_summary").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_activity_summary").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_activity_summary").assertDoesNotExist()
         // Legacy diagnostics remain reachable for detailed Health Connect information.
         composeTestRule.onNodeWithTag("home3_customize").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Otwórz pełny pulpit i ustawienia").performScrollTo().performClick()

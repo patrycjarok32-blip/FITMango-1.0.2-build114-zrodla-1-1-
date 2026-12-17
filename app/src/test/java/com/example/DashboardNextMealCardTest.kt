@@ -48,7 +48,7 @@ class DashboardNextMealCardTest {
         val lunch = meal(2, "Lunch", title = "Gulasz z fasolą")
         compose.setContent { MaterialTheme { DashboardNextMealCard(lunch) { opened = true } } }
         compose.onNodeWithTag("home3_next_meal_art").assertIsDisplayed()
-        compose.onNodeWithText("Obiad").assertIsDisplayed()
+        compose.onNodeWithText("Obiad · Plan: 14:00 - 15:30").assertIsDisplayed()
         compose.onNodeWithText("Gulasz z fasolą").assertIsDisplayed()
         compose.onNodeWithTag("home3_open_next_meal").performClick()
         compose.runOnIdle { assertEquals(true, opened) }
