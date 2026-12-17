@@ -394,6 +394,14 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         current.copy(plans = stationary + shifted)
     }, onSaved)
 
+    internal fun savePlannedSetCounts(expected: SportPlan, counts: List<Int>, onSaved: () -> Unit) =
+        edit({ current ->
+            applyPlannedSetCounts(
+                current, expected, counts, WorkoutSessionStore.read(getApplication<Application>()),
+                java.time.LocalDate.now(),
+            )
+        }, onSaved)
+
     fun updatePlannedExercises(date: String, exercises: List<PlannedExercise>, onSaved: () -> Unit) = edit({ current ->
         require(exercises.size <= 30)
         require(current.plans.any { it.date == date && !it.rest })

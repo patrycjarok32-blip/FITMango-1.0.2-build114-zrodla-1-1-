@@ -20,11 +20,13 @@ internal object TrainingTemplateWeeks {
     fun blockWeeks(templates: List<ImportedWorkoutTemplate>): Int = if (templates.size > 4) 2 else 1
 
     private fun sameSession(existing: SportPlan, proposed: SportPlan): Boolean =
-        !existing.rest && existing.title.trim().equals(proposed.title, ignoreCase = true) &&
+        !existing.rest && existing.category == proposed.category &&
+            existing.title.trim().equals(proposed.title, ignoreCase = true) &&
             existing.exercises.size == proposed.exercises.size &&
             existing.exercises.zip(proposed.exercises).all { (a, b) ->
                 a.name.trim().lowercase(Locale.ROOT) == b.name.trim().lowercase(Locale.ROOT) &&
-                    a.sets == b.sets && a.reps == b.reps
+                    // A revised set count is still the same routine on an already planned day.
+                    a.reps == b.reps
             }
 
     fun preview(

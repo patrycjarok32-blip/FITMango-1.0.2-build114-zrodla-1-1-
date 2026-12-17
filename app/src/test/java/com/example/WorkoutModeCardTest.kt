@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.ui.components.LocalReducedMangoMotion
@@ -65,5 +66,39 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 1 z 2 serii")
         compose.onNodeWithTag("workout_dot_0_saved", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("workout_dot_1_open", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun offersTreadmillOnlyAfterSuccessfulFinishWithoutStartingIt() {
+        val day = "2026-12-04"
+        val active = WorkoutSession("saved-strength", day, "PULL", System.currentTimeMillis(),
+            listOf(WorkoutEntry("Wiosłowanie", 1, 8, 20.0, true)))
+        var session by mutableStateOf(active)
+        var commit: (() -> Unit)? = null
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutModeCard(day, null, listOf(session), SportsData(), busy = false,
+                            onStart = {}, onEntry = { _, _, _, _, _, _ -> },
+                            onFinish = { _, _, onSaved ->
+                                commit = {
+                                    session = session.copy(ended = System.currentTimeMillis())
+                                    onSaved()
+                                }
+                            }, onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
+        compose.onNodeWithText("🏁 Zakończ trening").performScrollTo().performClick()
+        compose.onNodeWithText("Zakończ i zapisz").performClick()
+        compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
+        compose.runOnIdle { requireNotNull(commit).invoke() }
+        compose.onNodeWithTag("post_strength_treadmill").assertExists()
+        compose.onNodeWithText("Rozpocznij marsz").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
+        compose.onNodeWithTag("post_strength_treadmill_dismiss").performScrollTo().performClick()
+        compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
     }
 }

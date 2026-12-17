@@ -76,6 +76,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     var showExtendedProgress by rememberSaveable { mutableStateOf(false) }
     var selectedImportedProgram by rememberSaveable { mutableStateOf("home") }
     var confirmImportedProgram by rememberSaveable { mutableStateOf(false) }
+    var editTemplateSets by rememberSaveable { mutableStateOf(false) }
+    var templateSetOverrides by rememberSaveable { mutableStateOf(android.os.Bundle()) }
     var librarySaveNotice by rememberSaveable { mutableStateOf<String?>(null) }
     val importContext = LocalContext.current
     val importScope = rememberCoroutineScope()
@@ -528,6 +530,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan" && showProgramLibrary) item {
             val program = ImportedTrainingPrograms.all.first { it.id == selectedImportedProgram }
+            val templateDays = remember(program, templateSetOverrides) {
+                applyTemplateSetOverrides(program, templateSetOverrides)
+            }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("📚 Biblioteka planów treningowych", style = MaterialTheme.typography.titleLarge)
@@ -569,15 +574,16 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                         }
                                     }, label = { Text("Ćwiczenie") }, modifier = Modifier.fillMaxWidth())
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = exercise.sets.toString(), onValueChange = { raw ->
-                                            raw.toIntOrNull()?.takeIf { it in 1..12 }?.let { count ->
+                                        Column(Modifier.weight(1.25f)) {
+                                            Text("Serie", style = MaterialTheme.typography.labelMedium)
+                                            PlannedSetCountControl(exercise, "import_${dayIndex}_${exerciseIndex}", !busy) { count ->
                                                 importedDays = importedDays.toMutableList().also { days ->
                                                     val exercises = days[dayIndex].exercises.toMutableList()
                                                     exercises[exerciseIndex] = exercise.copy(sets = count)
                                                     days[dayIndex] = days[dayIndex].copy(exercises = exercises)
                                                 }
                                             }
-                                        }, label = { Text("Serie") }, modifier = Modifier.weight(1f))
+                                        }
                                         OutlinedTextField(value = exercise.reps.toString(), onValueChange = { raw ->
                                             raw.toIntOrNull()?.takeIf { it in 1..100 }?.let { count ->
                                                 importedDays = importedDays.toMutableList().also { days ->
@@ -609,16 +615,37 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     Text("Dwa gotowe plany z przesłanych dokumentów. Wybór i podgląd nie zmieniają zapisanych treningów.")
                     ImportedTrainingPrograms.all.forEach { option ->
                         OutlinedButton(
-                            onClick = { selectedImportedProgram = option.id },
+                            onClick = { selectedImportedProgram = option.id; editTemplateSets = false },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text((if (selectedImportedProgram == option.id) "✓ " else "") + option.name) }
                     }
                     Text("Wybrany: " + program.name, style = MaterialTheme.typography.titleMedium)
                     Text(program.source + " • " + program.days.size + " treningi")
-                    program.days.forEach { day ->
+                    TextButton(onClick = { editTemplateSets = !editTemplateSets },
+                        enabled = !busy, modifier = Modifier.testTag("training_template_edit_sets")) {
+                        Text(if (editTemplateSets) "Zakończ edycję serii" else "Edytuj serie w tym planie")
+                    }
+                    if (editTemplateSets) {
+                        Text("Dodaj lub odejmij serie przy wybranym ćwiczeniu. Zmiany trafią tylko do nowych sesji po zapisaniu planu.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (templateDays != program.days) TextButton(
+                            onClick = {
+                                templateSetOverrides = resetTemplateSetOverrides(program.id, templateSetOverrides)
+                            }, enabled = !busy, modifier = Modifier.testTag("training_template_reset_sets")) {
+                            Text("Przywróć serie z oryginału")
+                        }
+                    }
+                    templateDays.forEachIndexed { dayIndex, day ->
                         Text(day.title + " — " + day.exercises.size + " ćwiczeń", style = MaterialTheme.typography.titleMedium)
-                        day.exercises.forEach { exercise ->
+                        day.exercises.forEachIndexed { exerciseIndex, exercise ->
                             Text("• " + exercise.name + " · " + exercise.sets + " × " + exercise.reps)
+                            if (editTemplateSets) {
+                                val tag = "${program.id}_${dayIndex}_${exerciseIndex}"
+                                PlannedSetCountControl(exercise, tag, !busy) { count ->
+                                    templateSetOverrides = setTemplateSetOverride(
+                                        program, dayIndex, exerciseIndex, count, templateSetOverrides)
+                                }
+                            }
                         }
                     }
                     Text("Przed zapisaniem sprawdź parametry. Zakresy 8–10 zapisano jako 8, a Plank 60 oznacza sekundy. Plan PDF ma charakter osobistego szablonu; jego ilustracje nie są kopiowane.")
@@ -647,14 +674,14 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             )
             if (confirmImportedProgram) TrainingTemplateWeeksDialog(
                 name = program.name,
-                templates = program.days,
+                templates = templateDays,
                 firstDay = libraryStart,
                 existing = data.plans,
                 busy = busy,
                 saveError = message,
                 onDismiss = { confirmImportedProgram = false },
                 onApply = { weeks ->
-                    sports.applyTrainingTemplateWeeks(program.days, libraryStart, weeks) { added ->
+                    sports.applyTrainingTemplateWeeks(templateDays, libraryStart, weeks) { added ->
                         confirmImportedProgram = false
                         librarySaveNotice = "Plan dodany. Liczba nowych sesji: $added."
                         saved()
@@ -993,6 +1020,33 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                 }
                             }
                         }) { Text("Zapisz szczegóły sesji") }
+                    }
+                    if (selectedPlan != null && editablePlannedSets(selectedPlan, workouts, today)) {
+                        key(workoutDate, selectedPlan.sessionId, selectedPlan.title, selectedPlan.exercises) {
+                            var editingSets by rememberSaveable { mutableStateOf(false) }
+                            var counts by rememberSaveable { mutableStateOf(selectedPlan.exercises.map { it.sets }.toIntArray()) }
+                            TextButton(enabled = !busy, onClick = { editingSets = !editingSets },
+                                modifier = Modifier.testTag("training_session_edit_sets")) {
+                                Text(if (editingSets) "Zwiń edycję serii" else "Edytuj serie tej sesji")
+                            }
+                            if (editingSets) {
+                                selectedPlan.exercises.forEachIndexed { index, exercise ->
+                                    Text(exercise.name)
+                                    PlannedSetCountControl(exercise.copy(sets = counts[index]), "session_$index", !busy) { count ->
+                                        counts = counts.copyOf().also { it[index] = count }
+                                    }
+                                }
+                                Button(enabled = !busy && !counts.contentEquals(selectedPlan.exercises.map { it.sets }.toIntArray()),
+                                    onClick = {
+                                        sports.savePlannedSetCounts(selectedPlan, counts.toList()) {
+                                            saved()
+                                            editingSets = false
+                                        }
+                                    }, modifier = Modifier.testTag("training_session_save_sets")) {
+                                    Text("Zapisz serie w tej sesji")
+                                }
+                            }
+                        }
                     }
                     var quickMinutes by rememberSaveable(workoutDate) { mutableIntStateOf(0) }
                     if (workouts.none { it.ended == 0L } && selectedPlan != null &&

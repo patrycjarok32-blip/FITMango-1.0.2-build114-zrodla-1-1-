@@ -90,6 +90,9 @@ fun WorkoutModeCard(
                     onPlayed = { leafPlayedFor = finishedSession.id })
                 WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
                     onPlayed = { successPlayedFor = finishedSession.id })
+                if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
+                    key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession.id) }
+                }
                 WorkoutTrainingMap(finishedSession)
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
