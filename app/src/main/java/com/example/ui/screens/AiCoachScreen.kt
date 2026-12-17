@@ -34,7 +34,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
+fun AiCoachScreen(
+    viewModel: DietaViewModel,
+    initialDraft: String = "",
+    onInitialDraftConsumed: () -> Unit = {},
+    onEffects: () -> Unit = {},
+) {
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
     val mangoOnline = com.example.ui.components.rememberMangoOnline()
@@ -61,7 +66,11 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
             )
         },
         bottomBar = {
-            ChatComposer(isLoading || !mangoOnline) { if (mangoOnline) viewModel.sendChatMessage(it) }
+            ChatComposer(
+                isLoading = isLoading || !mangoOnline,
+                initialDraft = initialDraft,
+                onInitialDraftConsumed = onInitialDraftConsumed,
+            ) { if (mangoOnline) viewModel.sendChatMessage(it) }
         },
         containerColor = DarkBackground
     ) { padding ->
@@ -94,11 +103,6 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
                     AssistChip(enabled = !isLoading, onClick = {
                         viewModel.suggestSavedMealsToday()
                     }, label = { Text("🥗 Pomysły na dziś") })
-                }
-                item {
-                    AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("Chcę odchudzić przepis. Poproś mnie o składniki, ilości i liczbę porcji, a następnie zaproponuj lżejsze zamienniki. Podaj jedynie orientacyjne różnice kalorii, gdy dane pozwalają je policzyć.")
-                    }, label = { Text("✨ Odchudź przepis") })
                 }
                 item {
                     AssistChip(enabled = !isLoading && mangoOnline, onClick = {
@@ -230,8 +234,19 @@ fun AiCoachScreen(viewModel: DietaViewModel, onEffects: () -> Unit = {}) {
 }
 
 @Composable
-internal fun ChatComposer(isLoading: Boolean, onSend: (String) -> Unit) {
+internal fun ChatComposer(
+    isLoading: Boolean,
+    initialDraft: String = "",
+    onInitialDraftConsumed: () -> Unit = {},
+    onSend: (String) -> Unit,
+) {
     var inputMessage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(initialDraft) {
+        if (initialDraft.isNotBlank()) {
+            inputMessage = initialDraft
+            onInitialDraftConsumed()
+        }
+    }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = DarkBackground,
@@ -249,6 +264,12 @@ internal fun ChatComposer(isLoading: Boolean, onSend: (String) -> Unit) {
                         onValueChange = { inputMessage = it },
                         modifier = Modifier.weight(1f).testTag("chat_message_input"),
                         placeholder = { Text("Zapytaj o dietę, przepisy, kalorie...", color = Cream.copy(alpha = 0.4f)) },
+                        trailingIcon = {
+                            AiChatVoiceButton { spoken ->
+                                inputMessage = if (inputMessage.isBlank()) spoken
+                                    else "${inputMessage.trimEnd()} $spoken"
+                            }
+                        },
                         maxLines = 3,
                         shape = RoundedCornerShape(24.dp),
                         colors = OutlinedTextFieldDefaults.colors(

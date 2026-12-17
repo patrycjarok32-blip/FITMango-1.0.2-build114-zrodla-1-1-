@@ -234,6 +234,12 @@ fun MainNavigation(viewModel: DietaViewModel) {
         }
     }
 
+    val openRecipeLightening: (String) -> Unit = { draft ->
+        keyboard?.hide()
+        navController.navigate(Screen.AiCoach.route) { launchSingleTop = true }
+        navController.currentBackStackEntry?.savedStateHandle?.set("recipe_lightening_draft", draft)
+    }
+
     Scaffold(
         modifier = Modifier.imePadding(),
         bottomBar = {
@@ -321,6 +327,7 @@ fun MainNavigation(viewModel: DietaViewModel) {
                     .collectAsStateWithLifecycle()
                 MealPlanScreen(viewModel = viewModel, openQuickAdd = openQuickAdd,
                     onQuickAddOpened = { entry.savedStateHandle["dashboard_quick_add"] = false },
+                    onLightenRecipe = openRecipeLightening,
                     onShopping = { navController.navigate(Screen.Shopping.route) { launchSingleTop = true } })
             }
             composable(Screen.Documents.route) {
@@ -332,11 +339,17 @@ fun MainNavigation(viewModel: DietaViewModel) {
                     }
                 })
             }
-            composable(Screen.AiCoach.route) {
-                AiCoachScreen(viewModel = viewModel, onEffects = { navController.navigate("effects") })
+            composable(Screen.AiCoach.route) { entry ->
+                val recipeDraft by entry.savedStateHandle.getStateFlow("recipe_lightening_draft", "")
+                    .collectAsStateWithLifecycle()
+                AiCoachScreen(viewModel = viewModel,
+                    initialDraft = recipeDraft,
+                    onInitialDraftConsumed = { entry.savedStateHandle["recipe_lightening_draft"] = "" },
+                    onEffects = { navController.navigate("effects") })
             }
             composable("recipe_import") {
-                RecipesScreen(viewModel = viewModel, openImportOnLaunch = true, onNavigateHome = {
+                RecipesScreen(viewModel = viewModel, openImportOnLaunch = true,
+                    onLightenRecipe = openRecipeLightening, onNavigateHome = {
                     keyboard?.hide()
                     navController.navigate(Screen.Dashboard.route) {
                         popUpTo(navController.graph.findStartDestination().id)
@@ -345,7 +358,8 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 })
             }
             composable(Screen.Recipes.route) {
-                RecipesScreen(viewModel = viewModel, onNavigateHome = {
+                RecipesScreen(viewModel = viewModel,
+                    onLightenRecipe = openRecipeLightening, onNavigateHome = {
                     keyboard?.hide()
                     navController.navigate(Screen.Dashboard.route) {
                         popUpTo(navController.graph.findStartDestination().id)

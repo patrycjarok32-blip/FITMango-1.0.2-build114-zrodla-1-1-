@@ -799,8 +799,6 @@ fun DashboardScreen(
                 }
             }
 
-            // Main daily summary — layout aligned with the FITMango visual reference.
-            BackupReminderCard(viewModel)
             val layoutRevision by viewModel.usability.revision.collectAsState()
             val sectionOrder = remember(layoutRevision) { viewModel.usability.order() }
             val sections: Map<String, @Composable () -> Unit> = linkedMapOf(

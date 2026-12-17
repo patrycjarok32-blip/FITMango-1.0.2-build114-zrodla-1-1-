@@ -33,12 +33,20 @@ internal enum class VoiceSearchTarget(
     val description: String,
     val notRecognized: String,
     val unavailable: String,
+    val maxResultLength: Int = 160,
 ) {
     PRODUCT(
         "Powiedz nazwę produktu",
         "Wyszukaj produkt głosowo",
         "Nie rozpoznano nazwy produktu. Spróbuj ponownie lub wpisz ją ręcznie.",
         "Wyszukiwanie głosowe jest niedostępne. Wpisz nazwę produktu.",
+    ),
+    AI_CHAT(
+        "Powiedz, o co chcesz zapytać Mango AI",
+        "Podyktuj wiadomość do Mango AI",
+        "Nie rozpoznano wiadomości. Spróbuj ponownie lub wpisz ją ręcznie.",
+        "Dyktowanie jest niedostępne. Wpisz wiadomość ręcznie.",
+        maxResultLength = 2_000,
     ),
     RECIPE(
         "Powiedz, jakiego przepisu szukasz",
@@ -64,7 +72,7 @@ internal class ProductVoiceSearchContract(
         val query = intent?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
             .asSequence()
             .map { it.replace(whitespace, " ").trim() }
-            .firstOrNull { it.isNotEmpty() && it.length <= 160 }
+            .firstOrNull { it.isNotEmpty() && it.length <= target.maxResultLength }
             ?: return ProductVoiceResult.Unrecognized
         return ProductVoiceResult.Query(query)
     }
@@ -86,6 +94,11 @@ internal fun ProductVoiceSearchButton(
 @Composable
 internal fun RecipeVoiceSearchButton(onQuery: (String) -> Unit) {
     VoiceSearchButton(VoiceSearchTarget.RECIPE, enabled = true, tag = "recipes_voice_search", onQuery = onQuery)
+}
+
+@Composable
+internal fun AiChatVoiceButton(onText: (String) -> Unit) {
+    VoiceSearchButton(VoiceSearchTarget.AI_CHAT, enabled = true, tag = "chat_message_voice", onQuery = onText)
 }
 
 @Composable

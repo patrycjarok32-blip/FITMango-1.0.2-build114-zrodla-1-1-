@@ -66,7 +66,8 @@ import com.example.viewmodel.IngredientSubstitutionSupport
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, openImportOnLaunch: Boolean = false) {
+fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, openImportOnLaunch: Boolean = false,
+    onLightenRecipe: ((String) -> Unit)? = null) {
     val context = LocalContext.current
     val recipes by viewModel.recipes.collectAsStateWithLifecycle()
     val calorieIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
@@ -1062,6 +1063,15 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                             .testTag("recipe_start_cooking"),
                         shape = RoundedCornerShape(18.dp)) {
                         Text("👩‍🍳 Gotuj teraz • krok po kroku")
+                    }
+                    if (onLightenRecipe != null && recipe.ingredients.isNotBlank() &&
+                        recipe.source != com.example.viewmodel.DayMealRebalanceWorkflow.DIARY_SOURCE) {
+                        TextButton(onClick = {
+                            selectedRecipe = null
+                            onLightenRecipe(com.example.viewmodel.RecipeLighteningPrompt.saved(recipe))
+                        }, modifier = Modifier.fillMaxWidth().testTag("lighten_saved_recipe")) {
+                            Text("Odchudź przepis")
+                        }
                     }
                     TextButton(onClick = { viewModel.toggleRecipeFavorite(recipe.id) }, modifier = Modifier.testTag("recipe_detail_favorite")) {
                         Text(if (recipe.isFavorite) "♥ W ulubionych — usuń" else "♡ Dodaj do ulubionych")

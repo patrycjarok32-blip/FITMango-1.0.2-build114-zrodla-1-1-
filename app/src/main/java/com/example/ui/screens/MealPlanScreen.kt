@@ -116,9 +116,10 @@ private class PlannerRecipeCatalog(val entries: List<RecipeFilterSupport.Indexed
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun MealPlanScreen(viewModel: DietaViewModel, openQuickAdd: Boolean = false,
-    onQuickAddOpened: () -> Unit = {}, onShopping: (() -> Unit)? = null) {
+    onQuickAddOpened: () -> Unit = {}, onShopping: (() -> Unit)? = null,
+    onLightenRecipe: ((String) -> Unit)? = null) {
     val sportPlanner: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened)
+    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened, onLightenRecipe)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -129,6 +130,7 @@ internal fun MealPlanScreen(
     onShopping: (() -> Unit)? = null,
     openQuickAdd: Boolean = false,
     onQuickAddOpened: () -> Unit = {},
+    onLightenRecipe: ((String) -> Unit)? = null,
 ) {
     val mealPlans by viewModel.mealPlans.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
@@ -1000,6 +1002,7 @@ internal fun MealPlanScreen(
                             customServingsText = MealPlannerSupport.formatServingInput(meal.servings)
                             mealToEditServings = meal
                         },
+                        onLightenRecipe = onLightenRecipe,
                         onSwapIngredientClick = { meal, line -> openIngredientSwap(meal, line) },
                         onQuickRepairDatabase = { meal, line, onReturn -> openIngredientSwap(meal, line, onReturn) },
                         onViewInstructionsClick = { meal ->
@@ -1697,6 +1700,7 @@ private fun MealCategorySection(
     onDecreaseServings: (MealPlanEntity) -> Unit,
     onIncreaseServings: (MealPlanEntity) -> Unit,
     onEditServingsClick: (MealPlanEntity) -> Unit,
+    onLightenRecipe: ((String) -> Unit)?,
     onSwapIngredientClick: (MealPlanEntity, String) -> Unit,
     onQuickRepairDatabase: (MealPlanEntity, String, (MealRepairSelection?) -> Unit) -> Unit,
     onViewInstructionsClick: (MealPlanEntity) -> Unit,
@@ -1836,6 +1840,7 @@ private fun MealCategorySection(
                     onDecreaseServings = { onDecreaseServings(meal) },
                     onIncreaseServings = { onIncreaseServings(meal) },
                     onEditServingsClick = { onEditServingsClick(meal) },
+                    onLightenRecipe = onLightenRecipe,
                     onSwapIngredientClick = { ingLine -> onSwapIngredientClick(meal, ingLine) },
                     onQuickRepairDatabase = { line, onReturn -> onQuickRepairDatabase(meal, line, onReturn) },
                     onViewInstructionsClick = { onViewInstructionsClick(meal) },
@@ -1877,6 +1882,7 @@ internal fun PlannedMealDetailCard(
     detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
     onQuickRepairDatabase: ((String, (MealRepairSelection?) -> Unit) -> Unit)? = null,
     satietyClock: (@Composable () -> Unit)? = null,
+    onLightenRecipe: ((String) -> Unit)? = null,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
     var expanded by remember(meal.id) { mutableStateOf(false) }
@@ -2316,6 +2322,17 @@ internal fun PlannedMealDetailCard(
                             repairQuantity = detail?.quantityInBaseUnit?.get(item)?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
                         }) { Text("Etykieta") }
                     }
+                }
+            }
+            if (onLightenRecipe != null && recipe != null && meal.recipeId > 0L && recipe.id == meal.recipeId &&
+                recipe.ingredients.isNotBlank() && recipe.source != com.example.viewmodel.DayMealRebalanceWorkflow.DIARY_SOURCE) {
+                TextButton(enabled = ingredientActionsEnabled && resolvedIngredients.isNotEmpty(),
+                    onClick = {
+                        onLightenRecipe(com.example.viewmodel.RecipeLighteningPrompt.planned(
+                            recipe, meal.servings, resolvedIngredients, nutrition?.takeUnless { it.isPartial }?.calories))
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("lighten_planned_recipe_${meal.id}")) {
+                    Text("Odchudź przepis")
                 }
             }
             TextButton(enabled = interactionsEnabled, onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag("toggle_meal_details_${meal.id}")) {

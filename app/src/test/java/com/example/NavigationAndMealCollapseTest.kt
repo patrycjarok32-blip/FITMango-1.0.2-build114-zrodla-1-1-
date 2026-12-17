@@ -76,6 +76,28 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("quick_add_slot_Obiad").assertDoesNotExist()
     }
 
+    @Test fun backupFormLivesInSettingsNotOnEitherDashboardLayout() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = DietaViewModel(app)
+        viewModel.healthConnect.readerOverride = object : HealthConnectReader {
+            override suspend fun checkAvailability() = HealthConnectAvailability.Available
+            override suspend fun getGrantedPermissions() = emptySet<String>()
+            override suspend fun syncAllHealthData() = HealthSyncResult()
+        }
+        compose.setContent { MainNavigation(viewModel) }
+        compose.onNodeWithText("Zadbaj o kopię danych").assertDoesNotExist()
+        compose.onNodeWithTag("home3_open_details").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("home3_back_to_new").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Zadbaj o kopię danych").assertDoesNotExist()
+        compose.onNodeWithText("Zapisz szyfrowaną kopię do pliku").assertDoesNotExist()
+
+        compose.onNodeWithTag("nav_tab_profile").performClick()
+        compose.onNodeWithTag("profile_tab_settings").performClick()
+        compose.onNodeWithTag("profile_content").performScrollToNode(hasTestTag("profile_tile_backup"))
+        compose.onNodeWithTag("profile_tile_backup").performClick()
+        compose.onNodeWithTag("backup_settings_card").assertExists()
+    }
+
     @Test fun shoppingBackAndPlannerTabReturnToTheSelectedDay() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)
