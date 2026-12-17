@@ -95,6 +95,8 @@ import com.example.data.RecipeIngredientEntity
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import com.example.viewmodel.DietaViewModel
+import com.example.viewmodel.DayMealRebalance
+import com.example.viewmodel.DayMealRebalanceWorkflow
 import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.ResolvedMealIngredientItem
 import com.example.viewmodel.MealCategorySpec
@@ -478,6 +480,87 @@ internal fun MealPlanScreen(
         onReturn?.invoke(selection)
     }
 
+    var showOwnMeal by remember(selectedDate) { mutableStateOf(false) }
+    var showDayRebalance by remember(selectedDate) { mutableStateOf(false) }
+    var rebalanceRevision by remember(selectedDate) { mutableIntStateOf(0) }
+    val ownMealAllowed = selectedDate <= today && selectedDate.toString() !in closedDates
+    val canRebalanceDay = selectedDate == today && selectedBreak == null && selectedDate.toString() !in closedDates
+    if (showOwnMeal) {
+        OutsidePlanMealSheet(
+            categories = MealPlannerSupport.MEAL_CATEGORIES,
+            onDismiss = { showOwnMeal = false },
+            onSave = { slot, title, kcal, protein, carbs, fat, done ->
+                viewModel.addEatenOutsidePlan(selectedDate, slot, title, kcal, protein, carbs, fat) { error ->
+                    done(error)
+                    if (error == null) {
+                        showOwnMeal = false
+                        if (canRebalanceDay) showDayRebalance = true
+                    }
+                }
+            },
+        )
+    }
+    if (showDayRebalance) {
+        val scope = rememberCoroutineScope()
+        var snapshot by remember { mutableStateOf<DayMealRebalanceWorkflow.Day?>(null) }
+        var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+        var preview by remember { mutableStateOf<DayMealRebalance.Preview?>(null) }
+        var loading by remember { mutableStateOf(true) }
+        var saving by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(selectedDate, rebalanceRevision) {
+            loading = true
+            try {
+                val data = viewModel.loadDayRebalance(selectedDate)
+                snapshot = data
+                selectedIds = data.eligible.map { it.meal.id }.toSet()
+                message = when {
+                    data.goal == null -> "Najpierw ustaw dzienny cel kalorii w profilu."
+                    !data.before.kcal.isFinite() -> "Brakuje danych o kaloriach. Uzupełnij je przed dopasowaniem porcji."
+                    data.eligible.isEmpty() -> "Nie ma już zaplanowanych posiłków do dopasowania."
+                    else -> message
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { snapshot = null; message = e.message ?: "Nie udało się odczytać jadłospisu." }
+            finally { loading = false }
+        }
+        val data = snapshot
+        val invalid = data == null || data.goal == null || !data.before.kcal.isFinite()
+        DayMealRebalanceSheet(
+            meals = if (invalid) emptyList() else data?.eligible.orEmpty().map {
+                DayMealRebalanceUiMeal(it.meal.id, it.meal.mealType, it.meal.recipeTitle, it.meal.servings, it.nutrition, it.ingredients)
+            },
+            before = data?.before?.takeIf { it.kcal.isFinite() }, goal = data?.goal,
+            preview = preview, selectedIds = selectedIds,
+            onSelectionChange = { selectedIds = it; preview = null; message = null },
+            onPreview = {
+                if (!loading && data != null) {
+                    val selection = selectedIds
+                    loading = true
+                    message = null
+                    scope.launch {
+                        try {
+                            preview = withContext(Dispatchers.Default) { data.preview(selection) }
+                            if (preview == null) message = "Nie ma sensownej zmiany dla tego wyboru. Porcje zostają bez zmian."
+                        } finally { loading = false }
+                    }
+                }
+            },
+            onSave = {
+                val proposed = preview
+                if (!saving && data != null && proposed != null) {
+                    saving = true
+                    viewModel.saveDayRebalance(data, selectedIds, proposed) { error ->
+                        saving = false
+                        if (error == null) showDayRebalance = false
+                        else { preview = null; message = error; rebalanceRevision++ }
+                    }
+                }
+            },
+            onDismiss = { showDayRebalance = false },
+            loading = loading, saving = saving, message = message,
+        )
+    }
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
     var quickAddProduct by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openQuickAdd) {
@@ -495,6 +578,8 @@ internal fun MealPlanScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Wybierz porę dnia i sposób dodawania.")
+                    if (ownMealAllowed) TextButton(onClick = { showQuickAdd = false; showOwnMeal = true },
+                        modifier = Modifier.testTag("planner_add_eaten_outside_plan")) { Text("Dodaj zjedzony posiłek spoza planu") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = !quickAddProduct, onClick = { quickAddProduct = false }, label = { Text("Przepis") })
                         FilterChip(selected = quickAddProduct, onClick = { quickAddProduct = true }, label = { Text("Produkt") })
@@ -796,6 +881,10 @@ internal fun MealPlanScreen(
                                 LinearProgressIndicator(progress = { ((consumed ?: 0).toFloat() / target).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
                                     color = LeafGreen, trackColor = MaterialTheme.colorScheme.surface)
+                                }
+                                if (canRebalanceDay && remainingMeals.isNotEmpty()) {
+                                    TextButton(onClick = { showDayRebalance = true },
+                                        modifier = Modifier.testTag("planner_rebalance_day")) { Text("Przelicz dzień") }
                                 }
                                 if (dayMeals.isNotEmpty()) {
                                     dailyNutrition?.let { AnimatedMealNutrition(it, "daily_nutrition_summary", prefix = "W planie: ") }

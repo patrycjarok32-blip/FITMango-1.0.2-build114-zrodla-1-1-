@@ -1821,6 +1821,120 @@ class DietaViewModel internal constructor(
         }
     }
 
+    private fun requireDayRebalanceOpen(day: java.time.LocalDate) {
+        require(day == java.time.LocalDate.now() && healthConnect.weeklyEnergy.confirmations.value.none { it.date == day.toString() }) {
+            "Przeliczanie jest dostępne tylko dla dzisiejszego, otwartego dnia."
+        }
+        require(dietBreaks.read().none { day in it }) { "Podczas przerwy od diety nie dopasowujemy porcji do celów." }
+    }
+
+    private suspend fun readDayRebalance(day: java.time.LocalDate): DayMealRebalanceWorkflow.Day {
+        requireDayRebalanceOpen(day)
+        val dao = AppDatabase.getDatabase(getApplication<Application>()).dietaDao()
+        val profile = repository.userProfile.first()
+        val target = profile?.targetCalories?.takeIf { it > 0 }?.let {
+            DayMealRebalance.Nutrition(it.toDouble(), profile.targetProtein.toDouble().takeIf { v -> v > 0 },
+                profile.targetCarbs.toDouble().takeIf { v -> v > 0 }, profile.targetFat.toDouble().takeIf { v -> v > 0 })
+        }
+        val rows = dao.mealPlansDirect().filter {
+            MealPlannerSupport.dateForDay(it.dayOfWeek, day) == day
+        }.sortedBy { it.id }.map { meal ->
+            val recipe = repository.recipeForMeal(meal)
+            val ingredients = repository.ingredientsForRecipe(-meal.id) + recipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
+            val total = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, ingredients)
+            val reliable = !total.isPartial || (recipe?.source == DayMealRebalanceWorkflow.DIARY_SOURCE &&
+                total.note == "Zapisane wartości zjedzonego posiłku.")
+            val nutrition = DayMealRebalance.Nutrition(
+                total.calories?.toDouble()?.takeIf { reliable } ?: Double.NaN,
+                total.protein?.toDouble()?.takeIf { reliable },
+                total.carbs?.toDouble()?.takeIf { reliable },
+                total.fat?.toDouble()?.takeIf { reliable },
+            )
+            val editable = DayMealRebalanceWorkflow.editable(meal, recipe, nutrition)
+            val amounts = if (!editable) emptyList() else
+                IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, ingredients)
+                    .mapNotNull { item -> item.quantityForMeal?.takeIf { it.isFinite() && it > 0f }?.let {
+                        DayMealRebalanceWorkflow.PortionIngredient(item.ingredientName, it.toDouble(), item.unit)
+                    } }
+            DayMealRebalanceWorkflow.Entry(meal, nutrition, editable, amounts)
+        }
+        return DayMealRebalanceWorkflow.Day(day, rows, target)
+    }
+
+    internal suspend fun loadDayRebalance(day: java.time.LocalDate): DayMealRebalanceWorkflow.Day =
+        withContext(Dispatchers.IO) {
+            AppDatabase.getDatabase(getApplication<Application>()).withTransaction { readDayRebalance(day) }
+        }
+
+    internal fun saveDayRebalance(
+        snapshot: DayMealRebalanceWorkflow.Day, selection: Set<Long>, preview: DayMealRebalance.Preview,
+        onResult: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                val changed = withContext(Dispatchers.IO) {
+                    recipeEditMutex.withLock {
+                        var validated = false
+                        val byId = preview.changes.associateBy { it.id }
+                        mealUndoStore.editMany(byId.keys.toList(), "Dopasowano porcje na dziś") { id ->
+                            if (!validated) {
+                                val current = readDayRebalance(snapshot.date)
+                                require(current == snapshot && current.preview(selection) == preview) {
+                                    "Jadłospis lub cele się zmieniły. Przelicz dzień ponownie."
+                                }
+                                validated = true
+                            }
+                            val change = byId.getValue(id)
+                            val meal = repository.mealById(id) ?: error("Posiłek został usunięty.")
+                            require(!meal.isCompleted && meal.servings == change.beforePortions)
+                            val recipe = repository.recipeForMeal(meal)
+                            val ingredients = repository.ingredientsForRecipe(-id) + recipe?.let { repository.ingredientsForRecipe(it.id) }.orEmpty()
+                            val updated = meal.copy(servings = change.afterPortions)
+                            val calories = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(updated, recipe, ingredients).calories
+                                ?: error("Brak wiarygodnych kalorii po zmianie porcji.")
+                            repository.updateMealPlan(updated.copy(calories = calories))
+                            true
+                        }
+                    }
+                }
+                require(changed > 0) { "Nie zapisano zmian. Przelicz dzień ponownie." }
+                _mealUndoMessage.value = null
+                onResult(null)
+                refreshShoppingAfterProductChange("Zapisano porcje. Nie udało się odświeżyć listy zakupów.", snapshot.date)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(e.message ?: "Nie udało się zapisać porcji.") }
+        }
+    }
+
+    internal fun addEatenOutsidePlan(
+        date: java.time.LocalDate, slot: String, title: String, kcal: Int,
+        protein: Int?, carbs: Int?, fat: Int?, onResult: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                val recipe = DayMealRebalanceWorkflow.newDiaryRecipe(title, kcal, protein, carbs, fat)
+                require(MealPlannerSupport.MEAL_CATEGORIES.any { it.canonicalName == slot })
+                withContext(Dispatchers.IO) {
+                    recipeEditMutex.withLock {
+                        mealUndoStore.addMeal("Zapisano posiłek spoza planu") {
+                            require(date <= java.time.LocalDate.now() &&
+                                healthConnect.weeklyEnergy.confirmations.value.none { it.date == date.toString() }) {
+                                "Wybierz niezakończony dzień, w którym posiłek został zjedzony."
+                            }
+                            val recipeId = repository.insertRecipe(recipe)
+                            repository.insertFreshRecipeMeal(MealPlanEntity(dayOfWeek = date.toString(), mealType = slot,
+                                recipeId = recipeId, recipeTitle = recipe.title, calories = kcal,
+                                isCompleted = true, completedDate = date.toString()))
+                        }
+                    }
+                }
+                _mealUndoMessage.value = null
+                onResult(null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(e.message ?: "Nie udało się zapisać posiłku.") }
+        }
+    }
+
     fun updateMealPlanServings(meal: MealPlanEntity, newServings: Float) {
         viewModelScope.launch {
             undoableMealEdit(meal.id, "Zmieniono liczbę porcji") {

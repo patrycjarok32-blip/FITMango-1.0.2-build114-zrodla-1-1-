@@ -252,6 +252,7 @@ object MealPlannerSupport {
     fun calculateScaledNutrition(meal: MealPlanEntity, recipe: RecipeEntity?): ScaledMealNutrition {
         val servings = MealPlannerSupport.safeServings(meal.servings)
         if (recipe != null) {
+            if (recipe.source == DayMealRebalanceWorkflow.DIARY_SOURCE) return DayMealRebalanceWorkflow.diaryNutrition(recipe, servings)
             val hasRecipeCalories = recipe.calories > 0
             val hasRecipeMacros = recipe.protein > 0 || recipe.carbs > 0 || recipe.fat > 0
 
