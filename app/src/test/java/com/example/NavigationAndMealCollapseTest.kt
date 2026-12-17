@@ -60,6 +60,13 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("home3_next_meal").assertIsDisplayed()
         compose.onNodeWithTag("home3_calorie_progress").assertIsDisplayed()
         compose.onNodeWithTag("home_shortcuts").assertDoesNotExist()
+        compose.onNodeWithTag("home3_tree_summary").assertDoesNotExist()
+        compose.onNodeWithTag("home3_macro_breakdown").assertDoesNotExist()
+        compose.onNodeWithTag("home3_add_water").assertIsDisplayed()
+        compose.onNodeWithTag("home3_macro_toggle").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("home3_macro_breakdown").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("home3_macro_toggle").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("home3_macro_breakdown").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("home3_add_meal").assertIsDisplayed().performClick()
         compose.onNodeWithTag("quick_add_slot_Obiad").assertIsDisplayed()
         compose.onNodeWithText("Anuluj").performClick()

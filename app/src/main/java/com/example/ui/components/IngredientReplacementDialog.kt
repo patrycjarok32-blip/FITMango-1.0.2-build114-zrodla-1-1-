@@ -73,6 +73,7 @@ fun IngredientReplacementDialog(
     onProductDraftChanged: ((MealProductEditorState) -> Unit)? = null,
     onDiscardProductDraft: (() -> Unit)? = null,
     cookingBarcodeMode: Boolean = false,
+    stageMealRepair: Boolean = false,
     onConfirmReplacement: (
         candidate: SubstituteCandidate,
         enteredQuantity: Float,
@@ -88,8 +89,11 @@ fun IngredientReplacementDialog(
     val initialUnit = IngredientSubstitutionSupport.normalizeMassOrVolumeUnit(parsedOriginal.unit)
 
     var selectedMode by rememberSaveable {
-        mutableStateOf(restoredProductDraft?.mode ?: if (cookingBarcodeMode)
-            SubstituteOptionMode.BARCODE_SCAN else SubstituteOptionMode.OPEN_FOOD_FACTS)
+        mutableStateOf(restoredProductDraft?.mode ?: when {
+            cookingBarcodeMode -> SubstituteOptionMode.BARCODE_SCAN
+            stageMealRepair -> SubstituteOptionMode.LOCAL_DATABASE
+            else -> SubstituteOptionMode.OPEN_FOOD_FACTS
+        })
     }
     var showMoreSources by rememberSaveable { mutableStateOf(restoredProductDraft?.showMoreSources ?: !isAddition) }
     val motion = com.example.ui.screens.progressMotionEnabled()
@@ -117,7 +121,7 @@ fun IngredientReplacementDialog(
     } == true
     val cookingAmountKnown = parsedOriginal.baseQuantity?.let { it.isFinite() && it > 0f } == true
     var quantityInput by remember(initialQty) {
-        mutableStateOf(restoredProductDraft?.quantity ?: if (cookingBarcodeMode && !cookingAmountKnown) ""
+        mutableStateOf(restoredProductDraft?.quantity ?: if ((cookingBarcodeMode || stageMealRepair) && !cookingAmountKnown) ""
             else MealPlannerSupport.formatQuantityNumber(initialQty))
     }
     var selectedUnit by remember(initialUnit) { mutableStateOf(restoredProductDraft?.unit ?: initialUnit) }
@@ -868,7 +872,7 @@ fun IngredientReplacementDialog(
         confirmButton = {
             saveError?.let { Text(it) }
             MangoPrimaryButton(
-                text = if (saving) "Zapisywanie…" else if (preparingMeal) "Wczytywanie posiłku…" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else if (saveToRecipe) "Zapisz w posiłku i przepisie" else if (plannedSwap) "Zapisz w posiłku" else "Zatwierdź zamianę",
+                text = if (saving) "Zapisywanie…" else if (preparingMeal) "Wczytywanie posiłku…" else if (stageMealRepair) "Dodaj do uzupełnienia" else if (isNutritionRepair) "Zapisz dane składnika" else if (isAddition) additionActionLabel else if (saveToRecipe) "Zapisz w posiłku i przepisie" else if (plannedSwap) "Zapisz w posiłku" else "Zatwierdź zamianę",
                 enabled = !saving && !preparingMeal && repairComplete && draftCandidate != null && enteredAmount != null &&
                     !mismatchedUnit && (mealPreview == null || previewDraft.value != null),
                 modifier = Modifier.testTag("confirm_swap_button"),

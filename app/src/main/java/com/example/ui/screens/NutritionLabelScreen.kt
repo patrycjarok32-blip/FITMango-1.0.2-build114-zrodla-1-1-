@@ -23,7 +23,7 @@ import java.io.File
 
 @Composable
 fun NutritionLabelScreen(onBack: () -> Unit, onProduct: (SubstituteCandidate) -> Unit, ownProduct: Boolean = false,
-    savingProduct: Boolean = false, saveMessage: String? = null, initialName: String = "", canSubmit: Boolean = true) {
+    savingProduct: Boolean = false, saveMessage: String? = null, initialName: String = "", canSubmit: Boolean = true, submitLabel: String? = null) {
     val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf(initialName) }
     var calories by rememberSaveable { mutableStateOf("") }
@@ -107,7 +107,7 @@ fun NutritionLabelScreen(onBack: () -> Unit, onProduct: (SubstituteCandidate) ->
             field(fat, "Tłuszcz (g)", "label_fat") { fat = it }
             Row { Checkbox(confirmed, { confirmed = it }); Text("Sprawdziłam/em wartości i ilość bazową na etykiecie.", Modifier.padding(top = 12.dp)) }
             if (candidate == null) Text("Wpisz nazwę, ilość bazową, kalorie i pełne makro. Możesz wpisać 0, jeśli etykieta podaje zero.")
-            Button(enabled = canSubmit && !busy && !savingProduct && confirmed && candidate != null, onClick = { candidate?.let(onProduct) }, modifier = Modifier.fillMaxWidth().testTag("label_add_to_meal")) { Text(if (savingProduct) "Zapisywanie…" else if (ownProduct) "Zapisz produkt i wybierz posiłek" else "Wybierz posiłek i ilość produktu") }
+            Button(enabled = canSubmit && !busy && !savingProduct && confirmed && candidate != null, onClick = { candidate?.let(onProduct) }, modifier = Modifier.fillMaxWidth().testTag("label_add_to_meal")) { Text(if (savingProduct) "Zapisywanie…" else if (submitLabel != null) submitLabel else if (ownProduct) "Zapisz produkt i wybierz posiłek" else "Wybierz posiłek i ilość produktu") }
         }
     }
 }

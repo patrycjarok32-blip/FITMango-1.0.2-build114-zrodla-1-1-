@@ -74,6 +74,9 @@ import com.example.data.MealPlanEntity
 import com.example.data.RecipeEntity
 import com.example.viewmodel.MealConvenienceSupport
 import com.example.viewmodel.MealDetailPresentation
+import com.example.viewmodel.MealRepairPick
+import com.example.viewmodel.MealRepairRow
+import com.example.viewmodel.MealRepairSelection
 import com.example.viewmodel.MealDraftDestination
 import com.example.viewmodel.PlateWeightSupport
 import com.example.viewmodel.ScaledMealNutrition
@@ -460,19 +463,19 @@ internal fun MealPlanScreen(
     var mealForIngredientSwap by remember { mutableStateOf<MealPlanEntity?>(null) }
     var swapSaving by remember { mutableStateOf(false) }
     var swapError by remember { mutableStateOf<String?>(null) }
-    var returnFromQuickRepair by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    fun openIngredientSwap(meal: MealPlanEntity, line: String, onReturn: ((Boolean) -> Unit)? = null) {
+    var returnFromQuickRepair by remember { mutableStateOf<((MealRepairSelection?) -> Unit)?>(null) }
+    fun openIngredientSwap(meal: MealPlanEntity, line: String, onReturn: ((MealRepairSelection?) -> Unit)? = null) {
         mealForIngredientSwap = meal
         ingredientToSwap = line
         returnFromQuickRepair = onReturn
         swapError = null
         showSwapDialog = true
     }
-    fun closeIngredientSwap(saved: Boolean) {
+    fun closeIngredientSwap(selection: MealRepairSelection? = null) {
         showSwapDialog = false
         val onReturn = returnFromQuickRepair
         returnFromQuickRepair = null
-        onReturn?.invoke(saved)
+        onReturn?.invoke(selection)
     }
 
     var showQuickAdd by rememberSaveable { mutableStateOf(false) }
@@ -1533,7 +1536,9 @@ internal fun MealPlanScreen(
         val swapNutrition = remember(targetMealForSwap, swapRecipe, recipeIngredients, originalSwapLine) {
             mutableStateOf<Triple<Boolean, List<RecipeIngredientEntity>, ScaledMealNutrition>?>(null)
         }
-        LaunchedEffect(swapNutrition) {
+        val stagingRepair = returnFromQuickRepair != null
+        LaunchedEffect(swapNutrition, stagingRepair) {
+            if (stagingRepair) return@LaunchedEffect
             swapNutrition.value = withContext(Dispatchers.Default) {
                 val rows = recipeIngredients.filter { it.recipeId == swapRecipe?.id || it.recipeId == -targetMealForSwap.id }
                 val missing = MealConvenienceSupport.missingIngredients(
@@ -1559,15 +1564,20 @@ internal fun MealPlanScreen(
             recipeTitle = targetMealForSwap.recipeTitle,
             isForPlannedMeal = true,
             viewModel = viewModel,
-            onDismiss = { if (!swapSaving) closeIngredientSwap(false) },
+            onDismiss = { if (!swapSaving) closeIngredientSwap() },
             saving = swapSaving,
-            preparingMeal = snapshot == null,
+            preparingMeal = snapshot == null && !stagingRepair,
+            stageMealRepair = stagingRepair,
             saveError = swapError,
             mealPreview = preview,
             plannedServingLabel = MealPlannerSupport.formatServingsLabel(targetMealForSwap.servings),
             hasOriginalRecipe = swapRecipe != null && returnFromQuickRepair == null,
             isNutritionRepair = returnFromQuickRepair != null || snapshot?.first == true,
             onConfirmReplacement = { candidate, enteredQuantity, enteredUnit, alsoSaveToOriginalRecipe ->
+                if (stagingRepair) {
+                    closeIngredientSwap(MealRepairSelection(candidate, enteredQuantity, enteredUnit))
+                    return@IngredientReplacementDialog
+                }
                 if (swapSaving || snapshot == null) return@IngredientReplacementDialog
                 swapSaving = true; swapError = null
                 viewModel.replaceIngredientInMealPlan(
@@ -1577,7 +1587,7 @@ internal fun MealPlanScreen(
                     enteredQuantity = enteredQuantity,
                     enteredUnit = enteredUnit,
                     alsoSaveToOriginalRecipe = alsoSaveToOriginalRecipe,
-                    onResult = { saved, error -> swapSaving = false; swapError = error; if (saved) closeIngredientSwap(true) }
+                    onResult = { saved, error -> swapSaving = false; swapError = error; if (saved) closeIngredientSwap() }
                 )
             }
         )
@@ -1599,7 +1609,7 @@ private fun MealCategorySection(
     onIncreaseServings: (MealPlanEntity) -> Unit,
     onEditServingsClick: (MealPlanEntity) -> Unit,
     onSwapIngredientClick: (MealPlanEntity, String) -> Unit,
-    onQuickRepairDatabase: (MealPlanEntity, String, (Boolean) -> Unit) -> Unit,
+    onQuickRepairDatabase: (MealPlanEntity, String, (MealRepairSelection?) -> Unit) -> Unit,
     onViewInstructionsClick: (MealPlanEntity) -> Unit,
     onChangeRecipeClick: (MealPlanEntity) -> Unit,
     onMoveMealClick: (MealPlanEntity) -> Unit,
@@ -1776,7 +1786,7 @@ internal fun PlannedMealDetailCard(
     interactionsEnabled: Boolean = true,
     isUpcoming: Boolean = false,
     detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    onQuickRepairDatabase: ((String, (Boolean) -> Unit) -> Unit)? = null,
+    onQuickRepairDatabase: ((String, (MealRepairSelection?) -> Unit) -> Unit)? = null,
     satietyClock: (@Composable () -> Unit)? = null,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
@@ -1817,15 +1827,25 @@ internal fun PlannedMealDetailCard(
     val nutrition = detail?.nutrition
     val missingIngredients = detail?.missing.orEmpty()
     val missingMacros = detail?.missingMacros.orEmpty()
-    var quickRepairOpen by remember(meal.id, meal.recipeId) { mutableStateOf(false) }
-    var quickRepairInDatabase by remember(meal.id, meal.recipeId) { mutableStateOf(false) }
-    var awaitingRepairInput by remember(meal.id, meal.recipeId) {
-        mutableStateOf<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>?>(null)
+    var quickRepairSession by remember(meal.id, meal.recipeId, recipe?.id) {
+        mutableStateOf<Pair<Triple<MealPlanEntity, RecipeEntity?, List<RecipeIngredientEntity>>, MealDetailPresentation>?>(null)
     }
-    LaunchedEffect(input, awaitingRepairInput) {
-        val previous = awaitingRepairInput ?: return@LaunchedEffect
-        if (previous == input) delay(1800) // A save can be a no-op; do not leave the sheet disabled.
-        awaitingRepairInput = null
+    val stagedRepair = remember(meal.id, meal.recipeId) { mutableStateMapOf<String, MealRepairPick>() }
+    var quickRepairInDatabase by remember(meal.id, meal.recipeId) { mutableStateOf(false) }
+    var repairLabelRow by remember(meal.id, meal.recipeId) { mutableStateOf<MealRepairRow?>(null) }
+    var stagingError by remember(meal.id, meal.recipeId) { mutableStateOf<String?>(null) }
+    fun stageRepair(row: MealRepairRow, selection: MealRepairSelection): Boolean {
+        val pick = row.proposedManual(selection) ?: run {
+            stagingError = "Sprawdź ilość, jednostkę oraz kalorie składnika."
+            return false
+        }
+        stagedRepair[row.ingredient.originalIngredientName] = pick
+        return true
+    }
+    fun closeQuickRepair() {
+        quickRepairSession = null
+        stagedRepair.clear()
+        stagingError = null
     }
     var repairIngredientName by rememberSaveable(meal.id) { mutableStateOf<String?>(null) }
     val macroMissing = missingIngredients.count { it in missingMacros }
@@ -1835,37 +1855,45 @@ internal fun PlannedMealDetailCard(
     var repairSaving by remember { mutableStateOf(false) }
     var repairError by remember { mutableStateOf<String?>(null) }
     val repairViewModel = viewModel
-    if (quickRepairOpen && repairViewModel != null) projection?.let { (snapshot, detailSnapshot) ->
+    if (repairViewModel != null) quickRepairSession?.let { (snapshot, detailSnapshot) ->
         MealQuickRepairSheet(
-            meal = snapshot.first, recipe = snapshot.second, detail = detailSnapshot, catalog = recipeIngredients,
-            viewModel = repairViewModel, isCurrent = snapshot == input && ingredientActionsEnabled && awaitingRepairInput == null,
+            detail = detailSnapshot, catalog = recipeIngredients, isCurrent = snapshot == input && ingredientActionsEnabled,
+            savePicks = { picks, done ->
+                repairViewModel.saveQuickMealRepair(snapshot.first, snapshot.second, detailSnapshot.scopedRows, picks, done)
+            },
             visible = !quickRepairInDatabase && repairIngredientName == null,
-            onDatabase = { item ->
-                val line = "${item.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((item.originalBaseQuantity ?: 1f) * meal.servings)} ${item.originalUnit}"
-                val openDatabase = onQuickRepairDatabase
-                if (openDatabase == null) {
-                    quickRepairOpen = false
-                    onSwapIngredientClick(line)
-                } else {
+            staged = stagedRepair.values.toList(), stageError = stagingError,
+            onDatabase = onQuickRepairDatabase?.let { openDatabase ->
+                { row ->
+                    val name = row.ingredient.originalIngredientName
+                    val line = "$name — ${MealPlannerSupport.formatQuantityNumber(row.amount ?: 0f)} ${row.unit}"
+                    stagingError = null
                     quickRepairInDatabase = true
-                    openDatabase(line) { saved ->
-                        if (saved) awaitingRepairInput = snapshot
+                    openDatabase(line) { selection ->
+                        if (selection != null) stageRepair(row, selection)
                         quickRepairInDatabase = false
                     }
                 }
             },
-            onLabel = { item ->
-                repairIngredientName = item.originalIngredientName
+            onLabel = { row ->
+                stagingError = null
+                repairLabelRow = row
+                repairIngredientName = row.ingredient.originalIngredientName
                 repairError = null
-                repairQuantity = detailSnapshot.quantityInBaseUnit[item]?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
+                repairQuantity = row.amount?.let { MealPlannerSupport.formatQuantityNumber(it) }.orEmpty()
             },
-            onSaved = { awaitingRepairInput = snapshot },
-            onClose = { quickRepairOpen = false; awaitingRepairInput = null },
+            onRemoveStaged = { stagedRepair.remove(it.ingredient.originalIngredientName); stagingError = null },
+            onSaved = { closeQuickRepair() },
+            onClose = { closeQuickRepair() },
         )
+    }
+    fun closeLabel() {
+        repairIngredientName = null
+        repairLabelRow = null
     }
     val repairIngredient = resolvedIngredients.find { it.originalIngredientName == repairIngredientName }
     if (repairIngredient != null && viewModel != null) {
-        com.example.ui.components.MangoEditSheet(dismissEnabled = !repairSaving, onDismissRequest = { if (!repairSaving) repairIngredientName = null }, title = { Text("Uzupełnij: ${repairIngredient.ingredientName}") }, text = {
+        com.example.ui.components.MangoEditSheet(dismissEnabled = !repairSaving, onDismissRequest = { if (!repairSaving) closeLabel() }, title = { Text("Uzupełnij: ${repairIngredient.ingredientName}") }, text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 Text("Podaj ilość tego składnika w całym widocznym posiłku, a następnie odczytaj lub wpisz wartości z etykiety.")
                 OutlinedTextField(repairQuantity, { repairQuantity = it }, label = { Text("Ilość składnika (g lub ml)") }, singleLine = true)
@@ -1874,6 +1902,11 @@ internal fun PlannedMealDetailCard(
                 Box(Modifier.fillMaxWidth().height(360.dp)) {
                 NutritionLabelScreen(initialName = repairIngredient.ingredientName, onBack = { if (!repairSaving) repairIngredientName = null }, onProduct = { product ->
                     if (quantity != null && !repairSaving) {
+                        val row = repairLabelRow
+                        if (row != null) {
+                            if (stageRepair(row, MealRepairSelection(product, quantity, product.defaultUnit))) closeLabel()
+                            return@NutritionLabelScreen
+                        }
                         repairSaving = true; repairError = null
                         viewModel.replaceIngredientInMealPlan(meal,
                             "${repairIngredient.originalIngredientName} — ${MealPlannerSupport.formatQuantityNumber((repairIngredient.originalBaseQuantity ?: 1f) * meal.servings)} ${repairIngredient.originalUnit}",
@@ -1881,12 +1914,13 @@ internal fun PlannedMealDetailCard(
                             onResult = { saved, error ->
                                 repairSaving = false; repairError = error
                                 if (saved) {
-                                    if (quickRepairOpen) awaitingRepairInput = input
-                                    repairIngredientName = null
+                                    closeLabel()
                                 }
                             })
                     }
-                }, canSubmit = ingredientActionsEnabled && quantity != null && !repairSaving, saveMessage = if (repairSaving) "Zapisywanie…" else if (quantity == null) "Podaj poprawną ilość składnika u góry." else null)
+                }, canSubmit = ingredientActionsEnabled && quantity != null && !repairSaving,
+                    submitLabel = if (repairLabelRow != null) "Dodaj do uzupełnienia" else null,
+                    saveMessage = if (repairSaving) "Zapisywanie…" else if (quantity == null) "Podaj poprawną ilość składnika u góry." else stagingError)
                 }
             }
         }, confirmButton = {})
@@ -2178,7 +2212,7 @@ internal fun PlannedMealDetailCard(
             }
             if (expanded) Text("Rozpoznane produkty dostają kalorie i makro automatycznie, także po odmianie nazwy. Szacunki z tabeli oraz masy jajek i ząbków są oznaczone. Zapisane przez Ciebie wartości mają pierwszeństwo.", color = GoldAccent, fontSize = 12.sp)
             if (viewModel != null && missingIngredients.isNotEmpty()) {
-                OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairOpen = true },
+                OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairSession = projection },
                     modifier = Modifier.fillMaxWidth().testTag("meal_quick_repair_${meal.id}")) { Text("Uzupełnij ten posiłek") }
             }
             if (expanded && missingIngredients.isNotEmpty()) {

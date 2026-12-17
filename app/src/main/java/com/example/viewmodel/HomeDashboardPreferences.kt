@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 internal enum class HomeDashboardOption(val default: Boolean) {
     CLASSIC(false),
     MACROS(true),
+    MACRO_DETAILS(false),
     WATER(true),
     ACTIVITY(true),
     NEXT_MEAL(true),

@@ -271,8 +271,8 @@ fun DashboardScreen(
                     )
                 )
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             dietBreak?.let {
                 com.example.ui.components.DietBreakStatus(it, today, onNavigateToMealPlan)
@@ -1413,23 +1413,56 @@ private fun Home3Dashboard(
         }
     }
     if (settingsExpanded) HomeDashboardVisibilitySettings(layout, onLayoutChange, onClassic)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = onQuickAdd, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_meal"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+            Text("+ Dodaj posiłek", textAlign = TextAlign.Center)
+        }
+        if (showWater) OutlinedButton(onClick = onAddWater,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_water"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("+250 ml wody", textAlign = TextAlign.Center)
+                Text("$water / $waterGoal ml", style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center)
+            }
+        }
+    }
     if (layout[HomeDashboardOption.NEXT_MEAL]) {
         DashboardNextMealCard(nextMeal, satietyFinishedAt, satietyEstimate, onOpenMealPlan = onMeal)
     }
     Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Bilans dnia", style = MaterialTheme.typography.titleSmall)
-            if (dietPaused) {
-                Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bilans dnia", style = MaterialTheme.typography.titleSmall)
+                    if (dietPaused) {
+                        Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (!dietPaused && layout[HomeDashboardOption.MACROS]) {
+                    val macrosExpanded = layout[HomeDashboardOption.MACRO_DETAILS]
+                    TextButton(
+                        onClick = { onLayoutChange(HomeDashboardOption.MACRO_DETAILS, !macrosExpanded) },
+                        modifier = Modifier.testTag("home3_macro_toggle"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(if (macrosExpanded) "Zwiń makro" else "Pokaż makro")
+                    }
+                }
+            }
+            if (!dietPaused) {
                 LinearProgressIndicator(
                     progress = { (calories.toFloat() / calorieGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().testTag("home3_calorie_progress"))
-                if (layout[HomeDashboardOption.MACROS]) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (layout[HomeDashboardOption.MACROS] && layout[HomeDashboardOption.MACRO_DETAILS]) {
+                    Row(Modifier.fillMaxWidth().testTag("home3_macro_breakdown"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CompactHomeMacro("Białko", protein, proteinGoal, Modifier.weight(1f))
                         CompactHomeMacro("Tłuszcze", fat, fatGoal, Modifier.weight(1f))
                         CompactHomeMacro("Węglowodany", carbs, carbsGoal, Modifier.weight(1f))
@@ -1443,20 +1476,6 @@ private fun Home3Dashboard(
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = onQuickAdd, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_meal")) {
-            Text("+ Dodaj posiłek")
-        }
-        if (showWater) OutlinedButton(onClick = onAddWater,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("home3_add_water")) {
-            Text("+250 ml wody")
-        }
-    }
-    if (showWater) {
-        Text("Nawodnienie: $water / $waterGoal ml", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
     if (showActivity && plannedSessions > 0) {
         OutlinedButton(onClick = onSport, modifier = Modifier.fillMaxWidth().testTag("home3_today_training")) {
             FitMangoAssetIcon(com.example.R.drawable.sport_clay_strength, modifier = Modifier.size(24.dp))
@@ -1467,20 +1486,6 @@ private fun Home3Dashboard(
     resumeDraft()
     dayClosure()
 
-    if (layout[HomeDashboardOption.MASCOT]) {
-        Card(onClick = { showTree = !showTree }, modifier = Modifier.fillMaxWidth().testTag("home3_tree_summary")) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FitMangoAssetIcon(com.example.R.drawable.fit_icon_mango, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Drzewko Mango", style = MaterialTheme.typography.titleSmall)
-                    Text(mangoTreeSummary, style = MaterialTheme.typography.bodySmall)
-                }
-                androidx.compose.material3.Icon(if (showTree) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
-            }
-        }
-        if (showTree) mangoTree()
-    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = onProgress, modifier = Modifier.testTag("home3_progress")) { Text("Postępy") }
         TextButton(onClick = { showMore = !showMore }, modifier = Modifier.testTag("home3_more_actions")) {
@@ -1490,6 +1495,20 @@ private fun Home3Dashboard(
     if (showMore) {
         quickActions()
         repeatMeal()
+        if (layout[HomeDashboardOption.MASCOT]) {
+            Card(onClick = { showTree = !showTree }, modifier = Modifier.fillMaxWidth().testTag("home3_tree_summary")) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FitMangoAssetIcon(com.example.R.drawable.fit_icon_mango, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Drzewko Mango", style = MaterialTheme.typography.titleSmall)
+                        Text(mangoTreeSummary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Icon(if (showTree) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                }
+            }
+            if (showTree) mangoTree()
+        }
         if (showActivity) {
             val todaySteps = steps?.let { "$it kroków dziś" } ?: "Brak aktualnego odczytu kroków"
             Text("Aktywność: $todaySteps · $trainingMinutes min treningu",

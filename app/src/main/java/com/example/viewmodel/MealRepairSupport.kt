@@ -11,6 +11,15 @@ internal data class MealRepairRow(
     val missingNutrition: Boolean,
     val suggestionIsReference: Boolean = false
 ) {
+    fun proposedManual(selection: MealRepairSelection): MealRepairPick? {
+        val (candidate, quantity, rawUnit) = selection
+        val savedUnit = rawUnit.trim().lowercase()
+        if (savedUnit !in setOf("g", "ml") || !quantity.isFinite() || quantity <= 0f || quantity > 100000f ||
+            !UniversalNutritionRepair.known(candidate.caloriesPer100g)
+        ) return null
+        return MealRepairPick(copy(unit = savedUnit), quantity, candidate.copy(defaultUnit = savedUnit))
+    }
+
     fun proposed(amountInput: String, applySuggestion: Boolean): MealRepairPick? {
         val resolvedAmount = amount ?: amountInput.trim().replace(',', '.').toFloatOrNull()
         if (resolvedAmount == null || !resolvedAmount.isFinite() || resolvedAmount <= 0f || resolvedAmount > 100000f) return null
@@ -19,6 +28,8 @@ internal data class MealRepairRow(
         return MealRepairPick(this, resolvedAmount, selected ?: existing)
     }
 }
+
+internal data class MealRepairSelection(val candidate: SubstituteCandidate, val quantity: Float, val unit: String)
 
 internal data class MealRepairPick(val row: MealRepairRow, val quantity: Float, val candidate: SubstituteCandidate)
 

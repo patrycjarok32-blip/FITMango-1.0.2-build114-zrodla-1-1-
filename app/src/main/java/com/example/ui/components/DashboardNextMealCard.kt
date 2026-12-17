@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +54,8 @@ internal fun DashboardNextMealCard(
 ) {
     Card(Modifier.fillMaxWidth().testTag("home3_next_meal")) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -75,8 +78,11 @@ internal fun DashboardNextMealCard(
             }
             if (meal != null) {
                 // Decorative only: artwork represents the meal category, not the contents of the recipe.
-                FitMangoAssetIcon(dashboardMealArtwork(meal), modifier = Modifier.size(58.dp)
+                FitMangoAssetIcon(dashboardMealArtwork(meal), modifier = Modifier.size(42.dp)
                     .testTag("home3_next_meal_art"))
+            }
+            IconButton(onClick = onOpenMealPlan, modifier = Modifier.testTag("home3_open_next_meal")) {
+                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Otwórz jadłospis")
             }
         }
         if (meal != null && finishedAt != null && estimate != null) {
@@ -89,10 +95,6 @@ internal fun DashboardNextMealCard(
                         showNextMealTime = true)
                 }
             }
-        }
-        TextButton(onClick = onOpenMealPlan,
-            modifier = Modifier.padding(horizontal = 4.dp).testTag("home3_open_next_meal")) {
-            Text("Otwórz jadłospis")
         }
     }
 }
