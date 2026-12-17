@@ -734,6 +734,14 @@ private fun GeminiKeyControls(hasSavedKey: Boolean?) {
         null -> "Sprawdzanie zapisanego klucza…"
     }, modifier = Modifier.testTag("gemini_key_saved_status"))
 
+    ApiKeyRecovery(
+        provider = "Gemini", extension = "fmpg", keySaved = hasSavedKey == true,
+        encrypt = { password -> GeminiKeyTransfer.encrypt(SecureKeyStorage.getKey().orEmpty(), password) },
+        restore = { file, password -> SecureKeyStorage.saveKey(GeminiKeyTransfer.decrypt(file, password)) },
+        onNotice = { message -> status = message; isError = !message.startsWith("Odzyskano") && !message.startsWith("Zapisano") },
+        enabled = canEdit && !busy,
+    )
+
     if (showInput) {
         OutlinedTextField(
             value = draft,

@@ -11,18 +11,33 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Single-key, user-owned recovery file; independent of the Android Keystore and the diary. */
 internal object PixabayKeyTransfer {
-    private val header = byteArrayOf(70, 77, 80, 88, 1)
-    private const val SALT = 16
-    private const val NONCE = 12
-    private const val TAG = 16
-    private const val PREFIX = 5 + SALT + NONCE
-    const val MAX_FILE = PREFIX + TAG + 1024
+    const val MAX_FILE = ApiKeyTransfer.MAX_FILE
+    private val format = ApiKeyTransfer("Pixabay", 88)
+    fun encrypt(key: String, password: String): ByteArray = format.encrypt(key, password)
+    fun decrypt(file: ByteArray, password: String): String = format.decrypt(file, password)
+}
+
+internal object GeminiKeyTransfer {
+    private val format = ApiKeyTransfer("Gemini", 71)
+    fun encrypt(key: String, password: String): ByteArray = format.encrypt(key, password)
+    fun decrypt(file: ByteArray, password: String): String = format.decrypt(file, password)
+}
+
+internal class ApiKeyTransfer(private val provider: String, marker: Byte) {
+    private val header = byteArrayOf(70, 77, 80, marker, 1)
+    companion object {
+        private const val SALT = 16
+        private const val NONCE = 12
+        private const val TAG = 16
+        private const val PREFIX = 5 + SALT + NONCE
+        const val MAX_FILE = PREFIX + TAG + 1024
+    }
     private val random = SecureRandom()
 
     fun encrypt(key: String, password: String): ByteArray {
         require(password.length in 10..256) { "Ustaw hasło od 10 do 256 znaków." }
         val plain = key.trim().toByteArray(Charsets.UTF_8)
-        require(plain.size in 1..1024) { "Najpierw zapisz klucz Pixabay." }
+        require(plain.size in 1..1024) { "Najpierw zapisz klucz $provider." }
         try {
             val salt = ByteArray(SALT).also(random::nextBytes)
             val nonce = ByteArray(NONCE).also(random::nextBytes)
@@ -38,7 +53,7 @@ internal object PixabayKeyTransfer {
 
     fun decrypt(file: ByteArray, password: String): String {
         require(file.size in (PREFIX + TAG + 1)..MAX_FILE && file.copyOfRange(0, header.size).contentEquals(header)) {
-            "To nie jest poprawny plik odzyskiwania klucza Pixabay."
+            "To nie jest poprawny plik odzyskiwania klucza $provider."
         }
         require(password.length in 10..256) { "Podaj hasło pliku odzyskiwania." }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
