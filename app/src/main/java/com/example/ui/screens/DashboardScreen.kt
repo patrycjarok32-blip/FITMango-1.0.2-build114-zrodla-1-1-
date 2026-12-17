@@ -62,7 +62,8 @@ fun DashboardScreen(
     onNavigateToDocuments: () -> Unit,
     onNavigateToProductPhoto: () -> Unit = onNavigateToBarcodeScanner,
     onNavigateToSport: () -> Unit = {},
-    onNavigateToEffects: () -> Unit = {}
+    onNavigateToEffects: () -> Unit = {},
+    onQuickAddMeal: () -> Unit = onNavigateToMealPlan,
 ) {
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val nutritionSnapshot by viewModel.dashboardNutrition.collectAsStateWithLifecycle()
@@ -90,6 +91,24 @@ fun DashboardScreen(
         com.example.viewmodel.MangoPremium6.treeStage(habitDays.count { it.date <= currentDate })
     }
     val today = java.time.LocalDate.parse(currentDate)
+    val nextMeal = remember(mealPlans, currentDate) { nextDashboardMeal(mealPlans, currentDate) }
+    val lastMeal = remember(mealPlans, today) {
+        com.example.viewmodel.MealSatietyClock.sourceForToday(mealPlans, today, System.currentTimeMillis())
+    }
+    val finishedAt = lastMeal?.completedAtMillis
+    val satiety = remember(lastMeal, recipes, recipeIngredients) {
+        mutableStateOf<com.example.viewmodel.MealSatietyEstimate?>(null)
+    }
+    LaunchedEffect(satiety) {
+        val meal = lastMeal ?: return@LaunchedEffect
+        satiety.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val recipe = recipes.firstOrNull { it.id == meal.recipeId }
+                ?: recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
+            val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
+            com.example.viewmodel.estimateMealSatiety(
+                IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows))
+        }
+    }
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val dietBreak = dietBreaks.firstOrNull { today in it }
     val dietPaused = dietBreak != null
@@ -190,7 +209,7 @@ fun DashboardScreen(
                                 fontSize = 18.sp,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            Text("Dieta • aktywność • postępy", fontSize = 11.sp, color = GoldAccent)
+ 
                         }
                     }
                 },
@@ -207,15 +226,25 @@ fun DashboardScreen(
                             tint = LeafGreen
                         )
                     }
-                    IconButton(onClick = onNavigateToProductPhoto) {
-                        androidx.compose.material3.Icon(Icons.Default.CameraAlt, "Zdjęcie produktu", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onNavigateToDocuments) {
-                        androidx.compose.material3.Icon(Icons.Default.PictureAsPdf, "Dokumenty i import PDF", tint = GoldAccent)
-                    }
-                    IconButton(onClick = { viewModel.healthConnect.sync(force = true) }, enabled = !refreshing) {
-                        if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else androidx.compose.material3.Icon(Icons.Default.Sync, "Odśwież Health Connect", tint = LeafGreen)
+                    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { toolsExpanded = true }) {
+                            androidx.compose.material3.Icon(Icons.Default.MoreVert, "Narzędzia pulpitu")
+                        }
+                        DropdownMenu(expanded = toolsExpanded, onDismissRequest = { toolsExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Zdjęcie produktu") }, onClick = {
+                                toolsExpanded = false
+                                onNavigateToProductPhoto()
+                            })
+                            DropdownMenuItem(text = { Text("Dokumenty i import PDF") }, onClick = {
+                                toolsExpanded = false
+                                onNavigateToDocuments()
+                            })
+                            DropdownMenuItem(text = { Text("Odśwież Health Connect") }, enabled = !refreshing, onClick = {
+                                toolsExpanded = false
+                                viewModel.healthConnect.sync(force = true)
+                            })
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -251,7 +280,6 @@ fun DashboardScreen(
             val home3Classic = homeLayout[HomeDashboardOption.CLASSIC]
             var home3Settings by rememberSaveable { mutableStateOf(false) }
             val quickActions: @Composable () -> Unit = {
-                ResumeMealDraftCard(viewModel)
                 HomeShortcutBar(
                     onAddWater = { viewModel.addBeverage(it) },
                     onRepeatMeal = { showShortcutRepeat = true },
@@ -268,8 +296,7 @@ fun DashboardScreen(
                     onDismissPicker = { showShortcutRepeat = false }
                 )
             }
-            if (!home3Classic) {
-                Home3Dashboard(
+            Home3Dashboard(
                     calories = consumedCalories, calorieGoal = targetCalories,
                     protein = consumedProtein, proteinGoal = targetProtein,
                     fat = consumedFat, fatGoal = targetFat,
@@ -280,9 +307,10 @@ fun DashboardScreen(
                     steps = activity.steps,
                     trainingMinutes = com.example.viewmodel.ActivityRecoverySupport.dayMinutes(sportsData, today),
                     plannedSessions = sportsData.plans.count { it.date == currentDate && !it.rest },
-                    today = today.toString(),
-                    nextMeal = remember(mealPlans, currentDate) { nextDashboardMeal(mealPlans, currentDate) },
-                    onMeal = onNavigateToMealPlan, onSport = onNavigateToSport,
+                    today = MealPlannerSupport.weekDays(today)[today.dayOfWeek.value - 1].displayWithDate,
+                    nextMeal = nextMeal,
+                    satietyFinishedAt = finishedAt, satietyEstimate = satiety.value,
+                    onMeal = onNavigateToMealPlan, onQuickAdd = onQuickAddMeal, onSport = onNavigateToSport,
                     onAi = onNavigateToAiCoach, onProgress = onNavigateToEffects,
                     onRecipes = onNavigateToRecipes, onMeasurements = onNavigateToMeasurements,
                     onScan = onNavigateToBarcodeScanner,
@@ -300,17 +328,16 @@ fun DashboardScreen(
                     quickActions = quickActions,
                     repeatMeal = repeatMeal,
                     dayClosure = { DayClosureCard(viewModel) },
-                    mangoTree = { MangoTreeCard(mangoTreeStage) }
+                    mangoTree = { MangoTreeCard(mangoTreeStage) },
+                    mangoTreeSummary = "${mangoTreeStage.recordedDays} / ${mangoTreeStage.nextMilestone} dni · ${mangoTreeStage.nextTitle}",
+                    resumeDraft = { ResumeMealDraftCard(viewModel) },
+                    detailsOpen = home3Classic
                 )
-            } else {
+            if (home3Classic) {
                 TextButton(onClick = { saveHomeOption(HomeDashboardOption.CLASSIC, false) },
                     modifier = Modifier.testTag("home3_back_to_new")) {
-                    Text("← Wróć do nowego pulpitu")
+                    Text("Zwiń szczegółowy pulpit")
                 }
-                quickActions()
-                if (!dietPaused) DashboardGoalReview(viewModel, bodyMeasurements, sportsData, today, profile?.goal,
-                    onNavigateToMeasurements, onNavigateToEffects)
-                repeatMeal()
             MangoAnimatedLogo()
             if (!mangoOnline) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1351,7 +1378,8 @@ private fun Home3Dashboard(
     fat: Int, fatGoal: Int, carbs: Int, carbsGoal: Int,
     nutritionPartial: Boolean, dietPaused: Boolean, water: Int, waterGoal: Int, steps: Long?, trainingMinutes: Long,
     plannedSessions: Int, today: String, nextMeal: com.example.data.MealPlanEntity?,
-    onMeal: () -> Unit, onSport: () -> Unit, onAi: () -> Unit,
+    satietyFinishedAt: Long?, satietyEstimate: com.example.viewmodel.MealSatietyEstimate?,
+    onMeal: () -> Unit, onQuickAdd: () -> Unit, onSport: () -> Unit, onAi: () -> Unit,
     onProgress: () -> Unit, onRecipes: () -> Unit, onMeasurements: () -> Unit,
     onScan: () -> Unit, onAddWater: () -> Unit, onClassic: () -> Unit,
     onSettings: () -> Unit, settingsExpanded: Boolean, onNutritionFix: () -> Unit,
@@ -1361,21 +1389,16 @@ private fun Home3Dashboard(
     repeatMeal: @Composable () -> Unit,
     dayClosure: @Composable () -> Unit,
     mangoTree: @Composable () -> Unit,
+    mangoTreeSummary: String, resumeDraft: @Composable () -> Unit, detailsOpen: Boolean,
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
     val showActivity = layout[HomeDashboardOption.ACTIVITY]
-    val showMacros = layout[HomeDashboardOption.MACROS]
-    val showAi = layout[HomeDashboardOption.AI]
-    val showMascot = layout[HomeDashboardOption.MASCOT]
-    val showNextMeal = layout[HomeDashboardOption.NEXT_MEAL]
-    val showGoalReview = layout[HomeDashboardOption.GOAL_REVIEW]
-    val showProgress = layout[HomeDashboardOption.PROGRESS]
-    val showCreatine = layout[HomeDashboardOption.CREATINE]
     var showMore by rememberSaveable { mutableStateOf(false) }
+    var showTree by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FitMangoAssetIcon(com.example.R.drawable.fit_icon_home, modifier = Modifier.padding(end = 8.dp).size(36.dp))
+        FitMangoAssetIcon(com.example.R.drawable.fit_icon_home, modifier = Modifier.padding(end = 8.dp).size(34.dp))
         Column(Modifier.weight(1f)) {
-            Text("Mój dzień", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Dzisiaj", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(today, style = MaterialTheme.typography.bodySmall)
             colorPhase?.let { phase ->
                 Surface(shape = RoundedCornerShape(8.dp),
@@ -1386,116 +1409,120 @@ private fun Home3Dashboard(
             }
         }
         TextButton(onClick = onSettings, modifier = Modifier.testTag("home3_customize")) {
-            Text("⚙ Dostosuj")
+            Text("Dostosuj")
         }
     }
     if (settingsExpanded) HomeDashboardVisibilitySettings(layout, onLayoutChange, onClassic)
-    quickActions()
+    if (layout[HomeDashboardOption.NEXT_MEAL]) {
+        DashboardNextMealCard(nextMeal, satietyFinishedAt, satietyEstimate, onOpenMealPlan = onMeal)
+    }
     Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Bilans dnia", style = MaterialTheme.typography.titleSmall)
             if (dietPaused) {
-                Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.titleMedium)
-                Text("Posiłki możesz zapisywać jak zwykle.", style = MaterialTheme.typography.bodySmall)
+                Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodyMedium)
             } else {
-            Text("Dzisiejszy bilans", style = MaterialTheme.typography.titleMedium)
-            Text("${(calorieGoal - calories).coerceAtLeast(0)} kcal pozostało",
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { (calories.toFloat() / calorieGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth())
-            Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.bodySmall)
-            if (nutritionPartial) {
-                TextButton(onClick = onNutritionFix) {
-                    Text("Niepełne dane odżywcze — sprawdź posiłki")
+                Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                LinearProgressIndicator(
+                    progress = { (calories.toFloat() / calorieGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().testTag("home3_calorie_progress"))
+                if (layout[HomeDashboardOption.MACROS]) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompactHomeMacro("Białko", protein, proteinGoal, Modifier.weight(1f))
+                        CompactHomeMacro("Tłuszcze", fat, fatGoal, Modifier.weight(1f))
+                        CompactHomeMacro("Węglowodany", carbs, carbsGoal, Modifier.weight(1f))
+                    }
                 }
-            }
-            if (showMacros) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("B: $protein/$proteinGoal g", style = MaterialTheme.typography.labelSmall)
-                    Text("T: $fat/$fatGoal g", style = MaterialTheme.typography.labelSmall)
-                    Text("W: $carbs/$carbsGoal g", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            }
-            Button(onClick = onMeal, modifier = Modifier.fillMaxWidth().testTag("home3_add_meal")) {
-                Text("＋ Dodaj posiłek")
-            }
-        }
-    }
-    if (showGoalReview && !dietPaused) goalReview()
-    repeatMeal()
-    if (showWater || showActivity) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showWater) Card(Modifier.weight(1f)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("💧 Woda", fontWeight = FontWeight.Bold)
-                    Text("$water ml")
-                    Text("Cel: $waterGoal ml", style = MaterialTheme.typography.bodySmall)
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { (water.toFloat() / waterGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = onAddWater, modifier = Modifier.testTag("home3_add_water")) {
-                        Text("＋250 ml")
+                if (nutritionPartial) {
+                    TextButton(onClick = onNutritionFix, modifier = Modifier.testTag("home3_fix_nutrition")) {
+                        Text("Niepełny bilans · uzupełnij składniki")
                     }
                 }
             }
-            if (showActivity) Card(Modifier.weight(1f)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("🏃 Aktywność", fontWeight = FontWeight.Bold)
-                    Text(if (steps == null) "Brak aktualnych danych kroków" else "$steps kroków dziś",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text("$trainingMinutes min sesji", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onSport) { Text("Trening →") }
-                }
-            }
         }
     }
-    if (showNextMeal) {
-        if (nextMeal != null || (plannedSessions == 0 && !dietPaused)) {
-            DashboardNextMealCard(nextMeal, onMeal)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = onQuickAdd, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_meal")) {
+            Text("+ Dodaj posiłek")
         }
-        if (plannedSessions > 0) Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MangoIllustratedTitle(sectionArtwork("sport")) {
-                    Text("Dzisiejszy trening", style = MaterialTheme.typography.titleMedium)
-                }
-                Text("Zaplanowane sesje: $plannedSessions. Sprawdź plan treningowy.",
-                    style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onSport) { Text("Otwórz trening") }
-            }
+        if (showWater) OutlinedButton(onClick = onAddWater,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("home3_add_water")) {
+            Text("+250 ml wody")
         }
     }
+    if (showWater) {
+        Text("Nawodnienie: $water / $waterGoal ml", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (showActivity && plannedSessions > 0) {
+        OutlinedButton(onClick = onSport, modifier = Modifier.fillMaxWidth().testTag("home3_today_training")) {
+            FitMangoAssetIcon(com.example.R.drawable.sport_clay_strength, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (plannedSessions == 1) "Dzisiejszy trening" else "Dzisiejsze treningi · $plannedSessions")
+        }
+    }
+    resumeDraft()
     dayClosure()
-    if (showAi) Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                MangoIllustratedTitle(sectionArtwork("ai"), size = 24.dp) {
-                    Text("🥭 Mango AI", fontWeight = FontWeight.Bold)
+
+    if (layout[HomeDashboardOption.MASCOT]) {
+        Card(onClick = { showTree = !showTree }, modifier = Modifier.fillMaxWidth().testTag("home3_tree_summary")) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FitMangoAssetIcon(com.example.R.drawable.fit_icon_mango, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Drzewko Mango", style = MaterialTheme.typography.titleSmall)
+                    Text(mangoTreeSummary, style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Posiłki, trening i regeneracja w jednym miejscu",
-                    style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.Icon(if (showTree) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
             }
-            TextButton(onClick = onAi) { Text("Zapytaj →") }
         }
+        if (showTree) mangoTree()
     }
-    if (showProgress) OutlinedButton(onClick = onProgress, modifier = Modifier.fillMaxWidth()) {
-        Text("📈 Waga i postępy")
-    }
-    if (showMascot) mangoTree()
-    if (showCreatine) TextButton(onClick = onClassic) {
-        Text("Kreatyna i szczegółowy dziennik →")
-    }
-    TextButton(onClick = { showMore = !showMore }, modifier = Modifier.fillMaxWidth()
-        .testTag("home3_more_actions")) {
-        Text(if (showMore) "Ukryj dodatkowe funkcje ▲" else "Więcej funkcji ▼")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = onProgress, modifier = Modifier.testTag("home3_progress")) { Text("Postępy") }
+        TextButton(onClick = { showMore = !showMore }, modifier = Modifier.testTag("home3_more_actions")) {
+            Text(if (showMore) "Zwiń skróty" else "Więcej skrótów")
+        }
     }
     if (showMore) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        quickActions()
+        repeatMeal()
+        if (showActivity) {
+            val activity = steps?.let { "$it kroków" }
+            Text(listOfNotNull(activity, "$trainingMinutes min treningu").joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall)
+            if (plannedSessions == 0) TextButton(onClick = onSport) { Text("Otwórz trening") }
+        }
+        if (layout[HomeDashboardOption.AI]) TextButton(onClick = onAi) { Text("Zapytaj Mango") }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onRecipes) { Text("Przepisy") }
             TextButton(onClick = onScan) { Text("Skaner") }
             TextButton(onClick = onMeasurements) { Text("Pomiary") }
         }
-        TextButton(onClick = onClassic) { Text("Pełny pulpit • kopie, ustawienia i historia") }
+    }
+    if (layout[HomeDashboardOption.PROGRESS] && layout[HomeDashboardOption.GOAL_REVIEW] && !dietPaused) {
+        var showGoal by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { showGoal = !showGoal }) { Text(if (showGoal) "Zwiń mój cel" else "Mój cel") }
+        if (showGoal) goalReview()
+    }
+    if (!detailsOpen) {
+        TextButton(onClick = onClassic, modifier = Modifier.fillMaxWidth().testTag("home3_open_details")) {
+            Text(if (layout[HomeDashboardOption.CREATINE]) "Szczegóły dnia · napoje, kreatyna i historia" else "Szczegóły dnia · zdrowie i historia")
+        }
+    } else if (layout[HomeDashboardOption.GOAL_REVIEW] && !layout[HomeDashboardOption.PROGRESS] && !dietPaused) {
+        var showGoal by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { showGoal = !showGoal }) { Text(if (showGoal) "Zwiń mój cel" else "Mój cel") }
+        if (showGoal) goalReview()
+    }
+}
+
+@Composable
+private fun CompactHomeMacro(label: String, value: Int, goal: Int, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text("$value / $goal g", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -33,8 +33,8 @@ import kotlinx.coroutines.withContext
 
 internal enum class HomeShortcutAction(val label: String, @DrawableRes val art: Int) {
     WATER("Dodaj wodę", R.drawable.fit_clay_water),
-    REPEAT_MEAL("Powtórz posiłek", R.drawable.fit_clay_meal),
-    MEASUREMENT("Dodaj pomiar", R.drawable.fit_clay_measure),
+    REPEAT_MEAL("Powtórz posiłek", R.drawable.fit_icon_meal),
+    MEASUREMENT("Dodaj pomiar", R.drawable.fit_icon_measure),
     RECIPES("Przepisy", R.drawable.fit_clay_recipes),
     SCAN("Skanuj produkt", R.drawable.fit_clay_camera),
     SPORT("Trening", R.drawable.sport_clay_strength);

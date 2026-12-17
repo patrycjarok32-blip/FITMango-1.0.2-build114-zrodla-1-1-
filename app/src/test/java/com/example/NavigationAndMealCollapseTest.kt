@@ -48,6 +48,27 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("home3_calorie_summary").assertExists()
     }
 
+    @Test fun dashboardKeepsEssentialsOnTopAndOpensTheRealQuickAdd() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = DietaViewModel(app)
+        viewModel.healthConnect.readerOverride = object : HealthConnectReader {
+            override suspend fun checkAvailability() = HealthConnectAvailability.Available
+            override suspend fun getGrantedPermissions() = emptySet<String>()
+            override suspend fun syncAllHealthData() = HealthSyncResult()
+        }
+        compose.setContent { MainNavigation(viewModel) }
+        compose.onNodeWithTag("home3_next_meal").assertIsDisplayed()
+        compose.onNodeWithTag("home3_calorie_progress").assertIsDisplayed()
+        compose.onNodeWithTag("home_shortcuts").assertDoesNotExist()
+        compose.onNodeWithTag("home3_add_meal").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("quick_add_slot_Obiad").assertIsDisplayed()
+        compose.onNodeWithText("Anuluj").performClick()
+        compose.onNodeWithTag("quick_add_slot_Obiad").assertDoesNotExist()
+        compose.onNodeWithTag("nav_tab_dashboard").performClick()
+        compose.onNodeWithTag("nav_tab_meal_plan").performClick()
+        compose.onNodeWithTag("quick_add_slot_Obiad").assertDoesNotExist()
+    }
+
     @Test fun shoppingBackAndPlannerTabReturnToTheSelectedDay() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)

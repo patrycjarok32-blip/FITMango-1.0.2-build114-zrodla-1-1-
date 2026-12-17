@@ -110,9 +110,10 @@ private class PlannerRecipeCatalog(val entries: List<RecipeFilterSupport.Indexed
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun MealPlanScreen(viewModel: DietaViewModel, onShopping: (() -> Unit)? = null) {
+fun MealPlanScreen(viewModel: DietaViewModel, openQuickAdd: Boolean = false,
+    onQuickAddOpened: () -> Unit = {}, onShopping: (() -> Unit)? = null) {
     val sportPlanner: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    MealPlanScreen(viewModel, sportPlanner, onShopping)
+    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -121,6 +122,8 @@ internal fun MealPlanScreen(
     viewModel: DietaViewModel,
     sportPlanner: com.example.viewmodel.SportsViewModel,
     onShopping: (() -> Unit)? = null,
+    openQuickAdd: Boolean = false,
+    onQuickAddOpened: () -> Unit = {},
 ) {
     val mealPlans by viewModel.mealPlans.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
@@ -472,8 +475,16 @@ internal fun MealPlanScreen(
         onReturn?.invoke(saved)
     }
 
-    var showQuickAdd by remember { mutableStateOf(false) }
-    var quickAddProduct by remember { mutableStateOf(false) }
+    var showQuickAdd by rememberSaveable { mutableStateOf(false) }
+    var quickAddProduct by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openQuickAdd) {
+        if (openQuickAdd) {
+            selectedDayName = currentDate
+            quickAddProduct = false
+            showQuickAdd = true
+            onQuickAddOpened()
+        }
+    }
     if (showQuickAdd) {
         AlertDialog(
             onDismissRequest = { showQuickAdd = false },

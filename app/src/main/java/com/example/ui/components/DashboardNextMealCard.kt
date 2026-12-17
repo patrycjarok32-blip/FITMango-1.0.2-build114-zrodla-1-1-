@@ -43,18 +43,25 @@ internal fun dashboardMealArtwork(meal: MealPlanEntity): Int = when (dashboardMe
 }
 
 @Composable
-internal fun DashboardNextMealCard(meal: MealPlanEntity?, onOpenMealPlan: () -> Unit) {
+internal fun DashboardNextMealCard(
+    meal: MealPlanEntity?,
+    finishedAt: Long? = null,
+    estimate: com.example.viewmodel.MealSatietyEstimate? = null,
+    onOpenMealPlan: () -> Unit,
+) {
     Card(Modifier.fillMaxWidth().testTag("home3_next_meal")) {
         Row(
-            modifier = Modifier.padding(14.dp).fillMaxWidth(),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Kolejny posiłek", style = MaterialTheme.typography.titleMedium)
+                Text("Następny posiłek", style = MaterialTheme.typography.titleSmall)
                 if (meal != null) {
                     dashboardMealCategory(meal)?.let {
-                        Text(it, style = MaterialTheme.typography.labelMedium,
+                        val schedule = MealPlannerSupport.MEAL_CATEGORIES.firstOrNull { slot -> slot.canonicalName == it }?.timeRange
+                        Text(if (schedule == null) it else "$it · Plan: $schedule",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(meal.recipeTitle.ifBlank { "Zaplanowany posiłek" },
@@ -64,15 +71,28 @@ internal fun DashboardNextMealCard(meal: MealPlanEntity?, onOpenMealPlan: () -> 
                     Text("Nie ma więcej zaplanowanych posiłków na dziś.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = onOpenMealPlan, modifier = Modifier.testTag("home3_open_next_meal")) {
-                    Text("Otwórz jadłospis")
-                }
+ 
             }
             if (meal != null) {
                 // Decorative only: artwork represents the meal category, not the contents of the recipe.
-                FitMangoAssetIcon(dashboardMealArtwork(meal), modifier = Modifier.size(80.dp)
+                FitMangoAssetIcon(dashboardMealArtwork(meal), modifier = Modifier.size(58.dp)
                     .testTag("home3_next_meal_art"))
             }
+        }
+        if (meal != null && finishedAt != null && estimate != null) {
+            val now = rememberMealSatietyNow(finishedAt, estimate)
+            if ((com.example.viewmodel.MealSatietyClock.upperLimitMinutesLeft(finishedAt, estimate, now) ?: 0) > 0) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    MealSatietyClockBadgeFace(mealTitle = "poprzedni posiłek", finishedAt = finishedAt,
+                        estimate = estimate, now = now, zone = java.time.ZoneId.systemDefault(),
+                        reducedMotion = LocalReducedMangoMotion.current, testTag = "home3_satiety_clock",
+                        showNextMealTime = true)
+                }
+            }
+        }
+        TextButton(onClick = onOpenMealPlan,
+            modifier = Modifier.padding(horizontal = 4.dp).testTag("home3_open_next_meal")) {
+            Text("Otwórz jadłospis")
         }
     }
 }
