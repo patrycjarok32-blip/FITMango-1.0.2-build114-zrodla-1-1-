@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 
+/** The user chooses where to store the password-encrypted file, outside the app's data. */
 @Composable
 internal fun ApiKeyRecovery(
     provider: String,
@@ -27,6 +28,9 @@ internal fun ApiKeyRecovery(
     restore: (ByteArray, String) -> Unit,
     onNotice: (String) -> Unit,
     enabled: Boolean = true,
+    saveLabel: String = "Zapisz plik odzyskiwania klucza",
+    restoreLabel: String = "Odzyskaj klucz z pliku",
+    onRestored: () -> Unit = {},
 ) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val scope = rememberCoroutineScope()
@@ -82,8 +86,8 @@ internal fun ApiKeyRecovery(
         else "Po reinstalacji możesz wczytać plik odzyskiwania albo przywrócić kopię FITMango zabezpieczoną hasłem.",
         style = MaterialTheme.typography.bodySmall,
     )
-    if (keySaved) TextButton(onClick = { mode = "export" }, enabled = enabled && !busy) { Text("Zapisz plik odzyskiwania klucza") }
-    TextButton(onClick = { open.launch(arrayOf("*/*")) }, enabled = enabled && !busy) { Text("Odzyskaj klucz z pliku") }
+    if (keySaved) TextButton(onClick = { mode = "export" }, enabled = enabled && !busy) { Text(saveLabel) }
+    TextButton(onClick = { open.launch(arrayOf("*/*")) }, enabled = enabled && !busy) { Text(restoreLabel) }
     if (mode != null) {
         val saving = mode == "export"
         AlertDialog(
@@ -119,6 +123,7 @@ internal fun ApiKeyRecovery(
                                     restore(data, code)
                                 }
                                 dismiss()
+                                onRestored()
                                 onNotice("Odzyskano klucz $provider.")
                                 busy = false
                             }

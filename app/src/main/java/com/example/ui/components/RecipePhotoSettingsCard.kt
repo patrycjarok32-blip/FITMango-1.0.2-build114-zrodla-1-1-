@@ -11,6 +11,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.DietaViewModel
 import com.example.viewmodel.PixabayKeyTransfer
+import com.example.viewmodel.HuggingFaceKeyTransfer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +67,15 @@ fun RecipePhotoSettingsCard(viewModel: DietaViewModel) {
             TextButton(onClick = { links.openUri("https://pixabay.com/api/docs/") }) { Text("Uzyskaj darmowy klucz Pixabay") }
             OutlinedTextField(hf, onValueChange = { hf = it }, label = { Text("Token Hugging Face — opcjonalnie") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            ApiKeyRecovery(
+                provider = "Hugging Face", extension = "fmhf", keySaved = savedHf.isNotBlank(),
+                encrypt = { password -> HuggingFaceKeyTransfer.encrypt(settings.token("hf"), password) },
+                restore = { data, password -> settings.saveToken("hf", HuggingFaceKeyTransfer.decrypt(data, password)) },
+                onNotice = { notice = it },
+                saveLabel = "Zapisz plik odzyskiwania Hugging Face",
+                restoreLabel = "Odzyskaj token Hugging Face z pliku",
+                onRestored = { savedHf = settings.token("hf"); hf = savedHf },
+            )
             Text("AI działa również bez tokenu, ale darmowy limit może być czasowo niedostępny.", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { links.openUri("https://huggingface.co/settings/tokens") }) { Text("Ustawienia tokenu Hugging Face") }
             Button(onClick = {
@@ -79,7 +89,7 @@ fun RecipePhotoSettingsCard(viewModel: DietaViewModel) {
                     hf = savedHf
                     settings.enabled = enabled
                     if (enabled) viewModel.fillMissingRecipePhotos(context)
-                    settings.status("Zapisano ustawienia. Klucz Pixabay trafia tylko do kopii zabezpieczonej hasłem.")
+                    settings.status("Zapisano ustawienia. Pliki odzyskiwania kluczy są zabezpieczone hasłem.")
                 } catch (_: Exception) { notice = "Nie udało się bezpiecznie zapisać klucza. Spróbuj ponownie." }
             }) { Text("Zapisz i uzupełnij zdjęcia") }
             Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -87,6 +97,3 @@ fun RecipePhotoSettingsCard(viewModel: DietaViewModel) {
         }
     }
 }
-
-
-/** SAF places the encrypted file outside app data so a real uninstall need not delete it. */

@@ -23,6 +23,12 @@ internal object GeminiKeyTransfer {
     fun decrypt(file: ByteArray, password: String): String = format.decrypt(file, password)
 }
 
+internal object HuggingFaceKeyTransfer {
+    private val format = ApiKeyTransfer("Hugging Face", 72)
+    fun encrypt(token: String, password: String): ByteArray = format.encrypt(token, password)
+    fun decrypt(file: ByteArray, password: String): String = format.decrypt(file, password)
+}
+
 internal class ApiKeyTransfer(private val provider: String, marker: Byte) {
     private val header = byteArrayOf(70, 77, 80, marker, 1)
     companion object {
