@@ -41,7 +41,10 @@ class DayMealRebalanceTest {
         assertNull(preview.after.protein)
         assertNull(preview.after.carbs)
         assertNull(preview.after.fat)
-        assertEquals(1100.0, preview.after.kcal, 5.0)
+        // The nearest allowed portion is 0.825: 600 fixed + 600 × 0.825 = 1095 kcal.
+        // The stored Float portion introduces a tiny representation error.
+        assertEquals(.825f, preview.changes.single().afterPortions, 0f)
+        assertEquals(1095.0, preview.after.kcal, 1e-4)
     }
 
     @Test fun noProposalForUnsafeOrTrivialInputs() {
