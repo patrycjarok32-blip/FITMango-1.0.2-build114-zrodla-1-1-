@@ -96,7 +96,7 @@ internal fun rememberMealSatietyNow(finishedAt: Long, estimate: MealSatietyEstim
     LaunchedEffect(lifecycle, finishedAt, estimate.maximumMinutes) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // A minute is the display granularity. Stop waking once this meal's window ends.
-            val end = finishedAt + estimate.maximumMinutes * 60_000L
+            val end = MealSatietyClock.estimatedEnd(finishedAt, estimate)
             while (true) {
                 val sample = System.currentTimeMillis()
                 now = sample
@@ -129,6 +129,7 @@ internal fun MealSatietyClockBadge(
 internal fun MealSatietyClockBadgeFace(
     mealTitle: String, finishedAt: Long, estimate: MealSatietyEstimate, now: Long, zone: ZoneId,
     reducedMotion: Boolean, testTag: String = "meal_satiety_inline_clock",
+    showNextMealTime: Boolean = false,
 ) {
     val minutes = MealSatietyClock.upperLimitMinutesLeft(finishedAt, estimate, now) ?: return
     val fraction = MealSatietyClock.elapsedFraction(finishedAt, estimate, now)
@@ -136,15 +137,24 @@ internal fun MealSatietyClockBadgeFace(
         animationSpec = if (reducedMotion) snap() else tween(360), label = "satiety_badge_progress")
     val caption = if (minutes == 0) "Szacunek sytości minął" else "Sytość: ok. ${formatSatietyDuration(minutes)}"
     val finished = MealSatietyClock.timeLabel(finishedAt, zone)
-    Row(
-        Modifier.testTag(testTag).semantics(mergeDescendants = true) {
-            contentDescription = "$caption. Od zakończenia posiłku $mealTitle o $finished do górnej granicy szacunku."
-        },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        SatietyDial(progress, 24.dp)
-        Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.testTag(testTag).semantics(mergeDescendants = true) {
+                contentDescription = "$caption. Od zakończenia posiłku $mealTitle o $finished do górnej granicy szacunku."
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            SatietyDial(progress, 24.dp)
+            Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (showNextMealTime && minutes > 0) {
+            val time = MealSatietyClock.estimatedEndLabel(finishedAt, estimate, zone)
+            Text("Sugerowana pora posiłku: ok. $time",
+                modifier = Modifier.testTag("meal_satiety_inline_next_time").padding(start = 29.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

@@ -27,6 +27,16 @@ internal object MealSatietyClock {
 
     fun timeLabel(time: Long, zone: ZoneId): String = Instant.ofEpochMilli(time).atZone(zone).format(timeFormat)
 
+    fun estimatedEnd(start: Long, estimate: MealSatietyEstimate): Long =
+        start + estimate.maximumMinutes * MINUTE_MS
+
+    fun estimatedEndLabel(start: Long, estimate: MealSatietyEstimate, zone: ZoneId): String {
+        val end = Instant.ofEpochMilli(estimatedEnd(start, estimate)).atZone(zone)
+        val startDate = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+        return end.format(timeFormat) +
+            if (end.toLocalDate() == startDate) "" else " (" + end.format(dayFormat) + ")"
+    }
+
     fun window(start: Long, estimate: MealSatietyEstimate, zone: ZoneId): String =
         window(start, estimate.minimumMinutes..estimate.maximumMinutes, zone)
 
@@ -72,7 +82,7 @@ internal object MealSatietyClock {
 
     fun upperLimitMinutesLeft(start: Long, estimate: MealSatietyEstimate, now: Long): Int? {
         if (now < start) return null
-        val left = (estimate.maximumMinutes * MINUTE_MS - (now - start)).coerceAtLeast(0L)
+        val left = (estimatedEnd(start, estimate) - now).coerceAtLeast(0L)
         return ((left + MINUTE_MS - 1L) / MINUTE_MS).toInt()
     }
 

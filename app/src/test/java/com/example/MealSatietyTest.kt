@@ -285,6 +285,31 @@ class MealSatietyTest {
         compose.onNodeWithText("Szacunek sytości minął").assertIsDisplayed()
     }
 
+    @Test fun nextMealCardShowsTheSameEndAsItsCountdown() {
+        val zone = java.time.ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-12-17T09:20:00Z").toEpochMilli()
+        val estimate = MealSatietyEstimate(150, 240, 475, 29)
+        val sampledTime = androidx.compose.runtime.mutableLongStateOf(start + 42 * 60_000L)
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.MealSatietyClockBadgeFace("Owsianka", start, estimate,
+                    sampledTime.longValue, zone, reducedMotion = true, showNextMealTime = true)
+            }
+        }
+        compose.onNodeWithText("Sytość: ok. 3 godz. 18 min").assertIsDisplayed()
+        compose.onNodeWithText("Sugerowana pora posiłku: ok. 13:20").assertIsDisplayed()
+        compose.runOnIdle { sampledTime.longValue = start + 240 * 60_000L }
+        compose.onNodeWithText("Szacunek sytości minął").assertIsDisplayed()
+        compose.onNodeWithTag("meal_satiety_inline_next_time").assertDoesNotExist()
+    }
+
+    @Test fun nextMealTimeIncludesTheDateWhenCountdownCrossesMidnight() {
+        val zone = java.time.ZoneId.of("Europe/London")
+        val start = java.time.Instant.parse("2026-12-17T23:20:00Z").toEpochMilli()
+        val estimate = MealSatietyEstimate(90, 180, 350, 25)
+        assertEquals("02:20 (18.12)", MealSatietyClock.estimatedEndLabel(start, estimate, zone))
+    }
+
     @Test fun todaysClockCanCarryYesterdayButNotAnOldMealPastTheMaximum() {
         val today = java.time.LocalDate.parse(day)
         val finish = java.time.Instant.parse("2026-12-06T23:45:00Z").toEpochMilli()

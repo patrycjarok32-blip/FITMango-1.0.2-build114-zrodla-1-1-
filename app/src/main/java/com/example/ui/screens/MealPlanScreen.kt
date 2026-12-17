@@ -389,7 +389,8 @@ internal fun MealPlanScreen(
                 key(source.id) {
                     MealSatietyClockBadgeFace(source.recipeTitle, clockFinishedAt, clockEstimate, clockNow,
                         java.time.ZoneId.systemDefault(), reducedMotion,
-                        testTag = if (inHeader) "meal_satiety_day_clock" else "meal_satiety_inline_clock")
+                        testTag = if (inHeader) "meal_satiety_day_clock" else "meal_satiety_inline_clock",
+                        showNextMealTime = !inHeader && nextSatietyMeal != null)
                 }
             source != null && finishedClock.value == null ->
                 MealSatietyClockHint("Obliczam szacunek sytości…", hintTag)
