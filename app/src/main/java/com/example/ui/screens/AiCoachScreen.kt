@@ -38,6 +38,7 @@ fun AiCoachScreen(
     viewModel: DietaViewModel,
     initialDraft: String = "",
     onInitialDraftConsumed: () -> Unit = {},
+    onBackToMealPlan: (() -> Unit)? = null,
     onEffects: () -> Unit = {},
 ) {
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
@@ -87,6 +88,11 @@ fun AiCoachScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SuccessFeedback(savedFeedback, "Zapisano przepis")
+            onBackToMealPlan?.let { goBack ->
+                TextButton(onClick = goBack, modifier = Modifier.testTag("ai_back_to_meal_plan")) {
+                    Text("← Wróć do Jadłospisu")
+                }
+            }
             if (!mangoOnline) {
                 Text("📴 Offline: rozmowa z Gemini jest wstrzymana. Twoje zapisane dane pozostają dostępne.",
                     color = GoldAccent, style = MaterialTheme.typography.bodyMedium)

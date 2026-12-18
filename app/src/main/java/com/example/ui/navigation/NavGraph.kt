@@ -220,6 +220,12 @@ fun MainNavigation(viewModel: DietaViewModel) {
     val activeRoute = currentEntry?.destination?.route
     val navigatePrimaryTab: (Screen) -> Unit = { screen ->
         keyboard?.hide()
+        // Returning from a child screen should reuse the planner entry, including its date.
+        if (screen == Screen.MealPlan &&
+            navController.currentDestination?.route == Screen.AiCoach.route &&
+            navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route) {
+            navController.popBackStack()
+        }
         // Shopping is a child of the planner, not part of the saved primary tab stack.
         // Pop it before handling bottom navigation, so tapping the planner cannot restore Shopping.
         if (navController.currentDestination?.route == Screen.Shopping.route) {
@@ -340,11 +346,13 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 })
             }
             composable(Screen.AiCoach.route) { entry ->
+                val fromMealPlan = navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route
                 val recipeDraft by entry.savedStateHandle.getStateFlow("recipe_lightening_draft", "")
                     .collectAsStateWithLifecycle()
                 AiCoachScreen(viewModel = viewModel,
                     initialDraft = recipeDraft,
                     onInitialDraftConsumed = { entry.savedStateHandle["recipe_lightening_draft"] = "" },
+                    onBackToMealPlan = if (fromMealPlan) ({ navigatePrimaryTab(Screen.MealPlan) }) else null,
                     onEffects = { navController.navigate("effects") })
             }
             composable("recipe_import") {

@@ -98,6 +98,53 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("backup_settings_card").assertExists()
     }
 
+    @Test fun recipeAiBackButtonAndPlannerTabReuseThePreviouslySelectedDay() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = com.example.data.AppDatabase.getDatabase(app).dietaDao()
+        val viewModel = DietaViewModel(app)
+        viewModel.healthConnect.readerOverride = object : HealthConnectReader {
+            override suspend fun checkAvailability() = HealthConnectAvailability.Available
+            override suspend fun getGrantedPermissions() = emptySet<String>()
+            override suspend fun syncAllHealthData() = HealthSyncResult()
+        }
+        val today = java.time.LocalDate.parse(viewModel.currentDate.value)
+        val other = if (today.dayOfWeek.value == 7) today.minusDays(1) else today.plusDays(1)
+        val mealId = runBlocking {
+            val recipe = RecipeEntity(title = "Test powrotu z Mango", description = "",
+                ingredients = "Dynia — 200 g", instructions = "Ugotuj.", calories = 200,
+                protein = 5, carbs = 30, fat = 3, category = "Śniadanie")
+            val recipeId = dao.insertRecipe(recipe)
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = other.toString(), mealType = "Śniadanie",
+                recipeId = recipeId, recipeTitle = recipe.title, calories = 200))
+        }
+        compose.setContent { MainNavigation(viewModel) }
+        compose.onNodeWithTag("nav_tab_meal_plan").performClick()
+        val dayTag = "planner_day_" +
+            com.example.viewmodel.MealPlannerSupport.weekDays(today)[other.dayOfWeek.value - 1].canonicalName
+        compose.onNodeWithTag(dayTag).performClick().assertIsSelected()
+        compose.waitUntil(10_000) {
+            viewModel.mealPlans.value.any { it.id == mealId } &&
+                viewModel.recipes.value.any { it.title == "Test powrotu z Mango" }
+        }
+        fun openRecipeAi() {
+            val action = "lighten_planned_recipe_" + mealId
+            compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag(action))
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasTestTag(action) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag(action).performClick()
+            compose.onNodeWithTag("ai_back_to_meal_plan").assertIsDisplayed()
+            compose.onNodeWithTag("chat_message_input").assertTextContains("Test powrotu z Mango", substring = true)
+        }
+        openRecipeAi()
+        compose.onNodeWithTag("ai_back_to_meal_plan").performClick()
+        compose.onNodeWithTag(dayTag).assertIsSelected()
+        openRecipeAi()
+        compose.onNodeWithTag("nav_tab_meal_plan").performClick()
+        compose.onNodeWithTag(dayTag).assertIsSelected()
+        compose.onNodeWithTag("ai_back_to_meal_plan").assertDoesNotExist()
+    }
+
     @Test fun shoppingBackAndPlannerTabReturnToTheSelectedDay() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)

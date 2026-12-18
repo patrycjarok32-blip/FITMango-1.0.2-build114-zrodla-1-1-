@@ -428,7 +428,13 @@ internal fun MealPlanScreen(
         category.canonicalName in com.example.viewmodel.LocalFourMealPlanner.SLOTS ||
             showEmptySlots || dayMeals.any { MealPlannerSupport.matchesMealCategory(it.mealType, category.canonicalName) }
     }
-    LaunchedEffect(selectedDayName) { plannerListState.scrollToItem(0) }
+    var lastPlannerDay by rememberSaveable { mutableStateOf(selectedDayName) }
+    LaunchedEffect(selectedDayName) {
+        if (lastPlannerDay != selectedDayName) {
+            lastPlannerDay = selectedDayName
+            plannerListState.scrollToItem(0)
+        }
+    }
     var previousEatenCount by remember(selectedDayName) { mutableStateOf(eatenMeals.size) }
     LaunchedEffect(selectedDayName, eatenMeals.size) {
         if (eatenMeals.size > previousEatenCount) {
