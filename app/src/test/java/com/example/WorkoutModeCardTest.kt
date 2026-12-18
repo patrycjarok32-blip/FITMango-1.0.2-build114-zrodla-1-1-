@@ -71,7 +71,7 @@ class WorkoutModeCardTest {
     @Test fun offersTreadmillOnlyAfterSuccessfulFinishWithoutStartingIt() {
         val day = "2026-12-04"
         val active = WorkoutSession("saved-strength", day, "PULL", System.currentTimeMillis(),
-            listOf(WorkoutEntry("Wiosłowanie", 1, 8, 20.0, true)))
+            listOf(WorkoutEntry("Wiosłowanie w opadzie tułowia", 1, 8, 20.0, true)))
         var session by mutableStateOf(active)
         var commit: (() -> Unit)? = null
         compose.setContent {
@@ -80,9 +80,9 @@ class WorkoutModeCardTest {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         WorkoutModeCard(day, null, listOf(session), SportsData(), busy = false,
                             onStart = {}, onEntry = { _, _, _, _, _, _ -> },
-                            onFinish = { _, _, onSaved ->
+                            onFinish = { _, effort, onSaved ->
                                 commit = {
-                                    session = session.copy(ended = System.currentTimeMillis())
+                                    session = session.copy(ended = System.currentTimeMillis(), effort = effort)
                                     onSaved()
                                 }
                             }, onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
@@ -96,6 +96,7 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
         compose.runOnIdle { requireNotNull(commit).invoke() }
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
+        compose.onNodeWithText("Marsz po treningu góry").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_dismiss").performScrollTo().performClick()

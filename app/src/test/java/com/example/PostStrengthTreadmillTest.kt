@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.viewmodel.PostStrengthTreadmill
+import com.example.ui.components.treadmillFocus
 import com.example.viewmodel.WorkoutEntry
 import com.example.viewmodel.WorkoutSession
 import org.junit.Assert.*
@@ -21,12 +22,40 @@ class PostStrengthTreadmillTest {
     @Test fun stagesFillExactlyTwentyMinutesAndTimerOnlyCountsWhileRunning() {
         val plan = PostStrengthTreadmill
         assertEquals(1_200_000L, plan.totalMillis)
-        assertEquals("Rozgrzewka", plan.stageAt(239_999L)?.name)
-        assertEquals("Marsz", plan.stageAt(240_000L)?.name)
-        assertEquals("Schłodzenie", plan.stageAt(960_000L)?.name)
-        assertNull(plan.stageAt(1_200_000L))
+        assertEquals("Rozgrzewka", plan.suggest(PostStrengthTreadmill.Focus.UPPER, 6).stageAt(239_999L)?.name)
+        assertEquals("Marsz", plan.suggest(PostStrengthTreadmill.Focus.UPPER, 6).stageAt(240_000L)?.name)
+        assertEquals("Schłodzenie", plan.suggest(PostStrengthTreadmill.Focus.UPPER, 6).stageAt(960_000L)?.name)
+        assertNull(plan.suggest(PostStrengthTreadmill.Focus.UPPER, 6).stageAt(1_200_000L))
         assertEquals(75_000L, plan.elapsed(75_000L, -1L, 900_000L))
         assertEquals(80_000L, plan.elapsed(75_000L, 900_000L, 905_000L))
         assertEquals(plan.totalMillis, plan.elapsed(75_000L, 1L, 10_000_000L))
+    }
+    @Test fun actualCompletedSetsDriveThePlanAndHighEffortOverridesIntensity() {
+        val upper = WorkoutSession("custom", "2026-12-17", "Mój trening", 10, listOf(
+            WorkoutEntry("Floor press", 1, 8, 10.0, true),
+            WorkoutEntry("Goblet squat", 1, 8, 10.0, false)
+        ), ended = 100, effort = 6)
+        val lower = upper.copy(title = "PUSH", entries = upper.entries.map { it.copy(done = true) })
+        val unknown = upper.copy(entries = listOf(WorkoutEntry("Własna odmiana ćwiczenia", 1, 10, 5.0, true)))
+
+        val upperPlan = PostStrengthTreadmill.suggest(treadmillFocus(upper), upper.effort)
+        val lowerPlan = PostStrengthTreadmill.suggest(treadmillFocus(lower), lower.effort)
+        val intense = PostStrengthTreadmill.suggest(treadmillFocus(upper), 8)
+        assertEquals(PostStrengthTreadmill.Variant.UPPER, upperPlan.variant)
+        assertEquals(PostStrengthTreadmill.Variant.LOWER, lowerPlan.variant)
+        assertEquals(PostStrengthTreadmill.Variant.HARD, intense.variant)
+        assertEquals(PostStrengthTreadmill.Variant.EASY,
+            PostStrengthTreadmill.suggest(treadmillFocus(unknown), 6).variant)
+        assertEquals(PostStrengthTreadmill.Variant.EASY,
+            PostStrengthTreadmill.suggest(treadmillFocus(upper), 0).variant)
+        assertEquals("Rozgrzewka", lowerPlan.stageAt(299_999L)?.name)
+        assertEquals("Marsz", lowerPlan.stageAt(300_000L)?.name)
+        assertEquals("Schłodzenie", lowerPlan.stageAt(900_000L)?.name)
+        assertTrue(upperPlan.stages[1].cue.contains("2%"))
+        assertTrue(lowerPlan.stages[1].cue.contains("płaskiej"))
+        listOf(upperPlan, lowerPlan, intense).forEach { plan ->
+            assertEquals(20, plan.stages.sumOf { it.minutes })
+            assertNull(plan.stageAt(PostStrengthTreadmill.totalMillis))
+        }
     }
 }
