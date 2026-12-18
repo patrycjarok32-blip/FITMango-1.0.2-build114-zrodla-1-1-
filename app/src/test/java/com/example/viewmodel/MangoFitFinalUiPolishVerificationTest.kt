@@ -115,21 +115,21 @@ class MangoFitFinalUiPolishVerificationTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         composeTestRule.onNodeWithTag("home_shortcut_MEASUREMENT").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_add_meal").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_add_water").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("home_shortcut_MEASUREMENT").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertEquals(1, measurementOpens) }
-        composeTestRule.onNodeWithTag("home3_calorie_summary").assertExists()
-        composeTestRule.onNodeWithTag("home3_add_meal").assertExists()
-        composeTestRule.onNodeWithTag("home3_add_water").assertExists()
-        composeTestRule.onNodeWithTag("home3_activity_summary").assertExists()
-        composeTestRule.onNodeWithTag("home3_customize").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Otwórz pełny pulpit i ustawienia").performScrollTo().performClick()
-        // Full-dashboard mode is now read only after an asynchronous durable save.
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            composeTestRule.onAllNodes(hasTestTag("home3_back_to_new")).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeTestRule.onNodeWithTag("home3_back_to_new").assertExists()
+        composeTestRule.onNodeWithTag("home3_calorie_summary").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithTag("home3_open_details").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("compact_start_water").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compact_start_health").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_add_meal").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
     }
 
     @Test

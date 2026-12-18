@@ -342,21 +342,16 @@ class HealthConnectVerificationTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        // The compact dashboard keeps health metrics available without crowding the main actions.
+        // Health data is reachable in Details without stacking a second dashboard.
         composeTestRule.onNodeWithTag("home3_calorie_summary").assertExists()
-        composeTestRule.onNodeWithTag("home3_activity_summary").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("home3_activity_summary").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("home3_activity_summary").assertDoesNotExist()
-        // Legacy diagnostics remain reachable for detailed Health Connect information.
-        composeTestRule.onNodeWithTag("home3_customize").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Otwórz pełny pulpit i ustawienia").performScrollTo().performClick()
-        // Full-dashboard mode is now read only after an asynchronous durable save.
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            composeTestRule.onAllNodes(hasTestTag("home3_back_to_new")).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeTestRule.onNodeWithTag("home3_back_to_new").assertExists()
+        composeTestRule.onNodeWithTag("compact_start_health").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_open_details").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_calorie_summary").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("compact_start_health").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dashboard_health_connect_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("compact_start_health").assertDoesNotExist()
     }
 }
