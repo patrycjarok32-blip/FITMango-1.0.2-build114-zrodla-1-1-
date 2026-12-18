@@ -3,18 +3,17 @@ package com.example.ui.components
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -25,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.OutputStream
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -82,20 +80,7 @@ private fun MonthlySportPostcardContent(data: SportsData, workouts: List<Workout
     if (preview == null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
     } else {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().testTag("sport_postcard_preview")) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("FITMango  •  RAPORT SPORTOWY", style = MaterialTheme.typography.labelLarge)
-                Text(preview.heading, style = MaterialTheme.typography.headlineSmall)
-                preview.metrics().forEach { (label, value) ->
-                    Column {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                        Text(value, style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-                if (!preview.hasActivity) Text("Brak zapisanych treningów siłowych lub biegów w tym miesiącu.")
-            }
-        }
+        key(preview) { SportPostcardPreview(preview) }
         Text("Podgląd i plik zawierają tylko podsumowanie sportowe. Aplikacja niczego sama nie udostępnia.",
             style = MaterialTheme.typography.bodySmall)
         val exportEnabled = preview.hasActivity && !busy && pendingSave == null
@@ -147,30 +132,20 @@ private fun preparePostcardShare(context: Context, postcard: MonthlySportPostcar
     }
 }
 
-internal fun writePostcard(postcard: MonthlySportPostcard, output: OutputStream) {
-    val bitmap = Bitmap.createBitmap(1080, 960, Bitmap.Config.ARGB_8888)
-    try {
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(24, 31, 24))
-        paint.color = Color.rgb(255, 176, 77)
-        canvas.drawRoundRect(70f, 64f, 1010f, 210f, 42f, 42f, paint)
-        fun text(value: String, x: Float, y: Float, size: Float, rgb: Int, bold: Boolean = true) {
-            paint.color = rgb
-            paint.textSize = size
-            paint.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            canvas.drawText(value, x, y, paint)
-        }
-        val cream = Color.rgb(255, 247, 228)
-        text("FITMango  •  RAPORT SPORTOWY", 105f, 151f, 43f, Color.rgb(42, 33, 22))
-        text(postcard.heading, 95f, 320f, 78f, cream)
-        postcard.metrics().forEachIndexed { i, (label, value) ->
-            val top = 354f + 170 * i
-            paint.color = Color.rgb(47, 60, 44)
-            canvas.drawRoundRect(76f, top, 1000f, top + 144f, 28f, 28f, paint)
-            text(label, 100f, top + 54f, 37f, cream, bold = false)
-            text(value, 100f, top + 115f, 49f, Color.rgb(193, 233, 142))
-        }
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-    } finally { bitmap.recycle() }
+@Composable
+private fun SportPostcardPreview(postcard: MonthlySportPostcard) {
+    val image by produceState<ImageBitmap?>(null, postcard) {
+        value = withContext(Dispatchers.Default) { renderSportPostcard(postcard, 540).asImageBitmap() }
+    }
+    val description = buildList {
+        add("Pocztówka sportowa FITMango, ${postcard.heading}.")
+        addAll(postcard.metrics().map { (label, count) -> "$label: $count." })
+        if (!postcard.hasActivity) add("Brak zapisanych treningów siłowych lub biegów.")
+    }.joinToString(" ")
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)) {
+        val ready = image
+        if (ready == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else Image(bitmap = ready, contentDescription = description,
+            modifier = Modifier.fillMaxSize().testTag("sport_postcard_preview"))
+    }
 }
