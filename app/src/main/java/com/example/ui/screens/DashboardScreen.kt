@@ -298,14 +298,14 @@ fun DashboardScreen(
                         showPicker = showShortcutRepeat, onDismissPicker = { showShortcutRepeat = false })
                     val smartSuggestions = remember(
                         targetCalories, consumedCalories, incompleteNutrition,
-                        consumedProtein, targetProtein, waterTotal
+                        consumed.protein, targetProtein, waterTotal
                     ) {
                         com.example.viewmodel.SmartDailyRecommendations.evaluate(
                             com.example.viewmodel.SmartDailyInput(
                                 calorieTarget = targetCalories,
                                 consumedCalories = if (incompleteNutrition) null else consumedCalories,
                                 proteinTargetGrams = targetProtein,
-                                consumedProteinGrams = if (incompleteNutrition) null else consumedProtein,
+                                consumedProteinGrams = if (incompleteNutrition) null else consumed.protein,
                                 waterConsumedMl = waterTotal,
                                 waterTargetMl = 2000,
                                 nutritionIsPartial = incompleteNutrition
