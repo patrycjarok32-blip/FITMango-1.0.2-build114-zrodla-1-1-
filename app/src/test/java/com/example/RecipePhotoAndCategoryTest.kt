@@ -19,6 +19,22 @@ class RecipePhotoAndCategoryTest {
         assertEquals("Inne", RecipeCategories.canonical("unknown"))
     }
 
+    @Test fun cakesAreIndependentFromDessertsAndCanKeepAnotherCategory() {
+        assertTrue("Ciasta" in RecipeCategories.options)
+        assertEquals("Ciasta", RecipeCategories.canonical("Cakes"))
+        assertTrue(RecipeCategories.matches("Serniki / Przekąski", "Ciasta"))
+        assertTrue(RecipeCategories.matches("Serniki / Przekąski", "Przekąska"))
+        assertEquals("Przekąska", RecipeCategories.canonical("Desserts"))
+        assertFalse(RecipeCategories.matches("Deser", "Ciasta"))
+        assertFalse(RecipeCategories.matches("Ciasta", "Przekąska"))
+        val cake = com.example.data.RecipeEntity(title = "Wypiek z owocami", description = "", ingredients = "",
+            instructions = "", calories = 0, protein = 0, carbs = 0, fat = 0, category = "Cakes")
+        val snack = cake.copy(id = 2, title = "Budyń", category = "Deser")
+        val filters = com.example.viewmodel.RecipeFilterSupport
+        val index = listOf(cake, snack).map { filters.index(it, null, false, false) }
+        assertEquals(listOf(cake), filters.filter(index, "", "Ciasta", "Wszystkie czasy", false))
+    }
+
     private fun response(title: String = "File:Hummus.jpg", author: String = "Photographer", mime: String = "image/jpeg") = """
         {"query":{"pages":{"1":{"title":"$title","imageinfo":[{
         "mime":"$mime","thumburl":"https://upload.wikimedia.org/photo.jpg",

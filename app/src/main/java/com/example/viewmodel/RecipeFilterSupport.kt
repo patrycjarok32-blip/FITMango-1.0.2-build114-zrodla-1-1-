@@ -63,6 +63,7 @@ object RecipeFilterSupport {
                 "Obiad" -> "obiad obiady lunch main course"
                 "Kolacja" -> "kolacja kolacje dinner supper"
                 "Przekąska" -> "przekaska przekaski deser desery snack dessert"
+                "Ciasta" -> "ciasta ciasto cakes cake tort torty sernik serniki"
                 else -> "inne"
             }
         }

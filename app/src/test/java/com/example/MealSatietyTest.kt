@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -160,6 +161,37 @@ class MealSatietyTest {
         compose.onNodeWithTag("meal_glycemic_context").assertExists()
         compose.onNodeWithText("Szacowany IG potrawy: ok. 55", substring = true).assertExists()
         compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
+    }
+
+    @Test fun nutrientExplanationsOpenSeparatelyEvenWhenIngredientsAreExpanded() {
+        val planned = meal.copy(isCompleted = false)
+        val imported = recipe.copy(ingredients = "50 g płatków owsianych\n100 ml mleka lub napoju roślinnego",
+            carbs = 40)
+        compose.setContent {
+            MojaDietaAiTheme {
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                ) {
+                    com.example.ui.screens.PlannedMealDetailCard(
+                        meal = planned, recipe = imported, recipeIngredients = emptyList(), timeRange = "13:00",
+                        onDecreaseServings = {}, onIncreaseServings = {}, onEditServingsClick = {},
+                        onSwapIngredientClick = {}, onViewInstructionsClick = {}, onChangeRecipeClick = {},
+                        onMoveMealClick = {}, onRemoveMealClick = {}, onToggleEatenClick = {},
+                        detailDispatcher = kotlinx.coroutines.Dispatchers.Unconfined, isUpcoming = true,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("meal_glycemic_context").assertExists()
+        compose.onNodeWithTag("toggle_meal_details_${meal.id}").performScrollTo().performClick()
+        compose.onNodeWithText("IG opisuje wpływ potrawy", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Brak ilości lub danych o IG:", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("open_meal_nutrition_details_${meal.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("meal_nutrition_details_${meal.id}").assertExists()
+        compose.onNodeWithText("IG opisuje wpływ potrawy", substring = true).assertExists()
+        compose.onNodeWithText("Zamknij").performClick()
+        compose.onNodeWithTag("meal_nutrition_details_${meal.id}").assertDoesNotExist()
+        compose.onNodeWithTag("meal_glycemic_context").assertExists()
     }
 
     @Test fun personalWindowUsesOnlyEarlierExactComparableMeals() {

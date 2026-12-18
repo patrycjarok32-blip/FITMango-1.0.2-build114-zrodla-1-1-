@@ -149,14 +149,15 @@ internal fun MealSatietyEstimateLine(
     modifier: Modifier = Modifier,
     glycemic: com.example.viewmodel.MealGlycemicContext.Result? = null,
     plannedTimeRange: String? = null,
+    showDetails: Boolean = true,
 ) {
     Column(modifier.testTag("automatic_meal_satiety"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             if (estimate != null) "Szacunek z porcji: ${estimate.range}"
-            else "Czas sytości: nie można oszacować z danych tej porcji.",
+            else if (showDetails) "Czas sytości: nie można oszacować z danych tej porcji." else "Sytość: brak danych.",
             style = MaterialTheme.typography.labelLarge,
         )
-        if (estimate != null) {
+        if (showDetails && estimate != null) {
             Text(
                 "Dla tej porcji: ${estimate.calories} kcal · ${estimate.proteinGrams} g białka.",
                 style = MaterialTheme.typography.bodySmall,
@@ -168,15 +169,15 @@ internal fun MealSatietyEstimateLine(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (estimate != null && plannedTimeRange != null) {
+        if (showDetails && estimate != null && plannedTimeRange != null) {
             com.example.viewmodel.MealSatietyClock.plannedHungerHint(plannedTimeRange, estimate)?.let {
                 Text(it, modifier = Modifier.testTag("planned_hunger_window"),
                     style = MaterialTheme.typography.bodyMedium)
             }
         }
         glycemic?.let {
-            MealGlycemicEstimateLine(it, showDetails = true)
-            if (it.index != null) {
+            MealGlycemicEstimateLine(it, showDetails = showDetails, compact = !showDetails)
+            if (showDetails && it.index != null) {
                 Text("IG opisuje wpływ potrawy na glukozę, nie wyznacza godziny głodu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -190,6 +191,7 @@ internal fun MealGlycemicEstimateLine(
     result: com.example.viewmodel.MealGlycemicContext.Result,
     modifier: Modifier = Modifier,
     showDetails: Boolean = false,
+    compact: Boolean = false,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val coverage = if (showDetails && result.index != null && !result.wholeDish) {
@@ -198,7 +200,8 @@ internal fun MealGlycemicEstimateLine(
         val label = when {
             result.wholeDish -> "Szacowany IG potrawy: ok. ${result.index}"
             result.index != null -> "Szacowany IG rozpoznanej części: ok. ${result.index}$coverage"
-            result.noCarbs -> "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."
+            result.noCarbs -> if (compact) "IG: nie dotyczy." else "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."
+            compact -> "IG: brak danych do oszacowania."
             result.hints.isNotEmpty() && showDetails ->
                 "IG składników: ${result.hints.joinToString("; ")}. Do oszacowania potrawy potrzebne są ilości."
             result.hints.isNotEmpty() -> "IG potrawy: brakuje ilości składników."

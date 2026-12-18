@@ -1892,6 +1892,7 @@ internal fun PlannedMealDetailCard(
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
     var expanded by remember(meal.id) { mutableStateOf(false) }
+    var showNutritionDetails by rememberSaveable(meal.id, meal.recipeId) { mutableStateOf(false) }
     var quickActionsExpanded by remember(meal.id) { mutableStateOf(false) }
     val motion = progressMotionEnabled()
     var actionsOpen by remember(meal.id) { mutableStateOf(false) }
@@ -2293,25 +2294,50 @@ internal fun PlannedMealDetailCard(
             }
 
             detail?.let { current ->
+                val satiety = estimateMealSatiety(current.nutrition)
                 if (isUpcoming || expanded) {
-                    MealSatietyEstimateLine(estimateMealSatiety(current.nutrition),
-                        Modifier.padding(vertical = 2.dp), current.glycemic, plannedTimeRange = timeRange)
+                    MealSatietyEstimateLine(satiety, Modifier.padding(vertical = 2.dp),
+                        current.glycemic, showDetails = false)
                 } else {
                     com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
-                        Modifier.padding(vertical = 2.dp))
+                        Modifier.padding(vertical = 2.dp), compact = true)
+                }
+                TextButton(enabled = interactionsEnabled, onClick = { showNutritionDetails = true },
+                    modifier = Modifier.testTag("open_meal_nutrition_details_${meal.id}")) {
+                    Text("Szczegóły odżywcze")
+                }
+                if (showNutritionDetails) {
+                    AlertDialog(
+                        onDismissRequest = { showNutritionDetails = false },
+                        title = { Text("Szczegóły odżywcze") },
+                        text = {
+                            Column(Modifier.testTag("meal_nutrition_details_${meal.id}")
+                                .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MealSatietyEstimateLine(satiety, glycemic = current.glycemic,
+                                    plannedTimeRange = timeRange)
+                                current.nutrition.note?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("Dane z tabel są szacunkowe. Zapisane przez Ciebie wartości mają pierwszeństwo.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showNutritionDetails = false }) { Text("Zamknij") }
+                        }
+                    )
                 }
             }
 
             if (expanded) detail?.batchWeight?.let { weight ->
                 Text("Gotowe danie: ${MealPlannerSupport.formatQuantityNumber(weight * MealPlannerSupport.safeServings(meal.servings))} g w tej porcji", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
-            if (expanded) nutrition?.note?.let { Text(it, color = GoldAccent, fontSize = 12.sp) }
             if (nutrition != null && (expanded || missingIngredients.isNotEmpty() || nutrition.isPartial)) {
                 NutritionStatusBadge(if (missingIngredients.isEmpty() && !nutrition.isPartial) NutritionStatus.COMPLETE else NutritionStatus.MISSING,
                     if (missingIngredients.isEmpty() && !nutrition.isPartial) "Pełne dane kalorii i makro" else if (missingIngredients.isNotEmpty()) listOfNotNull(if (macroMissing > 0) "Brak kalorii lub makro: $macroMissing" else null, if (quantityOnlyMissing > 0) "Brak ilości: $quantityOnlyMissing" else null).joinToString(" • ") else "Część wartości odżywczych jest szacowana",
                     Modifier.testTag("nutrition_completeness_${meal.id}"))
             }
-            if (expanded) Text("Rozpoznane produkty dostają kalorie i makro automatycznie, także po odmianie nazwy. Szacunki z tabeli oraz masy jajek i ząbków są oznaczone. Zapisane przez Ciebie wartości mają pierwszeństwo.", color = GoldAccent, fontSize = 12.sp)
             if (viewModel != null && missingIngredients.isNotEmpty()) {
                 OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairSession = projection },
                     modifier = Modifier.fillMaxWidth().testTag("meal_quick_repair_${meal.id}")) { Text("Uzupełnij ten posiłek") }

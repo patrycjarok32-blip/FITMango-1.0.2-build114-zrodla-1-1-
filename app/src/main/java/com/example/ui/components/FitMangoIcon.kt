@@ -299,7 +299,7 @@ internal fun fitMangoCategoryResource(label: String): Int? = when (label.trim().
     "śniadanie", "śniadania" -> R.drawable.fit_icon_breakfast
     "obiad", "obiady" -> R.drawable.fit_icon_meal
     "kolacja", "kolacje" -> R.drawable.fit_icon_dinner
-    "przekąska", "przekąski", "owoce", "orzechy i nasiona" -> R.drawable.fit_icon_snack
+    "przekąska", "przekąski", "ciasta", "owoce", "orzechy i nasiona" -> R.drawable.fit_icon_snack
     "warzywa" -> R.drawable.fit_icon_vegetable
     "nabiał" -> R.drawable.fit_icon_dairy
     "produkty białkowe", "mięso i ryby" -> R.drawable.fit_icon_protein
