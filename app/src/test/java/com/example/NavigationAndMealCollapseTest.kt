@@ -76,6 +76,35 @@ class NavigationAndMealCollapseTest {
         compose.onNodeWithTag("quick_add_slot_Obiad").assertDoesNotExist()
     }
 
+
+    @Test fun dashboardTodayProgressAndToolsDoNotStackFullDashboards() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = DietaViewModel(app)
+        viewModel.healthConnect.readerOverride = object : HealthConnectReader {
+            override suspend fun checkAvailability() = HealthConnectAvailability.Available
+            override suspend fun getGrantedPermissions() = emptySet<String>()
+            override suspend fun syncAllHealthData() = HealthSyncResult()
+        }
+        compose.setContent { MainNavigation(viewModel) }
+
+        compose.onAllNodesWithText("+ Dodaj posiłek").assertCountEquals(1)
+        compose.onNodeWithTag("premium6_day_timeline").assertDoesNotExist()
+        compose.onNodeWithText("Dokumenty i import PDF").assertDoesNotExist()
+        compose.onNodeWithTag("home3_progress").performScrollTo().performClick()
+        compose.onNodeWithText("Analiza i raporty").assertIsDisplayed()
+        compose.onNodeWithTag("home3_calorie_summary").assertDoesNotExist()
+        compose.onNodeWithTag("home3_add_meal").assertDoesNotExist()
+        compose.onNodeWithTag("home3_back_to_new").performClick()
+
+        compose.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
+        compose.onNodeWithText("Skaner kodów").assertIsDisplayed()
+        compose.onNodeWithText("Mango AI").assertIsDisplayed()
+        compose.onNodeWithTag("home3_calorie_summary").assertDoesNotExist()
+        compose.onNodeWithTag("home3_back_to_new").performClick()
+        compose.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
+        compose.onAllNodesWithText("+ Dodaj posiłek").assertCountEquals(1)
+    }
+
     @Test fun backupFormLivesInSettingsNotOnEitherDashboardLayout() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = DietaViewModel(app)
