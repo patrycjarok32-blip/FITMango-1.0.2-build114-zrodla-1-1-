@@ -31,4 +31,20 @@ class RecipeLighteningPromptTest {
         assertFalse(draft.contains("350 g"))
         assertFalse(RecipeLighteningPrompt.planned(recipe, meal.servings, ingredients, null).contains("kcal"))
     }
+    @Test fun proteinDraftUsesPortionNutritionWithoutInventingMissingValues() {
+        val meal = MealPlanEntity(id = 9, dayOfWeek = "2026-12-17", mealType = "Śniadanie",
+            recipeId = recipe.id, recipeTitle = recipe.title, servings = 2f, calories = 372)
+        val ingredients = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(
+            recipe, meal, emptyList())
+        val draft = RecipeLighteningPrompt.addProtein(recipe, meal.servings, ingredients, 372, 14)
+        assertTrue(draft.contains("Zwiększ ilość białka"))
+        assertTrue(draft.contains("2 porcje"))
+        assertTrue(draft.contains("50 g"))
+        assertTrue(draft.contains("372 kcal"))
+        assertTrue(draft.contains("tej porcji: 14 g"))
+        assertFalse(draft.contains("350 g"))
+        val unknown = RecipeLighteningPrompt.addProtein(recipe, meal.servings, ingredients, null, null)
+        assertFalse(unknown.contains("Zapisane białko"))
+        assertFalse(unknown.contains("Zapisane kalorie"))
+    }
 }

@@ -2358,13 +2358,21 @@ internal fun PlannedMealDetailCard(
             }
             if (onLightenRecipe != null && recipe != null && meal.recipeId > 0L && recipe.id == meal.recipeId &&
                 recipe.ingredients.isNotBlank() && recipe.source != com.example.viewmodel.DayMealRebalanceWorkflow.DIARY_SOURCE) {
-                TextButton(enabled = ingredientActionsEnabled && resolvedIngredients.isNotEmpty(),
-                    onClick = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val enabled = ingredientActionsEnabled && resolvedIngredients.isNotEmpty()
+                    val known = nutrition?.takeUnless { it.isPartial }
+                    TextButton(enabled = enabled, onClick = {
                         onLightenRecipe(com.example.viewmodel.RecipeLighteningPrompt.planned(
-                            recipe, meal.servings, resolvedIngredients, nutrition?.takeUnless { it.isPartial }?.calories))
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("lighten_planned_recipe_${meal.id}")) {
-                    Text("Odchudź przepis")
+                            recipe, meal.servings, resolvedIngredients, known?.calories))
+                    }, modifier = Modifier.weight(1f).testTag("lighten_planned_recipe_${meal.id}")) {
+                        Text("Odchudź przepis", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    TextButton(enabled = enabled, onClick = {
+                        onLightenRecipe(com.example.viewmodel.RecipeLighteningPrompt.addProtein(
+                            recipe, meal.servings, resolvedIngredients, known?.calories, known?.protein))
+                    }, modifier = Modifier.weight(1f).testTag("protein_planned_recipe_${meal.id}")) {
+                        Text("Dodaj białko", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
             }
             TextButton(enabled = interactionsEnabled, onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag("toggle_meal_details_${meal.id}")) {
