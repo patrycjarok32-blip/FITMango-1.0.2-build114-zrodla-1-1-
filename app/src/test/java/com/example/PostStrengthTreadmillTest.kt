@@ -30,6 +30,19 @@ class PostStrengthTreadmillTest {
         assertEquals(80_000L, plan.elapsed(75_000L, 900_000L, 905_000L))
         assertEquals(plan.totalMillis, plan.elapsed(75_000L, 1L, 10_000_000L))
     }
+    @Test fun progressAndPauseAreBasedOnElapsedTimeNotScreenTicks() {
+        val support = PostStrengthTreadmill
+        val plan = support.suggest(PostStrengthTreadmill.Focus.UPPER, 6)
+        val running = TreadmillTimer.Session("test", plan, 0, 1_000L)
+        val paused = running.toggle(601_000L)
+        assertFalse(paused.running)
+        assertEquals(0.5f, support.progress(paused.elapsed(6_000_000L)), 0.001f)
+        val resumed = paused.toggle(7_000_000L)
+        assertEquals("10:01", support.formatTime(resumed.elapsed(7_001_000L)))
+        assertEquals("0:01", support.formatTime(1L, roundUp = true))
+        assertEquals(1f, support.progress(resumed.elapsed(9_000_000L)), 0.001f)
+    }
+
     @Test fun actualCompletedSetsDriveThePlanAndHighEffortOverridesIntensity() {
         val upper = WorkoutSession("custom", "2026-12-17", "Mój trening", 10, listOf(
             WorkoutEntry("Floor press", 1, 8, 10.0, true),
@@ -38,7 +51,7 @@ class PostStrengthTreadmillTest {
         val lower = upper.copy(title = "PUSH", entries = upper.entries.map { it.copy(done = true) })
         val unknown = upper.copy(entries = listOf(WorkoutEntry("Własna odmiana ćwiczenia", 1, 10, 5.0, true)))
 
-        val upperPlan = PostStrengthTreadmill.suggest(treadmillFocus(upper), upper.effort)
+        val upperPlan = PostStrengthTreadmill.suggest(treadmillFocus(upper), 5)
         val lowerPlan = PostStrengthTreadmill.suggest(treadmillFocus(lower), lower.effort)
         val intense = PostStrengthTreadmill.suggest(treadmillFocus(upper), 8)
         assertEquals(PostStrengthTreadmill.Variant.UPPER, upperPlan.variant)
@@ -51,6 +64,12 @@ class PostStrengthTreadmillTest {
         assertEquals("Rozgrzewka", lowerPlan.stageAt(299_999L)?.name)
         assertEquals("Marsz", lowerPlan.stageAt(300_000L)?.name)
         assertEquals("Schłodzenie", lowerPlan.stageAt(900_000L)?.name)
+        val steady = PostStrengthTreadmill.suggest(treadmillFocus(upper), upper.effort)
+        assertEquals(PostStrengthTreadmill.Variant.UPPER_STEADY, steady.variant)
+        assertEquals("0%", steady.stages[1].incline)
+        assertEquals("0%", intense.stages[1].incline)
+        assertEquals("2–3", intense.stages[1].speed)
+        assertEquals("3,5–4,5", upperPlan.stages[1].speed)
         assertTrue(upperPlan.stages[1].cue.contains("2%"))
         assertTrue(lowerPlan.stages[1].cue.contains("płaskiej"))
         listOf(upperPlan, lowerPlan, intense).forEach { plan ->

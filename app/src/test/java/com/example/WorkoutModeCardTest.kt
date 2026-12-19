@@ -96,9 +96,19 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
         compose.runOnIdle { requireNotNull(commit).invoke() }
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
-        compose.onNodeWithText("Marsz po treningu góry").assertExists()
+        compose.onNodeWithText("Spokojny marsz po treningu góry").assertExists()
+        compose.onNodeWithText("Marsz · 12 min · 3–4 km/h · 0%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
+        compose.runOnIdle {
+            TreadmillTimer.toggle(active.id,
+                com.example.viewmodel.PostStrengthTreadmill.suggest(com.example.viewmodel.PostStrengthTreadmill.Focus.UPPER, 6),
+                android.os.SystemClock.elapsedRealtime())
+        }
+        compose.onNodeWithTag("post_strength_treadmill_progress").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_guidance").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_control").performScrollTo().performClick()
+        compose.onNodeWithText("Wznów marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_dismiss").performScrollTo().performClick()
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
     }

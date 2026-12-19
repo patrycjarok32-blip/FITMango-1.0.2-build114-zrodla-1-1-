@@ -1,0 +1,165 @@
+package com.example
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.viewmodel.PostStrengthTreadmill
+
+/** One explicitly started timer shared by the workout screen and its status notification. */
+internal object TreadmillTimer {
+    data class Session(
+        val workoutId: String,
+        val plan: PostStrengthTreadmill.Plan,
+        val accumulated: Long,
+        val startedAt: Long
+    ) {
+        val running get() = startedAt >= 0L
+        fun elapsed(now: Long) = PostStrengthTreadmill.elapsed(accumulated, startedAt, now)
+        fun toggle(now: Long): Session =
+            if (running) copy(accumulated = elapsed(now), startedAt = -1L)
+            else if (accumulated < PostStrengthTreadmill.totalMillis) copy(startedAt = now)
+            else this
+    }
+
+    var session by mutableStateOf<Session?>(null)
+        private set
+
+    fun toggle(workoutId: String, plan: PostStrengthTreadmill.Plan, now: Long) {
+        val previous = session
+        if (previous != null && previous.workoutId != workoutId &&
+            previous.elapsed(now) < PostStrengthTreadmill.totalMillis) return
+        session = if (previous?.workoutId == workoutId) previous.toggle(now)
+            else Session(workoutId, plan, 0, now)
+    }
+
+    fun finishIfElapsed(now: Long) {
+        val current = session ?: return
+        if (current.running && current.elapsed(now) >= PostStrengthTreadmill.totalMillis) {
+            session = current.copy(accumulated = PostStrengthTreadmill.totalMillis, startedAt = -1L)
+        }
+    }
+
+    fun end(workoutId: String) {
+        if (session?.workoutId == workoutId) session = null
+    }
+}
+
+class TreadmillTimerService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastKey: Triple<String, String, Long>? = null
+    private var pausedSince: Long? = null
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            TreadmillTimer.finishIfElapsed(now)
+            val session = TreadmillTimer.session
+            val stage = session?.let { it.plan.stageAt(it.elapsed(now)) }
+            if (session == null || stage == null) {
+                close()
+                return
+            }
+            if (session.running) pausedSince = null
+            else if (pausedSince == null) pausedSince = now
+            if (pausedSince?.let { now - it >= PostStrengthTreadmill.totalMillis } == true) {
+                close()
+                return
+            }
+            val key = Triple(session.workoutId, stage.name, session.startedAt)
+            if (lastKey != key) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification(session, stage, now))
+                } catch (_: SecurityException) {
+                    close()
+                    return
+                }
+                lastKey = key
+            }
+            handler.postDelayed(this, 500L)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Licznik marszu na bieżni", NotificationManager.IMPORTANCE_LOW)
+        )
+        handler.removeCallbacks(tick)
+        lastKey = null
+        tick.run()
+        return START_NOT_STICKY
+    }
+
+    private fun close() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun notification(session: TreadmillTimer.Session, stage: PostStrengthTreadmill.Stage, now: Long): Notification {
+        val remaining = PostStrengthTreadmill.totalMillis - session.elapsed(now)
+        val open = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_TIMER, true)
+        val pendingOpen = PendingIntent.getActivity(this, NOTIFICATION_ID, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(if (session.running) "Bieżnia • ${stage.name}" else "Bieżnia • pauza")
+            .setContentText(if (session.running) "${stage.speed} km/h • Nachylenie: ${stage.incline}"
+                else "Pozostało ${PostStrengthTreadmill.formatTime(remaining, roundUp = true)} • Dotknij, aby wrócić")
+            .setContentIntent(pendingOpen)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .apply {
+                if (session.running) {
+                    setWhen(System.currentTimeMillis() + remaining)
+                    setShowWhen(true)
+                    setUsesChronometer(true)
+                    setChronometerCountDown(true)
+                } else setShowWhen(false)
+            }
+            .build()
+    }
+
+    internal companion object {
+        const val EXTRA_OPEN_TIMER = "com.example.extra.OPEN_TREADMILL_TIMER"
+        private const val CHANNEL_ID = "post_strength_treadmill"
+        private const val NOTIFICATION_ID = 20470
+
+        fun showIfAllowed(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.POST_NOTIFICATIONS
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_ID)
+            if (channel?.importance == NotificationManager.IMPORTANCE_NONE) return false
+            return runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, TreadmillTimerService::class.java))
+            }.isSuccess
+        }
+    }
+}

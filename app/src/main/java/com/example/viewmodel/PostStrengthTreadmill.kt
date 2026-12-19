@@ -2,11 +2,12 @@ package com.example.viewmodel
 
 /** An optional, unrecorded cooldown; it never creates a workout or changes the strength log. */
 internal object PostStrengthTreadmill {
-    data class Stage(val name: String, val minutes: Int, val cue: String)
+    data class Stage(val name: String, val minutes: Int, val cue: String, val speed: String, val incline: String = "0%")
     enum class Focus { LOWER_OR_FULL, UPPER, UNKNOWN }
     enum class Variant(val label: String, val reason: String) {
         LOWER("Spokojny marsz po nogach", "Zapisany trening obejmował nogi, pośladki lub całe ciało."),
-        UPPER("Marsz po treningu góry", "Zapisano ćwiczenia góry ciała bez serii na nogi."),
+        UPPER_STEADY("Spokojny marsz po treningu góry", "Zapisana ocena wysiłku to 6–7/10. Dziś bez nachylenia."),
+        UPPER("Marsz po treningu góry", "Zapisano trening góry ciała z oceną wysiłku 1–5/10."),
         HARD("Regeneracyjny marsz po intensywnym treningu", "Zapisana ocena wysiłku to co najmniej 8/10."),
         EASY("Spokojny marsz", "Brakuje pewnych danych o partiach ciała lub odczuwanym wysiłku.")
     }
@@ -27,25 +28,41 @@ internal object PostStrengthTreadmill {
         val variant = when {
             effort in 8..10 -> Variant.HARD
             focus == Focus.LOWER_OR_FULL -> Variant.LOWER
-            focus == Focus.UPPER && effort in 1..7 -> Variant.UPPER
+            focus == Focus.UPPER && effort in 6..7 -> Variant.UPPER_STEADY
+            focus == Focus.UPPER && effort in 1..5 -> Variant.UPPER
             else -> Variant.EASY
         }
-        val upper = variant == Variant.UPPER
+        val upper = variant == Variant.UPPER || variant == Variant.UPPER_STEADY
         val cue = when (variant) {
             Variant.UPPER -> "Jeśli czujesz się dobrze, lekko przyspiesz albo ustaw niewielkie nachylenie (do 2%). Wybierz jedną zmianę i zachowaj tempo rozmowy."
+            Variant.UPPER_STEADY -> "Zostań na płaskiej bieżni. Utrzymuj tempo, przy którym możesz swobodnie rozmawiać."
             Variant.LOWER -> "Zostań na płaskiej bieżni. Idź spokojnie, bez zwiększania tempa ani nachylenia."
             Variant.HARD -> "Wybierz płaską bieżnię i bardzo spokojne tempo. Jeśli potrzebujesz odpoczynku, pomiń marsz."
             Variant.EASY -> "Zostań na płaskiej bieżni i idź w wygodnym tempie, przy którym swobodnie rozmawiasz."
         }
+        val speed = when (variant) {
+            Variant.UPPER -> "3,5–4,5"
+            Variant.UPPER_STEADY -> "3–4"
+            Variant.LOWER, Variant.EASY -> "2,5–3,5"
+            Variant.HARD -> "2–3"
+        }
         return Plan(variant, listOf(
-            Stage("Rozgrzewka", if (upper) 4 else 5, "Zacznij od bardzo spokojnego marszu na płaskiej bieżni."),
-            Stage("Marsz", if (upper) 12 else 10, cue),
-            Stage("Schłodzenie", if (upper) 4 else 5, "Wróć na płaską bieżnię i stopniowo zwolnij.")
+            Stage("Rozgrzewka", if (upper) 4 else 5, "Zacznij od bardzo spokojnego marszu na płaskiej bieżni.", "2–3"),
+            Stage("Marsz", if (upper) 12 else 10, cue, speed,
+                if (variant == Variant.UPPER) "0%; opcjonalnie do 2% bez przyspieszania" else "0%"),
+            Stage("Schłodzenie", if (upper) 4 else 5, "Wróć na płaską bieżnię i stopniowo zwolnij.", "1,5–2,5")
         ))
     }
 
     fun shouldOffer(justSavedId: String?, workout: WorkoutSession): Boolean =
         justSavedId == workout.id && workout.ended > 0L && workout.entries.any { it.done }
+
+    fun progress(elapsed: Long): Float = elapsed.coerceIn(0L, totalMillis).toFloat() / totalMillis
+
+    fun formatTime(milliseconds: Long, roundUp: Boolean = false): String {
+        val seconds = (milliseconds.coerceIn(0L, totalMillis) + if (roundUp) 999L else 0L) / 1_000L
+        return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    }
 
     fun elapsed(accumulated: Long, startedAt: Long, now: Long): Long =
         (accumulated.coerceIn(0L, totalMillis) +

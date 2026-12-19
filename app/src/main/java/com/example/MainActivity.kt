@@ -13,11 +13,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.viewModels
+import androidx.compose.runtime.mutableStateOf
+import com.example.ui.components.TreadmillTimerDialog
 import com.example.ui.navigation.MainNavigation
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.DietaViewModel
 
 class MainActivity : ComponentActivity() {
+    private val showTreadmillTimer = mutableStateOf(false)
     private val viewModel: DietaViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +33,7 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { com.example.reminders.ReminderSupport.schedule(applicationContext) }
         handleShareIntent(intent)
+        handleTreadmillIntent(intent)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0xFF0B1017.toInt()), navigationBarStyle = SystemBarStyle.dark(0xFF0B1017.toInt()))
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -42,6 +46,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MojaDietaAiTheme {
                 MainNavigation(viewModel = viewModel)
+                if (showTreadmillTimer.value) TreadmillTimerDialog { showTreadmillTimer.value = false }
             }
         }
     }
@@ -80,7 +85,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (StartupDiagnostics.pending(this) == null) handleShareIntent(intent)
+        if (StartupDiagnostics.pending(this) == null) {
+            handleShareIntent(intent)
+            handleTreadmillIntent(intent)
+        }
+    }
+
+    private fun handleTreadmillIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(TreadmillTimerService.EXTRA_OPEN_TIMER, false) == true) {
+            intent.removeExtra(TreadmillTimerService.EXTRA_OPEN_TIMER)
+            showTreadmillTimer.value = TreadmillTimer.session != null
+        }
     }
 
     private fun handleShareIntent(intent: Intent?) {

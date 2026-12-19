@@ -1,7 +1,17 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.example.TreadmillTimer
+import com.example.TreadmillTimerService
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,74 +36,124 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
-    val workoutId = workout.id
     val plan = remember(workout) {
         PostStrengthTreadmill.suggest(treadmillFocus(workout), workout.effort)
     }
-    var dismissed by rememberSaveable(workoutId) { mutableStateOf(false) }
-    var accumulated by rememberSaveable(workoutId) { mutableLongStateOf(0L) }
-    var startedAt by rememberSaveable(workoutId) { mutableLongStateOf(-1L) }
-    var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(startedAt, dismissed) {
-        while (!dismissed && startedAt >= 0L) {
-            clock = SystemClock.elapsedRealtime()
-            if (PostStrengthTreadmill.elapsed(accumulated, startedAt, clock) == PostStrengthTreadmill.totalMillis) {
-                accumulated = PostStrengthTreadmill.totalMillis
-                startedAt = -1L
-                break
-            }
-            delay(250L)
-        }
-    }
+    var dismissed by rememberSaveable(workout.id) { mutableStateOf(false) }
+    var showOther by rememberSaveable(workout.id) { mutableStateOf(false) }
     if (dismissed) return
-
-    val elapsed = PostStrengthTreadmill.elapsed(accumulated, startedAt, clock)
-    val stage = plan.stageAt(elapsed)
-    val remaining = ((PostStrengthTreadmill.totalMillis - elapsed + 999L) / 1_000L).toInt()
-    val running = startedAt >= 0L
     Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("20 min marszu na bieżni", style = MaterialTheme.typography.titleMedium)
-            Text("Opcjonalnie po treningu siłowym. Jeśli czujesz się źle lub coś Cię boli, przerwij albo pomiń.",
-                style = MaterialTheme.typography.bodySmall)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
             Text(plan.variant.reason, style = MaterialTheme.typography.bodySmall)
-            Text(plan.stages.joinToString(" • ") { "${it.minutes} min ${it.name.lowercase()}" },
-                style = MaterialTheme.typography.bodyMedium)
-            if (stage != null && !running && elapsed == 0L) {
-                Text(plan.stages[1].cue, style = MaterialTheme.typography.bodyMedium)
+            val other = TreadmillTimer.session?.takeIf {
+                it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
             }
-            if (stage == null) {
-                Text("Czas marszu minął. Aplikacja nie zapisała dodatkowej aktywności.")
-            } else if (running || elapsed > 0L) {
-                Text("${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')} • ${stage.name}",
-                    modifier = Modifier.testTag("post_strength_treadmill_timer"),
-                    style = MaterialTheme.typography.titleMedium)
-                Text(stage.cue)
-            }
-            if (stage != null) {
-                Button(onClick = {
-                    val now = SystemClock.elapsedRealtime()
-                    if (running) {
-                        accumulated = PostStrengthTreadmill.elapsed(accumulated, startedAt, now)
-                        startedAt = -1L
-                    } else {
-                        clock = now
-                        startedAt = now
-                    }
-                }, modifier = Modifier.testTag("post_strength_treadmill_control")) {
-                    Text(if (running) "Wstrzymaj odliczanie" else if (accumulated > 0L) "Wznów marsz" else "Rozpocznij marsz")
-                }
-            }
-            TextButton(onClick = { dismissed = true; startedAt = -1L },
-                modifier = Modifier.testTag("post_strength_treadmill_dismiss")) {
-                Text(if (stage == null) "Zamknij" else if (running || elapsed > 0L) "Zakończ marsz" else "Pomiń")
-            }
-            if (stage != null && !running && elapsed == 0L) {
-                Text("Zegar uruchamia się po Twoim kliknięciu. Bieżnię ustawiasz ręcznie.",
-                    style = MaterialTheme.typography.bodySmall)
+            if (other != null) {
+                TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
+            } else {
+                TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true })
             }
         }
+    }
+    if (showOther) TreadmillTimerDialog { showOther = false }
+}
+
+@Composable
+internal fun TreadmillTimerDialog(onDismiss: () -> Unit) {
+    val current = TreadmillTimer.session
+    if (current == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("Marsz na bieżni") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TreadmillTimerControls(current.workoutId, current.plan, onEnd = onDismiss, compact = true)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Wróć do aplikacji") } })
+}
+
+private fun notificationPermissionMissing(context: Context) = Build.VERSION.SDK_INT >= 33 &&
+    ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+@Composable
+private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmill.Plan, onEnd: () -> Unit,
+                                   compact: Boolean = false) {
+    val context = LocalContext.current
+    val session = TreadmillTimer.session?.takeIf { it.workoutId == workoutId }
+    var clock by remember(workoutId) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var notificationUnavailable by rememberSaveable(workoutId) { mutableStateOf(false) }
+    var askedPermission by rememberSaveable(workoutId) { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (TreadmillTimer.session?.workoutId == workoutId) {
+            notificationUnavailable = !allowed || !TreadmillTimerService.showIfAllowed(context)
+        }
+    }
+    LaunchedEffect(session) {
+        clock = SystemClock.elapsedRealtime()
+        while (session?.running == true) {
+            TreadmillTimer.finishIfElapsed(clock)
+            if (session.elapsed(clock) >= PostStrengthTreadmill.totalMillis) break
+            delay(250L)
+            clock = SystemClock.elapsedRealtime()
+        }
+    }
+    val elapsed = session?.elapsed(clock) ?: 0L
+    val stage = plan.stageAt(elapsed)
+    val running = session?.running == true
+    if (session == null && !compact) {
+        plan.stages.forEach {
+            val flatOrOptional = if (it.incline == "0%") "0%" else "0% lub do 2%"
+            Text("${it.name} · ${it.minutes} min · ${it.speed} km/h · $flatOrOptional",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Text("Tempo i nachylenie są orientacyjne. Bieżnię ustawiasz ręcznie. Jeśli źle się czujesz lub coś Cię boli, przerwij albo pomiń.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    if (session != null) {
+        LinearProgressIndicator(progress = { PostStrengthTreadmill.progress(elapsed) },
+            modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_progress"))
+        Text("Minęło ${PostStrengthTreadmill.formatTime(elapsed)} / 20:00",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    if (stage == null) {
+        Text("Czas marszu minął. Aplikacja nie zapisała dodatkowej aktywności.")
+    } else if (session != null) {
+        val remaining = PostStrengthTreadmill.formatTime(PostStrengthTreadmill.totalMillis - elapsed, roundUp = true)
+        Text("${if (running) stage.name else "Pauza · ${stage.name}"} • zostało $remaining",
+            modifier = Modifier.testTag("post_strength_treadmill_timer"),
+            style = MaterialTheme.typography.titleMedium)
+        Text("Orientacyjnie: ${stage.speed} km/h • Nachylenie: ${stage.incline}",
+            modifier = Modifier.testTag("post_strength_treadmill_guidance"))
+        Text(stage.cue, style = MaterialTheme.typography.bodySmall)
+    }
+    if (stage != null) {
+        Button(onClick = {
+            val now = SystemClock.elapsedRealtime()
+            clock = now
+            TreadmillTimer.toggle(workoutId, plan, now)
+            if (!running) {
+                if (notificationPermissionMissing(context) && !askedPermission) {
+                    askedPermission = true
+                    permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else notificationUnavailable = !TreadmillTimerService.showIfAllowed(context)
+            }
+        }, modifier = Modifier.testTag("post_strength_treadmill_control")) {
+            Text(if (running) "Wstrzymaj odliczanie" else if (session != null) "Wznów marsz" else "Rozpocznij marsz")
+        }
+    }
+    if (notificationUnavailable && stage != null && session != null) {
+        Text("Licznik działa w aplikacji. Aby widzieć go na pasku, włącz powiadomienia FITMango.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    TextButton(onClick = { TreadmillTimer.end(workoutId); onEnd() },
+        modifier = Modifier.testTag("post_strength_treadmill_dismiss")) {
+        Text(if (stage == null) "Zamknij" else if (session != null) "Zakończ marsz" else "Pomiń")
     }
 }
