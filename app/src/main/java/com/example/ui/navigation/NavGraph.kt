@@ -226,6 +226,11 @@ fun MainNavigation(viewModel: DietaViewModel) {
             navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route) {
             navController.popBackStack()
         }
+        if (screen == Screen.Sport &&
+            navController.currentDestination?.route == Screen.AiCoach.route &&
+            navController.previousBackStackEntry?.destination?.route == Screen.Sport.route) {
+            navController.popBackStack()
+        }
         // Shopping is a child of the planner, not part of the saved primary tab stack.
         // Pop it before handling bottom navigation, so tapping the planner cannot restore Shopping.
         if (navController.currentDestination?.route == Screen.Shopping.route) {
@@ -349,9 +354,16 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 val fromMealPlan = navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route
                 val recipeDraft by entry.savedStateHandle.getStateFlow("recipe_lightening_draft", "")
                     .collectAsStateWithLifecycle()
+                val fromSport = navController.previousBackStackEntry?.destination?.route == Screen.Sport.route
+                val strengthDraft by entry.savedStateHandle.getStateFlow("strength_progression_draft", "")
+                    .collectAsStateWithLifecycle()
                 AiCoachScreen(viewModel = viewModel,
-                    initialDraft = recipeDraft,
-                    onInitialDraftConsumed = { entry.savedStateHandle["recipe_lightening_draft"] = "" },
+                    initialDraft = strengthDraft.ifBlank { recipeDraft },
+                    onInitialDraftConsumed = {
+                        entry.savedStateHandle["recipe_lightening_draft"] = ""
+                        entry.savedStateHandle["strength_progression_draft"] = ""
+                    },
+                    onBackToSport = if (fromSport) ({ navigatePrimaryTab(Screen.Sport) }) else null,
                     onBackToMealPlan = if (fromMealPlan) ({ navigatePrimaryTab(Screen.MealPlan) }) else null,
                     onEffects = { navController.navigate("effects") })
             }
@@ -392,7 +404,11 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 )
             }
             composable("sport") {
-                SportsScreen(viewModel, onBack = { navController.popBackStack() })
+                SportsScreen(viewModel, onBack = { navController.popBackStack() }, onAskProgressionAi = { draft ->
+                    keyboard?.hide()
+                    navController.navigate(Screen.AiCoach.route) { launchSingleTop = true }
+                    navController.currentBackStackEntry?.savedStateHandle?.set("strength_progression_draft", draft)
+                })
             }
             composable("effects") {
                 EffectsScreen(viewModel, onBack = { navController.popBackStack() }, onProfile = { navController.navigate(Screen.Profile.route) }, onSport = { navController.navigate(Screen.Sport.route) }, onAi = { navController.navigate(Screen.AiCoach.route) }, onMeasurements = { navController.navigate("measurements") }, onPhotos = { navController.navigate("body_photos") })

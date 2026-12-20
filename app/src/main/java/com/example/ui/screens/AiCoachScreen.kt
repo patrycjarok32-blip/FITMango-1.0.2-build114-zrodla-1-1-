@@ -40,6 +40,7 @@ fun AiCoachScreen(
     onInitialDraftConsumed: () -> Unit = {},
     onBackToMealPlan: (() -> Unit)? = null,
     onEffects: () -> Unit = {},
+    onBackToSport: (() -> Unit)? = null,
 ) {
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
@@ -91,6 +92,11 @@ fun AiCoachScreen(
             onBackToMealPlan?.let { goBack ->
                 TextButton(onClick = goBack, modifier = Modifier.testTag("ai_back_to_meal_plan")) {
                     Text("← Wróć do Jadłospisu")
+                }
+            }
+            onBackToSport?.let { goBack ->
+                TextButton(onClick = goBack, modifier = Modifier.testTag("ai_back_to_sport")) {
+                    Text("← Wróć do treningu")
                 }
             }
             if (!mangoOnline) {

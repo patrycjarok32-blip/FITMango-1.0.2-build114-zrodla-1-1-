@@ -1,0 +1,57 @@
+package com.example
+
+import com.example.viewmodel.StrengthLoadProgression
+import com.example.viewmodel.WorkoutEntry
+import com.example.viewmodel.WorkoutSession
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Test
+
+class StrengthLoadProgressionTest {
+    private val day = LocalDate.parse("2026-12-20")
+    private val exercise = "Floor press"
+
+    private fun session(n: Int, kg: Double = 20.0, reps: Int = 9, effort: Int = 6, complete: Boolean = true) =
+        WorkoutSession("id$n", day.minusDays((4 - n).toLong()).toString(), "PUSH", n * 10L,
+            (1..3).map { WorkoutEntry(exercise, it, reps, kg, complete || it < 3) },
+            ended = n * 12L, effort = effort)
+
+    private fun hint(vararg sessions: WorkoutSession, before: Long = Long.MAX_VALUE) =
+        StrengthLoadProgression.evaluate(exercise, 3, 8, sessions.toList(), day, before)
+
+    @Test fun twoRecentComparableSessionsWithRepReserveAllowOnlySmallIncrease() {
+        val result = hint(session(1), session(2))
+        assertEquals(listOf("2026-12-18", "2026-12-17"),
+            result.evidence.map { it.day })
+        assertEquals(20.0, requireNotNull(result.currentKg), 0.001)
+        assertEquals(21.0, requireNotNull(result.ceilingKg), 0.001)
+        assertNull(hint(session(1), session(2, reps = 8)).ceilingKg)
+        assertNull(hint(session(1), session(2, kg = 25.0)).ceilingKg)
+    }
+
+    @Test fun latestHardIncompleteOrUnratedSessionBlocksIncreaseWithoutCherryPicking() {
+        for (blocker in listOf(session(3, effort = 8), session(3, effort = 0), session(3, complete = false))) {
+            val result = hint(session(1), session(2), blocker)
+            assertNull(result.ceilingKg)
+            assertEquals(blocker.date, result.evidence.first().day)
+        }
+        assertNull(hint(session(1, kg = 0.0), session(2, kg = 0.0)).ceilingKg)
+        assertNull(hint(session(1), session(2).copy(date = session(1).date)).ceilingKg)
+        assertNull(hint(session(1).copy(date = "2026-10-01"), session(2)).ceilingKg)
+    }
+
+    @Test fun activeFutureAndOtherVariantsDoNotCreateProgressionEvidence() {
+        val other = session(3).copy(entries = session(3).entries.map { it.copy(exercise = "Wyciskanie młotkowe") })
+        val upcoming = session(3).copy(id = "active", ended = 0)
+        val tooLate = session(3).copy(id = "late", ended = 999)
+        val result = hint(session(1), session(2), other, upcoming, tooLate, before = 40)
+        assertEquals(21.0, requireNotNull(result.ceilingKg), 0.001)
+        assertEquals(2, result.evidence.size)
+        val draft = StrengthLoadProgression.aiDraft(exercise, 3, 8, result)
+        assertTrue(draft.contains("20 kg × 9"))
+        assertTrue(draft.contains("Nie proponuj więcej niż 21 kg"))
+        assertFalse(draft.contains("młotkowe"))
+        assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, hint(session(1)))
+            .contains("Nie proponuj zwiększenia"))
+    }
+}

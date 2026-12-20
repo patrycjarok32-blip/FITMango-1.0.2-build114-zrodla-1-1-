@@ -68,6 +68,36 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("workout_dot_1_open", useUnmergedTree = true).assertExists()
     }
 
+    @Test fun strengthCoachUsesSavedSetsAndOpensAnEditableDraftOnlyOnTap() {
+        val day = "2026-12-20"
+        val exercise = "Floor press"
+        val active = WorkoutSession("current", day, "PUSH", 300,
+            (1..3).map { WorkoutEntry(exercise, it, 8, 0.0, false) })
+        val history = (1..2).map { n ->
+            WorkoutSession("past$n", "2026-12-1$n", "PUSH", n * 50L,
+                (1..3).map { WorkoutEntry(exercise, it, 9, 20.0, true) }, ended = n * 100L, effort = 6)
+        }
+        var draft: String? = null
+        var writes = 0
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    WorkoutModeCard(day, null, listOf(active) + history, SportsData(), busy = false,
+                        onStart = {}, onEntry = { _, _, _, _, _, _ -> writes++ },
+                        onFinish = { _, _, _ -> writes++ }, onPause = { _, _ -> },
+                        onDiscard = {}, onReplaceExercise = { _, _, _ -> },
+                        onAskProgressionAi = { draft = it })
+                }
+            }
+        }
+        compose.onNodeWithTag("strength_load_coach_ceiling").assertDoesNotExist()
+        compose.onNodeWithTag("strength_load_coach_open").performScrollTo().performClick()
+        compose.onNodeWithTag("strength_load_coach_ceiling").assertTextEquals("20 kg → najwyżej 21 kg")
+        compose.runOnIdle { check(draft == null && writes == 0) }
+        compose.onNodeWithTag("strength_load_coach_ai").performScrollTo().performClick()
+        compose.runOnIdle { check(draft?.contains("Floor press") == true && writes == 0) }
+    }
+
     @Test fun offersTreadmillOnlyAfterSuccessfulFinishWithoutStartingIt() {
         val day = "2026-12-04"
         val active = WorkoutSession("saved-strength", day, "PULL", System.currentTimeMillis(),

@@ -35,9 +35,11 @@ fun WorkoutModeCard(
     onFinish: (String, Int, () -> Unit) -> Unit,
     onPause: (String, Boolean) -> Unit,
     onDiscard: (String) -> Unit,
-    onReplaceExercise: (String, String, String) -> Unit
+    onReplaceExercise: (String, String, String) -> Unit,
+    onAskProgressionAi: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val progressionDay = remember(date) { runCatching { java.time.LocalDate.parse(date) }.getOrElse { java.time.LocalDate.now() } }
     val active = workouts.firstOrNull { it.ended == 0L }
     var recoveryNote by rememberSaveable { mutableStateOf(false) }
     val last = workouts.filter { it.ended > 0L }.maxByOrNull { it.ended }
@@ -193,6 +195,9 @@ fun WorkoutModeCard(
                 Button(onClick = { onStart(plan) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("▶ Rozpocznij trening")
                 }
+                key(plan.sessionId) {
+                    StrengthLoadCoachCard(plan.exercises, workouts, progressionDay, onAskAi = onAskProgressionAi)
+                }
                 val expressExercises = remember(plan) {
                     MangoDailyTools.quickWorkout(plan.exercises, 20)
                 }
@@ -302,6 +307,15 @@ fun WorkoutModeCard(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("workout_last_load"))
                     Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}", style = MaterialTheme.typography.labelLarge)
+                    if (selected != null) {
+                        val exerciseEntries = active.entries.filter { it.exercise == selected }
+                        val target = exerciseEntries.filter { !it.done }.map { it.reps }.distinct().singleOrNull() ?: 0
+                        key(active.id, selected) {
+                            StrengthLoadCoachCard(listOf(PlannedExercise(
+                                name = selected, sets = exerciseEntries.size, reps = target
+                            )), workouts, progressionDay, before = active.started, onAskAi = onAskProgressionAi)
+                        }
+                    }
                 }
             }
             val nextEntry = active.entries.indexOfFirst { it.exercise == selected && !it.done }
@@ -490,18 +504,6 @@ fun WorkoutModeCard(
                         }
                     },
                     confirmButton = { TextButton(onClick = { showReplacement = false }) { Text("Anuluj") } })
-            }
-            val advice = selected?.let { WorkoutInsights.coachAdvice(sports, it,
-                active.entries.firstOrNull { e -> e.exercise == it }?.reps ?: 10) }
-            var showCoach by rememberSaveable(selected) { mutableStateOf(false) }
-            if (!allCompleted && advice != null) TextButton(onClick = { showCoach = !showCoach }) { Text(if (showCoach) "Ukryj wskazówki" else "Wskazówki trenera") }
-            if (!allCompleted && advice != null && showCoach) {
-                Text("🧠 Trener: " + advice.recommendation)
-                if (advice.weightKg != null) Text("Orientacyjny ciężar: " + advice.weightKg + " kg")
-                if (advice.reasons.isNotEmpty()) Text(advice.reasons.joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall)
-                if (!advice.dataAvailable) Text("Brakuje aktualnych danych regeneracji — dodaj sen i samopoczucie.",
-                    style = MaterialTheme.typography.bodySmall)
             }
             if (!allCompleted) OutlinedButton(onClick = { showExerciseList = !showExerciseList }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (showExerciseList) "Ukryj listę ćwiczeń" else "☰ Lista ćwiczeń")

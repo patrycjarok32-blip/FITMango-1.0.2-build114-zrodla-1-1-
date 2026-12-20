@@ -37,7 +37,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
+fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+                 onAskProgressionAi: ((String) -> Unit)? = null) {
     val data by sports.data.collectAsStateWithLifecycle()
     val workouts by sports.workouts.collectAsStateWithLifecycle()
     val videoChallenges by sports.videoChallenges.collectAsStateWithLifecycle()
@@ -154,6 +155,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     onPause = { id, paused -> sports.setWorkoutPaused(id, paused) { saved() } },
                     onDiscard = { id -> sports.discardWorkout(id) { closeWorkoutFocus(clearState = true); saved() } },
                     onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } },
+                    onAskProgressionAi = onAskProgressionAi,
                 )
             }
         }
@@ -325,35 +327,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     if (showWeeklyTrainingCalendar) Text("Kalendarz pokazuje plany oraz aktywności z Health Connect osobno.",
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFF625573))
                 }
-            }
-        }
-        if (activitySection == "training" && trainingPage == "session") item {
-            var showTrainer by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { showTrainer = !showTrainer }) {
-                Text(if (showTrainer) "Ukryj Mango Trenera" else "🥭 Pokaż sugestie Mango Trenera")
-            }
-            if (showTrainer) {
-            val suggestions = remember(workouts) { MangoProgressiveOverload.suggestions(workouts) }
-            if (suggestions.isNotEmpty()) {
-                Card(shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF2EAFB))) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("🥭 Mango Trener — sugestie na kolejny trening",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold, color = Color(0xFF43235E))
-                        Text("Propozycje wymagają powtarzalnych lekkich sesji. Ciężar zatwierdzasz samodzielnie.",
-                            color = Color(0xFF625573))
-                        suggestions.take(5).forEach { suggestion ->
-                            Text(suggestion.exercise + ": " + suggestion.previousKg +
-                                " → " + suggestion.suggestedKg + " kg",
-                                fontWeight = FontWeight.SemiBold, color = Color(0xFF43235E))
-                            Text(suggestion.explanation, color = Color(0xFF625573),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
             }
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
@@ -1078,7 +1051,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         },
                         onPause = { id, paused -> sports.setWorkoutPaused(id, paused) { saved() } },
                         onDiscard = { id -> sports.discardWorkout(id) { saved() } },
-                        onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } })
+                        onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } },
+                        onAskProgressionAi = onAskProgressionAi)
                 }
             }
         }
