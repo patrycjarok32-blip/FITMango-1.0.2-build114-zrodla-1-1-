@@ -187,6 +187,27 @@ internal fun MealSatietyEstimateLine(
 }
 
 @Composable
+internal fun PlannedMealSatietySummary(
+    estimate: MealSatietyEstimate?,
+    scheduledTime: String,
+    finishedAt: Long?,
+    completed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val clock = com.example.viewmodel.MealSatietyClock
+    val actual = if (completed && estimate != null && finishedAt != null && finishedAt > 0L)
+        clock.window(finishedAt, estimate, java.time.ZoneId.systemDefault()) else null
+    val planned = if (!completed && estimate != null) clock.plannedWindow(scheduledTime, estimate) else null
+    val label = when {
+        actual != null -> "Szacowany powrót głodu: $actual"
+        planned != null -> "Głód ok. ${planned.window}, jeśli skończysz o ${planned.finish}"
+        estimate != null -> "Sytość ok. ${estimate.range} od końca posiłku"
+        else -> "Sytość: brak danych"
+    }
+    Text(label, modifier = modifier.testTag("automatic_meal_satiety"), style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
 internal fun MealGlycemicEstimateLine(
     result: com.example.viewmodel.MealGlycemicContext.Result,
     modifier: Modifier = Modifier,
@@ -198,6 +219,8 @@ internal fun MealGlycemicEstimateLine(
             result.coveragePercent?.let { " · ok. $it% węglowodanów z danymi o IG" }.orEmpty()
         } else ""
         val label = when {
+            compact && result.wholeDish -> "IG: ok. ${result.index}"
+            compact && result.index != null -> "IG: ok. ${result.index} (częściowy)"
             result.wholeDish -> "Szacowany IG potrawy: ok. ${result.index}"
             result.index != null -> "Szacowany IG rozpoznanej części: ok. ${result.index}$coverage"
             result.noCarbs -> if (compact) "IG: nie dotyczy." else "IG nie dotyczy: zapisane składniki nie dostarczają węglowodanów."

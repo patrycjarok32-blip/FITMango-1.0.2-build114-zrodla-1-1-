@@ -2296,12 +2296,11 @@ internal fun PlannedMealDetailCard(
             detail?.let { current ->
                 val satiety = estimateMealSatiety(current.nutrition)
                 if (isUpcoming || expanded) {
-                    MealSatietyEstimateLine(satiety, Modifier.padding(vertical = 2.dp),
-                        current.glycemic, showDetails = false)
-                } else {
-                    com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
-                        Modifier.padding(vertical = 2.dp), compact = true)
+                    com.example.ui.components.PlannedMealSatietySummary(satiety, timeRange, meal.completedAtMillis,
+                        completed = meal.isCompleted, modifier = Modifier.padding(vertical = 2.dp))
                 }
+                com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
+                    Modifier.padding(vertical = 2.dp), compact = true)
                 TextButton(enabled = interactionsEnabled, onClick = { showNutritionDetails = true },
                     modifier = Modifier.testTag("open_meal_nutrition_details_${meal.id}")) {
                     Text("Szczegóły odżywcze")
@@ -2314,13 +2313,14 @@ internal fun PlannedMealDetailCard(
                             Column(Modifier.testTag("meal_nutrition_details_${meal.id}")
                                 .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MealSatietyEstimateLine(satiety, glycemic = current.glycemic,
-                                    plannedTimeRange = timeRange)
-                                current.nutrition.note?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                com.example.ui.components.MealGlycemicEstimateLine(current.glycemic, showDetails = true)
+                                if (current.glycemic.index != null) {
+                                    Text("IG nie wyznacza czasu sytości.", style = MaterialTheme.typography.bodySmall)
                                 }
-                                Text("Dane z tabel są szacunkowe. Zapisane przez Ciebie wartości mają pierwszeństwo.",
-                                    style = MaterialTheme.typography.bodySmall)
+                                if (current.nutrition.isPartial) {
+                                    Text("Kalorie i makro nie obejmują składników bez danych.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         },
                         confirmButton = {
@@ -2333,9 +2333,9 @@ internal fun PlannedMealDetailCard(
             if (expanded) detail?.batchWeight?.let { weight ->
                 Text("Gotowe danie: ${MealPlannerSupport.formatQuantityNumber(weight * MealPlannerSupport.safeServings(meal.servings))} g w tej porcji", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
-            if (nutrition != null && (expanded || missingIngredients.isNotEmpty() || nutrition.isPartial)) {
-                NutritionStatusBadge(if (missingIngredients.isEmpty() && !nutrition.isPartial) NutritionStatus.COMPLETE else NutritionStatus.MISSING,
-                    if (missingIngredients.isEmpty() && !nutrition.isPartial) "Pełne dane kalorii i makro" else if (missingIngredients.isNotEmpty()) listOfNotNull(if (macroMissing > 0) "Brak kalorii lub makro: $macroMissing" else null, if (quantityOnlyMissing > 0) "Brak ilości: $quantityOnlyMissing" else null).joinToString(" • ") else "Część wartości odżywczych jest szacowana",
+            if (nutrition != null && (missingIngredients.isNotEmpty() || nutrition.isPartial)) {
+                NutritionStatusBadge(NutritionStatus.MISSING,
+                    if (missingIngredients.isNotEmpty()) listOfNotNull(if (macroMissing > 0) "Brak kalorii lub makro: $macroMissing" else null, if (quantityOnlyMissing > 0) "Brak ilości: $quantityOnlyMissing" else null).joinToString(" • ") else "Część wartości odżywczych jest szacowana",
                     Modifier.testTag("nutrition_completeness_${meal.id}"))
             }
             if (viewModel != null && missingIngredients.isNotEmpty()) {

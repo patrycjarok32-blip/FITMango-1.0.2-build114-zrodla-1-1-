@@ -159,7 +159,7 @@ class MealSatietyTest {
             }
         }
         compose.onNodeWithTag("meal_glycemic_context").assertExists()
-        compose.onNodeWithText("Szacowany IG potrawy: ok. 55", substring = true).assertExists()
+        compose.onNodeWithText("IG: ok. 55").assertExists()
         compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
     }
 
@@ -184,14 +184,37 @@ class MealSatietyTest {
         }
         compose.onNodeWithTag("meal_glycemic_context").assertExists()
         compose.onNodeWithTag("toggle_meal_details_${meal.id}").performScrollTo().performClick()
-        compose.onNodeWithText("IG opisuje wpływ potrawy", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("IG nie wyznacza czasu sytości.").assertDoesNotExist()
+        compose.onNodeWithText("Dla tej porcji:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Pełne dane kalorii i makro").assertDoesNotExist()
         compose.onNodeWithText("Brak ilości lub danych o IG:", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("open_meal_nutrition_details_${meal.id}").performScrollTo().performClick()
         compose.onNodeWithTag("meal_nutrition_details_${meal.id}").assertExists()
-        compose.onNodeWithText("IG opisuje wpływ potrawy", substring = true).assertExists()
+        compose.onNodeWithText("IG nie wyznacza czasu sytości.").assertExists()
+        compose.onNodeWithText("Brak ilości lub danych o IG:", substring = true).assertExists()
+        compose.onNodeWithText("Dla tej porcji:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Zapisane przez Ciebie wartości", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Zamknij").performClick()
         compose.onNodeWithTag("meal_nutrition_details_${meal.id}").assertDoesNotExist()
         compose.onNodeWithTag("meal_glycemic_context").assertExists()
+    }
+
+    @Test fun shortenedMealSummaryShowsOneConditionalTimeWithoutRepeatingDurationOrMacros() {
+        val estimate = MealSatietyEstimate(120, 210, 434, 31)
+        val completed = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            MojaDietaAiTheme {
+                com.example.ui.components.PlannedMealSatietySummary(estimate, "08:00–09:30",
+                    finishedAt = null, completed = completed.value)
+            }
+        }
+        compose.onNodeWithTag("automatic_meal_satiety")
+            .assertTextEquals("Głód ok. 11:30–13:00, jeśli skończysz o 09:30")
+        compose.onNodeWithText("434 kcal", substring = true).assertDoesNotExist()
+        compose.runOnIdle { completed.value = true }
+        compose.onNodeWithTag("automatic_meal_satiety")
+            .assertTextEquals("Sytość ok. 2 godz. – 3 godz. 30 min od końca posiłku")
+        compose.onNodeWithText("11:30–13:00", substring = true).assertDoesNotExist()
     }
 
     @Test fun personalWindowUsesOnlyEarlierExactComparableMeals() {
