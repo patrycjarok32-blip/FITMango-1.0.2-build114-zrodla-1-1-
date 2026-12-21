@@ -64,6 +64,10 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
                 if (ownWalk == null) {
+                    if (manualLimit == 0) {
+                        Text("Proponowane nachylenie w marszu: ${plan.stages[1].incline}",
+                            style = MaterialTheme.typography.titleSmall)
+                    }
                     TextButton(onClick = { editingLimit = true }) {
                         Text(if (manualLimit == 0) "Ustaw własne nachylenie" else "Limit nachylenia: $manualLimit%")
                     }

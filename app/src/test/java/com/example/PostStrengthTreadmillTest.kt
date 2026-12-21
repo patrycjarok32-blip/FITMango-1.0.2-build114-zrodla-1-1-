@@ -30,12 +30,14 @@ class PostStrengthTreadmillTest {
         assertEquals(80_000L, plan.elapsed(75_000L, 900_000L, 905_000L))
         assertEquals(plan.totalMillis, plan.elapsed(75_000L, 1L, 10_000_000L))
     }
-    @Test fun optionalInclineOnlyDuringEasyMainWalkAndChangesAreTimeBounded() {
+    @Test fun suggestedInclineIsSpecificAndChangesAreTimeBounded() {
         val treadmill = PostStrengthTreadmill
         val lower = treadmill.suggest(PostStrengthTreadmill.Focus.LOWER_OR_FULL, 4)
         val upper = treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
-        assertEquals(listOf("0%", "0% lub 1%", "0%"), lower.stages.map { it.incline })
-        assertEquals(listOf("0%", "0% lub 1–2%", "0%"), upper.stages.map { it.incline })
+        assertEquals(listOf("0%", "1%", "0%"), lower.stages.map { it.incline })
+        assertEquals(listOf("0%", "1%", "0%"), upper.stages.map { it.incline })
+        assertEquals(listOf("0%", "2%", "0%"), treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 3).stages.map { it.incline })
+        assertEquals("0%", treadmill.suggest(PostStrengthTreadmill.Focus.UNKNOWN, 3).stages[1].incline)
         listOf(0, 6, 8).forEach { effort ->
             PostStrengthTreadmill.Focus.values().forEach { focus ->
                 assertTrue(treadmill.suggest(focus, effort).stages.all { it.incline == "0%" })
@@ -100,8 +102,9 @@ class PostStrengthTreadmillTest {
         assertEquals("0%", steady.stages[1].incline)
         assertEquals("0%", intense.stages[1].incline)
         assertEquals("2–3", intense.stages[1].speed)
-        assertEquals("3,5–4,5", upperPlan.stages[1].speed)
-        assertTrue(upperPlan.stages[1].cue.contains("2%"))
+        assertEquals("2,5–3,5", upperPlan.stages[1].speed)
+        assertEquals("1%", upperPlan.stages[1].incline)
+        assertTrue(upperPlan.stages[1].cue.contains("1%"))
         assertTrue(lowerPlan.stages[1].cue.contains("płaskiej"))
         listOf(upperPlan, lowerPlan, intense).forEach { plan ->
             assertEquals(20, plan.stages.sumOf { it.minutes })
