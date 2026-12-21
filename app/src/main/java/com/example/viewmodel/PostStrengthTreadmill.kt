@@ -22,6 +22,17 @@ internal object PostStrengthTreadmill {
                 elapsed.coerceAtLeast(0L) < end
             }
         }
+        fun withInclineLimit(percent: Int): Plan {
+            if (percent !in inclineLimits) return this
+            return copy(stages = stages.mapIndexed { index, stage ->
+                if (index != 1) stage else stage.copy(
+                    incline = "do $percent%",
+                    speed = "2–3",
+                    cue = "Zacznij na płasko i zwiększaj nachylenie stopniowo, tylko jeśli możesz swobodnie rozmawiać. Po ciężkiej sesji zostań na 0%.",
+                )
+            })
+        }
+
         fun recentChange(elapsed: Long): Stage? {
             val current = stageAt(elapsed) ?: return null
             val previous = stageAt((elapsed - changeNoticeMillis).coerceAtLeast(0L))
@@ -29,6 +40,7 @@ internal object PostStrengthTreadmill {
         }
     }
 
+    val inclineLimits = 1..12
     const val changeNoticeMillis = 30_000L
     const val totalMillis = 20 * 60_000L
 

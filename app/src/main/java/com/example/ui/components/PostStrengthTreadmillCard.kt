@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.example.viewmodel.PostStrengthTreadmill
 import com.example.viewmodel.WorkoutSession
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focus {
     val groups = TrainingMapSupport.entries(workout).keys
@@ -39,29 +40,66 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
-    val plan = remember(workout) {
+    val suggestedPlan = remember(workout) {
         PostStrengthTreadmill.suggest(treadmillFocus(workout), workout.effort)
     }
     var dismissed by rememberSaveable(workout.id) { mutableStateOf(false) }
     var showOther by rememberSaveable(workout.id) { mutableStateOf(false) }
+    var manualLimit by rememberSaveable(workout.id) { mutableIntStateOf(0) }
+    var editingLimit by rememberSaveable(workout.id) { mutableStateOf(false) }
+    val ownWalk = TreadmillTimer.session?.takeIf { it.workoutId == workout.id }
+    val plan = ownWalk?.plan ?: suggestedPlan.withInclineLimit(manualLimit)
     if (dismissed) return
     Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("20 min marszu na bieżni", style = MaterialTheme.typography.titleMedium)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
-            Text(plan.variant.reason, style = MaterialTheme.typography.bodySmall)
+            Text(if (manualLimit > 0) "Twój limit dotyczy tylko środkowego etapu. Możesz zostać na 0%." else plan.variant.reason,
+                style = MaterialTheme.typography.bodySmall)
             val other = TreadmillTimer.session?.takeIf {
                 it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
             }
             if (other != null) {
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
+                if (ownWalk == null) {
+                    TextButton(onClick = { editingLimit = true }) {
+                        Text(if (manualLimit == 0) "Ustaw własne nachylenie" else "Limit nachylenia: $manualLimit%")
+                    }
+                }
                 TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true })
             }
         }
     }
     if (showOther) TreadmillTimerDialog { showOther = false }
+    if (editingLimit && ownWalk == null) {
+        val limits = PostStrengthTreadmill.inclineLimits
+        var pending by rememberSaveable(workout.id) { mutableIntStateOf(manualLimit.coerceIn(limits)) }
+        AlertDialog(
+            onDismissRequest = { editingLimit = false },
+            title = { Text("Limit nachylenia podczas marszu") },
+            text = {
+                Column {
+                    Text("Rozgrzewka i schłodzenie: 0%. Wybrany limit to maksimum, nie cel do osiągnięcia.")
+                    Text("Do $pending%")
+                    Slider(
+                        value = pending.toFloat(),
+                        onValueChange = { pending = it.roundToInt().coerceIn(limits) },
+                        valueRange = limits.first.toFloat()..limits.last.toFloat(),
+                        steps = limits.last - limits.first - 1,
+                        modifier = Modifier.testTag("treadmill_incline_limit"),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { manualLimit = pending; editingLimit = false }) { Text("Użyj limitu") }
+            },
+            dismissButton = {
+                TextButton(onClick = { manualLimit = 0; editingLimit = false }) { Text("Użyj sugestii") }
+            },
+        )
+    }
 }
 
 @Composable

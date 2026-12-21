@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33], application = Application::class)
 class TreadmillTimerServiceTest {
     @Test fun stageChangeAlertPostsOnlyAtTheBoundaryAndClearsOnPauseAndEnd() {
-        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
+        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4).withInclineLimit(12)
         val controller = Robolectric.buildService(TreadmillTimerService::class.java).create()
         val service = controller.get()
         val manager = service.getSystemService(NotificationManager::class.java)

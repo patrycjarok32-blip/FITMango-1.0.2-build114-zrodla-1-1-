@@ -48,6 +48,19 @@ class PostStrengthTreadmillTest {
         assertNull(lower.recentChange(treadmill.totalMillis))
     }
 
+    @Test fun manualLimitsFromOneToTwelveApplyOnlyToTheMainWalk() {
+        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
+        for (limit in 1..12) {
+            val custom = plan.withInclineLimit(limit)
+            assertEquals(listOf("0%", "do $limit%", "0%"), custom.stages.map { it.incline })
+            assertEquals("2–3", custom.stages[1].speed)
+            assertEquals("do $limit%", custom.recentChange(240_000L)?.incline)
+            assertEquals("0%", custom.recentChange(960_000L)?.incline)
+        }
+        assertSame(plan, plan.withInclineLimit(0))
+        assertSame(plan, plan.withInclineLimit(13))
+    }
+
     @Test fun progressAndPauseAreBasedOnElapsedTimeNotScreenTicks() {
         val support = PostStrengthTreadmill
         val plan = support.suggest(PostStrengthTreadmill.Focus.UPPER, 6)

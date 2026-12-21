@@ -161,6 +161,13 @@ class WorkoutModeCardTest {
         compose.onNodeWithText("Spokojny marsz").assertExists()
         compose.onNodeWithText("Marsz · 10 min · 2,5–3,5 km/h · 0%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
+        compose.onNodeWithText("Ustaw własne nachylenie").performScrollTo().performClick()
+        compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
+        compose.onNodeWithText("Użyj limitu").performClick()
+        compose.onNodeWithText("Marsz · 10 min · 2–3 km/h · do 12%").assertExists()
+        compose.onNodeWithText("Limit nachylenia: 12%").performScrollTo().performClick()
+        compose.onNodeWithText("Użyj sugestii").performClick()
+        compose.onNodeWithText("Marsz · 10 min · 2,5–3,5 km/h · 0%").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.runOnIdle {
             TreadmillTimer.toggle(active.id,
