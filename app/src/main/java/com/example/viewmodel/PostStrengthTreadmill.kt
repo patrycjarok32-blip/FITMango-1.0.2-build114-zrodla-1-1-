@@ -2,13 +2,13 @@ package com.example.viewmodel
 
 /** An optional, unrecorded cooldown; it never creates a workout or changes the strength log. */
 internal object PostStrengthTreadmill {
-    data class Stage(val name: String, val minutes: Int, val cue: String, val speed: String, val incline: String = "0%") {
+    data class Stage(val name: String, val minutes: Int, val cue: String, val speed: String, val incline: String = "1%") {
         val settings get() = "$speed km/h • Nachylenie: $incline"
     }
     enum class Focus { LOWER_OR_FULL, UPPER, UNKNOWN }
     enum class Variant(val label: String, val reason: String) {
         LOWER("Spokojny marsz po nogach", "Zapisany trening obejmował nogi, pośladki lub całe ciało."),
-        UPPER_STEADY("Spokojny marsz po treningu góry", "Zapisana ocena wysiłku to 6–7/10. Dziś bez nachylenia."),
+        UPPER_STEADY("Spokojny marsz po treningu góry", "Zapisana ocena wysiłku to 6–7/10. Dziś najniższe ustawienie."),
         UPPER("Marsz po treningu góry", "Zapisano trening góry ciała z oceną wysiłku 1–5/10."),
         HARD("Regeneracyjny marsz po intensywnym treningu", "Zapisana ocena wysiłku to co najmniej 8/10."),
         EASY("Spokojny marsz", "Brakuje pewnych danych o partiach ciała lub odczuwanym wysiłku.")
@@ -26,9 +26,9 @@ internal object PostStrengthTreadmill {
             if (percent !in inclineLimits) return this
             return copy(stages = stages.mapIndexed { index, stage ->
                 if (index != 1) stage else stage.copy(
-                    incline = "do $percent%",
+                    incline = if (percent == inclineLimits.first) "$percent%" else "do $percent%",
                     speed = "2–3",
-                    cue = "Zacznij na płasko i zwiększaj nachylenie stopniowo, tylko jeśli możesz swobodnie rozmawiać. Po ciężkiej sesji zostań na 0%.",
+                    cue = "Zacznij od 1%. Zwiększaj nachylenie stopniowo, tylko jeśli możesz swobodnie rozmawiać. Po ciężkiej sesji zostań przy 1%.",
                 )
             })
         }
@@ -55,16 +55,14 @@ internal object PostStrengthTreadmill {
         val upper = variant == Variant.UPPER || variant == Variant.UPPER_STEADY
         val suggestedIncline = when {
             variant == Variant.UPPER && effort in 1..3 -> 2
-            variant == Variant.UPPER -> 1
-            variant == Variant.LOWER && effort in 1..5 -> 1
-            else -> 0
+            else -> inclineLimits.first
         }
         val cue = when (variant) {
-            Variant.UPPER -> "Jeśli czujesz się dobrze, ustaw $suggestedIncline% bez przyspieszania. Zostań na 0%, jeśli trudno Ci swobodnie rozmawiać."
-            Variant.UPPER_STEADY -> "Zostań na płaskiej bieżni. Utrzymuj tempo, przy którym możesz swobodnie rozmawiać."
-            Variant.LOWER -> if (suggestedIncline > 0) "Jeśli nogi nie są zmęczone, możesz ustawić 1% bez przyspieszania. W przeciwnym razie zostań na 0%." else "Zostań na płaskiej bieżni. Idź spokojnie, bez zwiększania tempa ani nachylenia."
-            Variant.HARD -> "Wybierz płaską bieżnię i bardzo spokojne tempo. Jeśli potrzebujesz odpoczynku, pomiń marsz."
-            Variant.EASY -> "Zostań na płaskiej bieżni i idź w wygodnym tempie, przy którym swobodnie rozmawiasz."
+            Variant.UPPER -> if (suggestedIncline > inclineLimits.first) "Jeśli czujesz się dobrze, ustaw $suggestedIncline% bez przyspieszania. W razie zmęczenia wróć do 1%." else "Zostań przy 1% i idź w tempie rozmowy."
+            Variant.UPPER_STEADY -> "Zostań przy 1%. Utrzymuj tempo, przy którym możesz swobodnie rozmawiać."
+            Variant.LOWER -> "Zostań przy 1%. Idź spokojnie, bez zwiększania tempa ani nachylenia."
+            Variant.HARD -> "Ustaw 1% i wybierz bardzo spokojne tempo. Jeśli potrzebujesz odpoczynku, pomiń marsz."
+            Variant.EASY -> "Zostań przy 1% i idź w wygodnym tempie, przy którym swobodnie rozmawiasz."
         }
         val speed = when (variant) {
             Variant.UPPER -> "2,5–3,5"
@@ -73,9 +71,9 @@ internal object PostStrengthTreadmill {
             Variant.HARD -> "2–3"
         }
         return Plan(variant, listOf(
-            Stage("Rozgrzewka", if (upper) 4 else 5, "Zacznij od bardzo spokojnego marszu na płaskiej bieżni.", "2–3"),
+            Stage("Rozgrzewka", if (upper) 4 else 5, "Zacznij spokojnym marszem przy 1%.", "2–3"),
             Stage("Marsz", if (upper) 12 else 10, cue, speed, "$suggestedIncline%"),
-            Stage("Schłodzenie", if (upper) 4 else 5, "Wróć na płaską bieżnię i stopniowo zwolnij.", "1,5–2,5")
+            Stage("Schłodzenie", if (upper) 4 else 5, "Wróć do 1% i stopniowo zwolnij.", "1,5–2,5")
         ))
     }
 

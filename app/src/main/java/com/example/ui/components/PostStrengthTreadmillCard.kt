@@ -55,7 +55,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
             Text("20 min marszu na bieżni", style = MaterialTheme.typography.titleMedium)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
-            Text(if (manualLimit > 0) "Twój limit dotyczy tylko środkowego etapu. Możesz zostać na 0%." else plan.variant.reason,
+            Text(if (manualLimit > 0) "Twój limit dotyczy tylko środkowego etapu. Możesz zostać na 1%." else plan.variant.reason,
                 style = MaterialTheme.typography.bodySmall)
             val other = TreadmillTimer.session?.takeIf {
                 it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
@@ -85,7 +85,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
             title = { Text("Limit nachylenia podczas marszu") },
             text = {
                 Column {
-                    Text("Rozgrzewka i schłodzenie: 0%. Wybrany limit to maksimum, nie cel do osiągnięcia.")
+                    Text("Rozgrzewka i schłodzenie: 1%. Wybrany limit to maksimum, nie cel do osiągnięcia.")
                     Text("Do $pending%")
                     Slider(
                         value = pending.toFloat(),

@@ -34,13 +34,21 @@ class PostStrengthTreadmillTest {
         val treadmill = PostStrengthTreadmill
         val lower = treadmill.suggest(PostStrengthTreadmill.Focus.LOWER_OR_FULL, 4)
         val upper = treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
-        assertEquals(listOf("0%", "1%", "0%"), lower.stages.map { it.incline })
-        assertEquals(listOf("0%", "1%", "0%"), upper.stages.map { it.incline })
-        assertEquals(listOf("0%", "2%", "0%"), treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 3).stages.map { it.incline })
-        assertEquals("0%", treadmill.suggest(PostStrengthTreadmill.Focus.UNKNOWN, 3).stages[1].incline)
+        assertEquals(listOf("1%", "1%", "1%"), lower.stages.map { it.incline })
+        assertEquals(listOf("1%", "1%", "1%"), upper.stages.map { it.incline })
+        assertEquals(listOf("1%", "2%", "1%"), treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 3).stages.map { it.incline })
+        assertEquals("1%", treadmill.suggest(PostStrengthTreadmill.Focus.UNKNOWN, 3).stages[1].incline)
         listOf(0, 6, 8).forEach { effort ->
             PostStrengthTreadmill.Focus.values().forEach { focus ->
-                assertTrue(treadmill.suggest(focus, effort).stages.all { it.incline == "0%" })
+                assertTrue(treadmill.suggest(focus, effort).stages.all { it.incline == "1%" })
+            }
+        }
+        for (effort in 0..10) {
+            PostStrengthTreadmill.Focus.values().forEach { focus ->
+                val stages = treadmill.suggest(focus, effort).stages
+                assertEquals("1%", stages.first().incline)
+                assertEquals("1%", stages.last().incline)
+                assertTrue(stages.all { it.incline.removeSuffix("%").toInt() in 1..12 })
             }
         }
         assertNull(lower.recentChange(299_999L))
@@ -54,10 +62,11 @@ class PostStrengthTreadmillTest {
         val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
         for (limit in 1..12) {
             val custom = plan.withInclineLimit(limit)
-            assertEquals(listOf("0%", "do $limit%", "0%"), custom.stages.map { it.incline })
+            val label = if (limit == 1) "1%" else "do $limit%"
+            assertEquals(listOf("1%", label, "1%"), custom.stages.map { it.incline })
             assertEquals("2–3", custom.stages[1].speed)
-            assertEquals("do $limit%", custom.recentChange(240_000L)?.incline)
-            assertEquals("0%", custom.recentChange(960_000L)?.incline)
+            assertEquals(label.takeIf { limit > 1 }, custom.recentChange(240_000L)?.incline)
+            assertEquals("1%", custom.recentChange(960_000L)?.incline)
         }
         assertSame(plan, plan.withInclineLimit(0))
         assertSame(plan, plan.withInclineLimit(13))
@@ -99,13 +108,13 @@ class PostStrengthTreadmillTest {
         assertEquals("Schłodzenie", lowerPlan.stageAt(900_000L)?.name)
         val steady = PostStrengthTreadmill.suggest(treadmillFocus(upper), upper.effort)
         assertEquals(PostStrengthTreadmill.Variant.UPPER_STEADY, steady.variant)
-        assertEquals("0%", steady.stages[1].incline)
-        assertEquals("0%", intense.stages[1].incline)
+        assertEquals("1%", steady.stages[1].incline)
+        assertEquals("1%", intense.stages[1].incline)
         assertEquals("2–3", intense.stages[1].speed)
         assertEquals("2,5–3,5", upperPlan.stages[1].speed)
         assertEquals("1%", upperPlan.stages[1].incline)
         assertTrue(upperPlan.stages[1].cue.contains("1%"))
-        assertTrue(lowerPlan.stages[1].cue.contains("płaskiej"))
+        assertTrue(lowerPlan.stages[1].cue.contains("1%"))
         listOf(upperPlan, lowerPlan, intense).forEach { plan ->
             assertEquals(20, plan.stages.sumOf { it.minutes })
             assertNull(plan.stageAt(PostStrengthTreadmill.totalMillis))
