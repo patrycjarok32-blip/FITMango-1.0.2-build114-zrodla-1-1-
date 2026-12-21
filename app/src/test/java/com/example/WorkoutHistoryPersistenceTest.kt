@@ -15,6 +15,17 @@ class WorkoutHistoryPersistenceTest {
         id, "2026-11-12", "Trening", 1000L,
         listOf(WorkoutEntry("Squat", 1, 8, kg, true)), 61000L, 6)
 
+    @Test fun finishingWithoutAnEffortRatingPersistsWithoutRewritingAnExplicitSix() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("FITMangoUsability", 0).edit().clear().commit()
+        val rated = sample("rated", 40.0)
+        val active = sample("active", 40.0).copy(ended = 0, effort = 0)
+        val finished = WorkoutSessionStore.finish(active, 62_000L, effort = 0)
+        WorkoutSessionStore.write(context, listOf(rated, finished))
+        assertEquals(mapOf("rated" to 6, "active" to 0), WorkoutSessionStore.read(context).associate { it.id to it.effort })
+        assertEquals(62_000L, WorkoutSessionStore.read(context).first { it.id == "active" }.ended)
+    }
+
     @Test fun exportAndRestoreRoundTripPreservesData() {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("FITMangoUsability", 0).edit().clear().commit()

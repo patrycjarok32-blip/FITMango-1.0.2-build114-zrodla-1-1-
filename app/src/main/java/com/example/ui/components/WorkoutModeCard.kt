@@ -25,6 +25,7 @@ import com.example.viewmodel.*
 import kotlinx.coroutines.delay
 import android.content.Intent
 import android.net.Uri
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
@@ -48,7 +49,7 @@ fun WorkoutModeCard(
     var equipmentFilter by rememberSaveable { mutableStateOf("Wszystko") }
     var showTechnique by rememberSaveable { mutableStateOf(false) }
     var showExerciseList by rememberSaveable { mutableStateOf(false) }
-    var effort by rememberSaveable { mutableIntStateOf(6) }
+    var effort by rememberSaveable(active?.id) { mutableIntStateOf(0) }
     var restDeadline by rememberSaveable(active?.id) { mutableLongStateOf(0L) }
     var restPaused by rememberSaveable(active?.id) { mutableIntStateOf(0) }
     var restNow by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -63,8 +64,8 @@ fun WorkoutModeCard(
         restDeadline = if (seconds > 0) restNow + seconds * 1000L else 0L
     }
     val rest = if (restPaused > 0) restPaused else WorkoutSetSupport.remainingSeconds(restDeadline, restNow)
-    var showFinishConfirmation by rememberSaveable { mutableStateOf(false) }
-    var showExitChoice by rememberSaveable { mutableStateOf(false) }
+    var showFinishConfirmation by rememberSaveable(active?.id) { mutableStateOf(false) }
+    var showExitChoice by rememberSaveable(active?.id) { mutableStateOf(false) }
     var showVideo by rememberSaveable { mutableStateOf(false) }
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(active?.id) {
@@ -224,7 +225,8 @@ fun WorkoutModeCard(
                 Text("🏆 Ostatni trening: ${last.title}", style = MaterialTheme.typography.titleMedium)
                 Text("Wykonano ${done.size}/${last.entries.size} serii • objętość ${"%.1f".format(volume)} kg")
                 val elapsed = WorkoutSessionStore.activeDurationMillis(last)
-                Text("Czas aktywny: ${elapsed / 60000} min • wysiłek ${last.effort}/10")
+                val effortLabel = if (last.effort in 1..10) "wysiłek ${last.effort}/10" else "wysiłek: brak oceny"
+                Text("Czas aktywny: ${elapsed / 60000} min • $effortLabel")
                 val report = remember(last, workouts) { MangoWorkoutInsights.summary(last, workouts) }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp),
@@ -541,8 +543,15 @@ fun WorkoutModeCard(
                 title = { Text("Zakończyć trening?") },
                 text = { Column {
                     Text("Zapisano $done z ${active.entries.size} serii. Niewykonane serie pozostaną pominięte w podsumowaniu.")
-                    Text("Odczuwalny wysiłek: $effort/10")
-                    Slider(value = effort.toFloat(), onValueChange = { effort = it.toInt().coerceIn(1, 10) }, valueRange = 1f..10f, steps = 8)
+                    Text(if (effort == 0) "Odczuwalny wysiłek: nie oceniono" else "Odczuwalny wysiłek: $effort/10")
+                    Slider(
+                        value = effort.toFloat(),
+                        onValueChange = { effort = it.roundToInt().coerceIn(0, 10) },
+                        valueRange = 0f..10f,
+                        steps = 9,
+                        modifier = Modifier.testTag("workout_effort_slider"),
+                    )
+                    if (effort != 0) TextButton(onClick = { effort = 0 }) { Text("Usuń ocenę") }
                 } },
                 confirmButton = { Button(onClick = {
                     showFinishConfirmation = false

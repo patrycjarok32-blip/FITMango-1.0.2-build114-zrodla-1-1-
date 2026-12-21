@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -98,6 +100,35 @@ class WorkoutModeCardTest {
         compose.runOnIdle { check(draft?.contains("Floor press") == true && writes == 0) }
     }
 
+    @Test fun effortCanBeExplicitlySixAndDoesNotCarryToTheNextSession() {
+        val day = "2026-12-04"
+        var session by mutableStateOf(WorkoutSession("first", day, "PULL", System.currentTimeMillis(),
+            listOf(WorkoutEntry("Wiosłowanie w opadzie tułowia", 1, 8, 20.0, true))))
+        val ratings = mutableListOf<Pair<String, Int>>()
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    WorkoutModeCard(day, null, listOf(session), SportsData(), busy = false,
+                        onStart = {}, onEntry = { _, _, _, _, _, _ -> },
+                        onFinish = { id, effort, _ -> ratings.add(id to effort) },
+                        onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
+                }
+            }
+        }
+
+        compose.onNodeWithText("🏁 Zakończ trening").performScrollTo().performClick()
+        compose.onNodeWithText("Odczuwalny wysiłek: nie oceniono").assertExists()
+        compose.onNodeWithTag("workout_effort_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        compose.onNodeWithText("Odczuwalny wysiłek: 6/10").assertExists()
+        compose.onNodeWithText("Zakończ i zapisz").performClick()
+        compose.runOnIdle { session = session.copy(id = "second") }
+
+        compose.onNodeWithText("🏁 Zakończ trening").performScrollTo().performClick()
+        compose.onNodeWithText("Odczuwalny wysiłek: nie oceniono").assertExists()
+        compose.onNodeWithText("Zakończ i zapisz").performClick()
+        compose.runOnIdle { check(ratings == listOf("first" to 6, "second" to 0)) }
+    }
+
     @Test fun offersTreadmillOnlyAfterSuccessfulFinishWithoutStartingIt() {
         val day = "2026-12-04"
         val active = WorkoutSession("saved-strength", day, "PULL", System.currentTimeMillis(),
@@ -126,13 +157,14 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
         compose.runOnIdle { requireNotNull(commit).invoke() }
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
-        compose.onNodeWithText("Spokojny marsz po treningu góry").assertExists()
-        compose.onNodeWithText("Marsz · 12 min · 3–4 km/h · 0%").assertExists()
+        compose.runOnIdle { check(session.effort == 0) }
+        compose.onNodeWithText("Spokojny marsz").assertExists()
+        compose.onNodeWithText("Marsz · 10 min · 2,5–3,5 km/h · 0%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.runOnIdle {
             TreadmillTimer.toggle(active.id,
-                com.example.viewmodel.PostStrengthTreadmill.suggest(com.example.viewmodel.PostStrengthTreadmill.Focus.UPPER, 6),
+                com.example.viewmodel.PostStrengthTreadmill.suggest(com.example.viewmodel.PostStrengthTreadmill.Focus.UPPER, 0),
                 android.os.SystemClock.elapsedRealtime())
         }
         compose.onNodeWithTag("post_strength_treadmill_progress").assertExists()

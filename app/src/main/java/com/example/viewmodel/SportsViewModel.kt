@@ -185,7 +185,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     val context = getApplication<Application>()
                     val sessions = WorkoutSessionStore.read(context)
                     val w = sessions.firstOrNull { it.id == id && it.ended == 0L } ?: error("Brak aktywnego treningu.")
-                    require(effort in 1..10)
+                    require(effort in 0..10) // 0 means the user saved without rating the effort.
                     val now = System.currentTimeMillis()
                     val sports = SportsSupport.read(context)
                     val added = w.entries.filter { it.done }.map { e ->
