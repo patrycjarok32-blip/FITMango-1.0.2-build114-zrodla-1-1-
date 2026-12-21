@@ -2,6 +2,10 @@ package com.example
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationManager
+import android.os.Looper
+import java.util.concurrent.TimeUnit
+import org.robolectric.RuntimeEnvironment
 import android.os.SystemClock
 import com.example.viewmodel.PostStrengthTreadmill
 import org.junit.Assert.*
@@ -15,6 +19,49 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 class TreadmillTimerServiceTest {
+    @Test fun stageChangeAlertPostsOnlyAtTheBoundaryAndClearsOnPauseAndEnd() {
+        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
+        val controller = Robolectric.buildService(TreadmillTimerService::class.java).create()
+        val service = controller.get()
+        val manager = service.getSystemService(NotificationManager::class.java)
+        val id = TreadmillTimerService.STAGE_CHANGE_ID
+        val looper = shadowOf(Looper.getMainLooper())
+        fun change() = shadowOf(manager).getNotification(id)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            TreadmillTimer.toggle("stage-test", plan, SystemClock.elapsedRealtime())
+            service.onStartCommand(null, 0, 1)
+            assertNull(change())
+            looper.idleFor(4, TimeUnit.MINUTES)
+            val walk = requireNotNull(change())
+            assertTrue(walk.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("Marsz"))
+            assertEquals(plan.stages[1].settings, walk.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel(walk.channelId).importance)
+            assertNotNull(walk.contentIntent)
+            manager.cancel(id)
+            looper.idleFor(1, TimeUnit.SECONDS)
+            assertNull(change())
+
+            TreadmillTimer.toggle("stage-test", plan, SystemClock.elapsedRealtime())
+            looper.idleFor(1, TimeUnit.MINUTES)
+            assertNull(change())
+            TreadmillTimer.toggle("stage-test", plan, SystemClock.elapsedRealtime())
+            service.onStartCommand(null, 0, 2)
+            assertNull(change())
+            looper.idleFor(12, TimeUnit.MINUTES)
+            val coolDown = requireNotNull(change())
+            assertTrue(coolDown.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("Schłodzenie"))
+            assertEquals(plan.stages[2].settings, coolDown.extras.getCharSequence(Notification.EXTRA_TEXT))
+
+            TreadmillTimer.end("stage-test")
+            looper.idleFor(1, TimeUnit.SECONDS)
+            assertNull(change())
+        } finally {
+            TreadmillTimer.end("stage-test")
+            controller.destroy()
+        }
+    }
+
     @Test fun ongoingNotificationShowsStageThenPauseAndIsRemovedOnEnd() {
         val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.LOWER_OR_FULL, 8)
         val controller = Robolectric.buildService(TreadmillTimerService::class.java).create()

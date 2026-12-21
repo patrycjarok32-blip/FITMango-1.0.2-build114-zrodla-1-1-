@@ -30,6 +30,24 @@ class PostStrengthTreadmillTest {
         assertEquals(80_000L, plan.elapsed(75_000L, 900_000L, 905_000L))
         assertEquals(plan.totalMillis, plan.elapsed(75_000L, 1L, 10_000_000L))
     }
+    @Test fun optionalInclineOnlyDuringEasyMainWalkAndChangesAreTimeBounded() {
+        val treadmill = PostStrengthTreadmill
+        val lower = treadmill.suggest(PostStrengthTreadmill.Focus.LOWER_OR_FULL, 4)
+        val upper = treadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
+        assertEquals(listOf("0%", "0% lub 1%", "0%"), lower.stages.map { it.incline })
+        assertEquals(listOf("0%", "0% lub 1–2%", "0%"), upper.stages.map { it.incline })
+        listOf(0, 6, 8).forEach { effort ->
+            PostStrengthTreadmill.Focus.values().forEach { focus ->
+                assertTrue(treadmill.suggest(focus, effort).stages.all { it.incline == "0%" })
+            }
+        }
+        assertNull(lower.recentChange(299_999L))
+        assertEquals(lower.stages[1], lower.recentChange(300_000L))
+        assertNull(lower.recentChange(330_000L))
+        assertEquals(lower.stages[2], lower.recentChange(900_000L))
+        assertNull(lower.recentChange(treadmill.totalMillis))
+    }
+
     @Test fun progressAndPauseAreBasedOnElapsedTimeNotScreenTicks() {
         val support = PostStrengthTreadmill
         val plan = support.suggest(PostStrengthTreadmill.Focus.UPPER, 6)

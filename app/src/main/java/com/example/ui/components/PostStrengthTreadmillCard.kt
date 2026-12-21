@@ -17,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.PostStrengthTreadmill
 import com.example.viewmodel.WorkoutSession
@@ -109,8 +112,7 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
     val running = session?.running == true
     if (session == null && !compact) {
         plan.stages.forEach {
-            val flatOrOptional = if (it.incline == "0%") "0%" else "0% lub do 2%"
-            Text("${it.name} · ${it.minutes} min · ${it.speed} km/h · $flatOrOptional",
+            Text("${it.name} · ${it.minutes} min · ${it.speed} km/h · ${it.incline}",
                 style = MaterialTheme.typography.bodySmall)
         }
         Text("Tempo i nachylenie są orientacyjne. Bieżnię ustawiasz ręcznie. Jeśli źle się czujesz lub coś Cię boli, przerwij albo pomiń.",
@@ -129,8 +131,19 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
         Text("${if (running) stage.name else "Pauza · ${stage.name}"} • zostało $remaining",
             modifier = Modifier.testTag("post_strength_treadmill_timer"),
             style = MaterialTheme.typography.titleMedium)
-        Text("Orientacyjnie: ${stage.speed} km/h • Nachylenie: ${stage.incline}",
-            modifier = Modifier.testTag("post_strength_treadmill_guidance"))
+        val change = running && plan.recentChange(elapsed) != null
+        if (change) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_change")
+                    .semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text("Zmiana ustawień: ${stage.settings}", Modifier.padding(10.dp)
+                    .testTag("post_strength_treadmill_guidance"), style = MaterialTheme.typography.titleSmall)
+            }
+        } else {
+            Text("Orientacyjnie: ${stage.settings}", modifier = Modifier.testTag("post_strength_treadmill_guidance"))
+        }
         Text(stage.cue, style = MaterialTheme.typography.bodySmall)
     }
     if (stage != null) {

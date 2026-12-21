@@ -2,7 +2,9 @@ package com.example.viewmodel
 
 /** An optional, unrecorded cooldown; it never creates a workout or changes the strength log. */
 internal object PostStrengthTreadmill {
-    data class Stage(val name: String, val minutes: Int, val cue: String, val speed: String, val incline: String = "0%")
+    data class Stage(val name: String, val minutes: Int, val cue: String, val speed: String, val incline: String = "0%") {
+        val settings get() = "$speed km/h • Nachylenie: $incline"
+    }
     enum class Focus { LOWER_OR_FULL, UPPER, UNKNOWN }
     enum class Variant(val label: String, val reason: String) {
         LOWER("Spokojny marsz po nogach", "Zapisany trening obejmował nogi, pośladki lub całe ciało."),
@@ -20,8 +22,14 @@ internal object PostStrengthTreadmill {
                 elapsed.coerceAtLeast(0L) < end
             }
         }
+        fun recentChange(elapsed: Long): Stage? {
+            val current = stageAt(elapsed) ?: return null
+            val previous = stageAt((elapsed - changeNoticeMillis).coerceAtLeast(0L))
+            return current.takeIf { previous != null && previous.settings != current.settings }
+        }
     }
 
+    const val changeNoticeMillis = 30_000L
     const val totalMillis = 20 * 60_000L
 
     fun suggest(focus: Focus, effort: Int): Plan {
@@ -33,10 +41,11 @@ internal object PostStrengthTreadmill {
             else -> Variant.EASY
         }
         val upper = variant == Variant.UPPER || variant == Variant.UPPER_STEADY
+        val gentleLowerIncline = variant == Variant.LOWER && effort in 1..5
         val cue = when (variant) {
-            Variant.UPPER -> "Jeśli czujesz się dobrze, lekko przyspiesz albo ustaw niewielkie nachylenie (do 2%). Wybierz jedną zmianę i zachowaj tempo rozmowy."
+            Variant.UPPER -> "Jeśli czujesz się dobrze, wybierz: trochę szybciej na płasko albo 1–2% przy dotychczasowym tempie. Marsz ma pozwalać na swobodną rozmowę."
             Variant.UPPER_STEADY -> "Zostań na płaskiej bieżni. Utrzymuj tempo, przy którym możesz swobodnie rozmawiać."
-            Variant.LOWER -> "Zostań na płaskiej bieżni. Idź spokojnie, bez zwiększania tempa ani nachylenia."
+            Variant.LOWER -> if (gentleLowerIncline) "Jeśli nogi nie są zmęczone, możesz ustawić 1% bez przyspieszania. W przeciwnym razie zostań na 0%." else "Zostań na płaskiej bieżni. Idź spokojnie, bez zwiększania tempa ani nachylenia."
             Variant.HARD -> "Wybierz płaską bieżnię i bardzo spokojne tempo. Jeśli potrzebujesz odpoczynku, pomiń marsz."
             Variant.EASY -> "Zostań na płaskiej bieżni i idź w wygodnym tempie, przy którym swobodnie rozmawiasz."
         }
@@ -49,7 +58,11 @@ internal object PostStrengthTreadmill {
         return Plan(variant, listOf(
             Stage("Rozgrzewka", if (upper) 4 else 5, "Zacznij od bardzo spokojnego marszu na płaskiej bieżni.", "2–3"),
             Stage("Marsz", if (upper) 12 else 10, cue, speed,
-                if (variant == Variant.UPPER) "0%; opcjonalnie do 2% bez przyspieszania" else "0%"),
+                when {
+                    variant == Variant.UPPER -> "0% lub 1–2%"
+                    gentleLowerIncline -> "0% lub 1%"
+                    else -> "0%"
+                }),
             Stage("Schłodzenie", if (upper) 4 else 5, "Wróć na płaską bieżnię i stopniowo zwolnij.", "1,5–2,5")
         ))
     }

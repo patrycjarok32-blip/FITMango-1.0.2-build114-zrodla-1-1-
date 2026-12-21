@@ -61,6 +61,7 @@ internal object TreadmillTimer {
 
 class TreadmillTimerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val notifications get() = getSystemService(NotificationManager::class.java)
     private var lastKey: Triple<String, String, Long>? = null
     private var pausedSince: Long? = null
     private val tick = object : Runnable {
@@ -81,6 +82,9 @@ class TreadmillTimerService : Service() {
             }
             val key = Triple(session.workoutId, stage.name, session.startedAt)
             if (lastKey != key) {
+                val previous = lastKey
+                val changedStage = previous != null && previous.first == session.workoutId &&
+                    previous.second != stage.name && session.plan.recentChange(session.elapsed(now)) != null
                 try {
                     startForeground(NOTIFICATION_ID, notification(session, stage, now))
                 } catch (_: SecurityException) {
@@ -88,28 +92,34 @@ class TreadmillTimerService : Service() {
                     return
                 }
                 lastKey = key
+                if (!session.running || previous?.first != session.workoutId) notifications.cancel(STAGE_CHANGE_ID)
+                if (session.running && changedStage) showStageChange(stage)
             }
             handler.postDelayed(this, 500L)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Licznik marszu na bieżni", NotificationManager.IMPORTANCE_LOW)
         )
+        notifications.createNotificationChannel(
+            NotificationChannel(STAGE_CHANGE_CHANNEL_ID, "Zmiany tempa i nachylenia", NotificationManager.IMPORTANCE_HIGH)
+        )
         handler.removeCallbacks(tick)
-        lastKey = null
         tick.run()
         return START_NOT_STICKY
     }
 
     private fun close() {
+        notifications.cancel(STAGE_CHANGE_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        notifications.cancel(STAGE_CHANGE_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -118,17 +128,12 @@ class TreadmillTimerService : Service() {
 
     private fun notification(session: TreadmillTimer.Session, stage: PostStrengthTreadmill.Stage, now: Long): Notification {
         val remaining = PostStrengthTreadmill.totalMillis - session.elapsed(now)
-        val open = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_OPEN_TIMER, true)
-        val pendingOpen = PendingIntent.getActivity(this, NOTIFICATION_ID, open,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(if (session.running) "Bieżnia • ${stage.name}" else "Bieżnia • pauza")
-            .setContentText(if (session.running) "${stage.speed} km/h • Nachylenie: ${stage.incline}"
+            .setContentText(if (session.running) stage.settings
                 else "Pozostało ${PostStrengthTreadmill.formatTime(remaining, roundUp = true)} • Dotknij, aby wrócić")
-            .setContentIntent(pendingOpen)
+            .setContentIntent(openTimer())
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -145,10 +150,35 @@ class TreadmillTimerService : Service() {
             .build()
     }
 
+    private fun openTimer(): PendingIntent {
+        val open = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_TIMER, true)
+        return PendingIntent.getActivity(this, NOTIFICATION_ID, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun showStageChange(stage: PostStrengthTreadmill.Stage) {
+        val alert = NotificationCompat.Builder(this, STAGE_CHANGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Bieżnia: zmiana ustawień • ${stage.name}")
+            .setContentText(stage.settings)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${stage.settings}\n${stage.cue}"))
+            .setContentIntent(openTimer())
+            .setAutoCancel(true)
+            .setTimeoutAfter(PostStrengthTreadmill.changeNoticeMillis)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        // Notification permission or the channel may be changed while the timer runs.
+        runCatching { notifications.notify(STAGE_CHANGE_ID, alert) }
+    }
+
     internal companion object {
         const val EXTRA_OPEN_TIMER = "com.example.extra.OPEN_TREADMILL_TIMER"
         private const val CHANNEL_ID = "post_strength_treadmill"
         private const val NOTIFICATION_ID = 20470
+        private const val STAGE_CHANGE_CHANNEL_ID = "treadmill_stage_changes"
+        internal const val STAGE_CHANGE_ID = 20471
 
         fun showIfAllowed(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
