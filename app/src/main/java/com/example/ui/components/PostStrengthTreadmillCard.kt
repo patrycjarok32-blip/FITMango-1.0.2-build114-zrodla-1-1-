@@ -41,7 +41,7 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 }
 
 @Composable
-internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>) {
+internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>, onDismiss: () -> Unit = {}) {
     val focus = remember(workout) { treadmillFocus(workout) }
     val video = remember(workout, history) { PostStrengthTreadmillVideo.selectForSession(workout, history, ::treadmillFocus) }
     val uriHandler = LocalUriHandler.current
@@ -55,14 +55,14 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
     var editingLimit by rememberSaveable(workout.id) { mutableStateOf(false) }
     val ownWalk = TreadmillTimer.session?.takeIf { it.workoutId == workout.id }
     val plan = ownWalk?.plan ?: if (manualLimit == 0) suggestedPlan
-        else PostStrengthTreadmill.suggest(focus, workout.effort).withInclineLimit(manualLimit)
+        else suggestedPlan.withInclineLimit(manualLimit)
     if (dismissed) return
     Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Marsz na bieżni po siłowym", style = MaterialTheme.typography.titleMedium)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
-            Text(if (manualLimit > 0) "Twój limit dotyczy tylko środkowego etapu. Możesz zostać na 1%." else plan.variant.reason,
+            Text(if (manualLimit > 0) "Limit nie zwiększa sugestii. Maks. w tym marszu: ${plan.maximumIncline}%." else plan.variant.reason,
                 style = MaterialTheme.typography.bodySmall)
             val other = TreadmillTimer.session?.takeIf {
                 it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
@@ -73,22 +73,20 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                 if (ownWalk == null) {
                     Text("Film po tym treningu", style = MaterialTheme.typography.titleSmall)
                     Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
-                    Text(video.cue, style = MaterialTheme.typography.bodySmall)
+                    Text(video.cueForPlan(plan), style = MaterialTheme.typography.bodySmall)
                     TextButton(
                         onClick = { videoOpenFailed = runCatching { uriHandler.openUri(video.url) }.isFailure },
                         modifier = Modifier.testTag("post_strength_treadmill_video_open"),
                     ) { Text("Otwórz w YouTube") }
                     if (videoOpenFailed) Text("Nie udało się otworzyć YouTube. Nadal możesz użyć marszu w aplikacji.",
                         style = MaterialTheme.typography.bodySmall)
-                    if (manualLimit == 0) {
-                        Text("Marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
-                            style = MaterialTheme.typography.titleSmall)
-                    }
+                    Text("Marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
+                        style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = { editingLimit = true }) {
-                        Text(if (manualLimit == 0) "Ustaw własne nachylenie" else "Limit nachylenia: $manualLimit%")
+                        Text(if (manualLimit == 0) "Ustaw limit nachylenia" else "Limit nachylenia: $manualLimit%")
                     }
                 }
-                TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true })
+                TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true; onDismiss() })
             }
         }
     }

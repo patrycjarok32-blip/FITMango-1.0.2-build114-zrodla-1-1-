@@ -59,6 +59,7 @@ class WorkoutModeCardTest {
             }
         }
         compose.onNodeWithTag("workout_dot_0_open", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("workout_illustration_toggle").assertExists()
         compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
         compose.onNodeWithTag("workout_dot_0_saved", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("workout_rest_timer").assertDoesNotExist()
@@ -157,16 +158,18 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
         compose.runOnIdle { requireNotNull(commit).invoke() }
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
+        compose.onNodeWithTag("workout_saved_map_toggle").assertExists()
         compose.runOnIdle { check(session.effort == 0) }
         compose.onNodeWithText("Spokojny marsz").assertExists()
         compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("15 min · spacer po plaży")
         compose.onNodeWithTag("post_strength_treadmill_video_open").assertExists()
-        compose.onNodeWithText("Ustaw własne nachylenie").performScrollTo().performClick()
+        compose.onNodeWithText("Ustaw limit nachylenia").performScrollTo().performClick()
         compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
         compose.onNodeWithText("Użyj limitu").performClick()
-        compose.onNodeWithText("Marsz · 10 min · 2–3 km/h · do 12%").assertExists()
+        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
+        compose.onNodeWithText("Limit nie zwiększa sugestii. Maks. w tym marszu: 1%.").assertExists()
         compose.onNodeWithText("Limit nachylenia: 12%").performScrollTo().performClick()
         compose.onNodeWithText("Użyj sugestii").performClick()
         compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()

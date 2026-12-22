@@ -62,7 +62,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     var trainingPage by rememberSaveable { mutableStateOf("plan") }
     var focusedWorkoutId by rememberSaveable { mutableStateOf<String?>(null) }
     val focusedWorkoutState = rememberSaveableStateHolder()
-    var showWeeklyTrainingCalendar by rememberSaveable { mutableStateOf(true) }
     var workoutDate by rememberSaveable { mutableStateOf(today.toString()) }
     var selectedSessionKey by rememberSaveable { mutableStateOf("") }
     var selectedSessionDate by rememberSaveable { mutableStateOf("") }
@@ -179,16 +178,17 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         Instant.parse(it.start).atZone(ZoneId.systemDefault()).toLocalDate() in today.minusDays(29)..today
     }.sortedByDescending { it.start } } }
     val duplicates by produceState<List<SportSession>>(emptyList(), data) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
+    val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(activitySection, trainingPage) { sectionListState.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
+        state = sectionListState, verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Trening 7.1 – Clean & Focus", style = MaterialTheme.typography.headlineSmall,
+                        Text("Trening", style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold, color = LeafGreen)
-                        Text("Aktywność • siła • regeneracja", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = onBack) { Text("Wróć") }
                 }
@@ -199,28 +199,16 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
 
         }
         item {
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)) {
-                listOf(
-                    Triple("today", SportGlyph.TODAY, "Dzisiaj"),
-                    Triple("training", SportGlyph.PLAN, "Plan"),
-                    Triple("session", SportGlyph.STRENGTH, "Trening"),
-                    Triple("progress", SportGlyph.PROGRESS, "Postępy")
-                ).forEach { (key, icon, label) ->
-                    item {
-                        val selected = when (key) {
-                            "session" -> activitySection == "training" && trainingPage == "session"
-                            "training" -> activitySection == "training" && trainingPage == "plan"
-                            else -> activitySection == key
-                        }
-                        FilterChip(
-                            selected = selected,
-                            onClick = { activitySection = if (key == "session") "training" else key; if (key == "training" || key == "session") trainingPage = if (key == "session") "session" else "plan"; showExtras = false; showReport = false },
-                            label = { Text(label) }, leadingIcon = { SportBadge(icon, selected = selected, diameter = 22.dp) },
-                            modifier = Modifier.testTag("sport_${key}_tab")
-                        )
-                    }
-                }
+            val selectedSportTab = when {
+                activitySection == "training" && trainingPage == "session" -> "session"
+                activitySection in listOf("recovery", "history", "achievements") -> "progress"
+                else -> activitySection
+            }
+            SportSectionNavigation(selectedSportTab) { key ->
+                activitySection = if (key == "session") "training" else key
+                if (key == "training" || key == "session") trainingPage = if (key == "session") "session" else "plan"
+                showExtras = false
+                showReport = false
             }
         }
         if (activitySection == "progress") item {
@@ -251,83 +239,10 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
         }
         if (activitySection == "training" && trainingPage == "plan") item {
-            val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
-            Card(shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFAF4))) {
-                Column(Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { showWeeklyTrainingCalendar = !showWeeklyTrainingCalendar }) {
-                        Text(if (showWeeklyTrainingCalendar) "🗓️ Zwiń kalendarz tygodnia" else "🗓️ Rozwiń kalendarz tygodnia (7 dni)",
-                            style = MaterialTheme.typography.titleMedium)
-                    }
-                    if (showWeeklyTrainingCalendar) (0..6).forEach { offset ->
-                        val day = weekStart.plusDays(offset.toLong())
-                        val plans = data.plans.filter { it.date == day.toString() }
-                        val done = workouts.count { it.date == day.toString() && it.ended > 0L }
-                        val completedVideo = videoChallenges.flatMap { it.workouts }.count { video ->
-                            video.completedAt > 0L &&
-                                java.time.Instant.ofEpochMilli(video.completedAt)
-                                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate() == day
-                        }
-                        val active = workouts.any { it.date == day.toString() && it.ended == 0L }
-                        val recordedActivities = ActivityRecoverySupport.daySessions(data, day)
-                        val status = MangoWorkoutInsights.dayPlanStatus(day, today, data, workouts)
-                        val confirmed = plans.count { plan ->
-                            PlannedActivityMatching.match(plan, data) != null
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { selectedCalendarDate = day.toString() }, modifier = Modifier.width(76.dp)) { Text((if (selectedCalendarDate == day.toString()) "● " else "") + day.toString().substring(5)) }
-
-                            Column(Modifier.weight(1f)) {
-                                if (plans.isEmpty()) {
-                                    Text("Bez zaplanowanego treningu", color = Color(0xFF43235E))
-                                } else {
-                                    plans.forEach { plan ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)),
-                                                diameter = 20.dp)
-                                            Text((if (plan.rest) "Regeneracja" else plan.title) +
-                                                (if (plan.rest) "" else " · " + plan.category) +
-                                                (plan.targetDistanceKm?.let { " · ${it} km" } ?: "") +
-                                                (plan.targetMinutes?.let { " · ${it} min" } ?: "") +
-                                                "  " + MangoWorkoutInsights.plannedStatus(plan, data, workouts),
-                                                color = Color(0xFF43235E))
-                                        }
-                                    }
-                                }
-                                Text((if (recordedActivities.isNotEmpty()) {
-                                    "✓ Zarejestrowano: ${recordedActivities.size} • Wykonano z planu: $confirmed"
-                                } else status) ,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF625573))
-                            }
-                        }
-                        if (selectedCalendarDate == day.toString()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = {
-                                    workoutDate = day.toString()
-                                    activitySection = "training"
-                                    trainingPage = "session"
-                                    showWeeklyTrainingCalendar = false
-                                }) { Text("Otwórz dzień") }
-                                TextButton(onClick = {
-                                    workoutDate = day.toString()
-                                    showAddActivity = true
-                                    activitySection = "training"
-                                    trainingPage = "session"
-                                    showWeeklyTrainingCalendar = false
-                                }, modifier = Modifier.testTag("add_training_day_${day}")) {
-                                    Text("＋ Dodaj sesję")
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = Color(0xFFE8DDEA))
-                    }
-                    if (showWeeklyTrainingCalendar) Text("Kalendarz pokazuje plany oraz aktywności z Health Connect osobno.",
-                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF625573))
-                }
-            }
+            SportWeekPanel(today, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
+                data, workouts, onSelectDay = { selectedCalendarDate = it.toString() },
+                onOpenDay = { workoutDate = it.toString(); trainingPage = "session" },
+                onAddDay = { workoutDate = it.toString(); showAddActivity = true; trainingPage = "session" })
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
@@ -413,7 +328,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             SportTodayDashboard(today, data, workouts, current.steps,
                 onStart = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString() },
                 onAdd = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString(); showAddActivity = true },
-                onDay = { day -> selectedCalendarDate = day.toString(); workoutDate = day.toString(); activitySection = "training"; trainingPage = "plan"; showWeeklyTrainingCalendar = true },
+                onDay = { day -> selectedCalendarDate = day.toString(); workoutDate = day.toString(); activitySection = "training"; trainingPage = "plan" },
                 onPlan = { activitySection = "training"; trainingPage = "plan" },
                 onRecovery = { activitySection = "recovery" },
                 onHistory = { activitySection = "history" },
@@ -447,26 +362,16 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 },
                 onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } })
         }
-        if (activitySection == "today") item {
+        if (activitySection == "progress" && !showExtras && !showReport) item {
             FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
         }
-        if (activitySection == "training") item {
+        if (activitySection == "training" && trainingPage == "session") item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(if (trainingPage == "plan") "Plan tygodnia" else "Trening • ${workoutDate}",
-                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = {
-                    workoutDate = if (trainingPage == "plan") selectedCalendarDate else workoutDate; trainingPage = "session"; showAddActivity = true
-                }) { Text("＋ Dodaj sesję") }
+                Text("Trening • ${workoutDate}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { showAddActivity = true }) { Text("＋ Dodaj sesję") }
             }
-            Text(if (trainingPage == "plan") "Wybierz dzień, aby zobaczyć lub dodać treningi."
-                else "Wybierz sesję, rozpocznij ją albo powiąż z aktywnością z zegarka.",
-                style = MaterialTheme.typography.bodySmall)
-            if (trainingPage == "session") {
-                TextButton(onClick = { trainingPage = "plan" }) { Text("← Wróć do kalendarza") }
-            } else {
-                TextButton(onClick = { trainingPage = "session" }) { Text("▶ Rozpocznij trening") }
-            }
+            TextButton(onClick = { trainingPage = "plan"; selectedCalendarDate = workoutDate }) { Text("← Wróć do kalendarza") }
         }
         if (activitySection == "history") item {
             Text("Historia aktywności", style = MaterialTheme.typography.titleLarge)
@@ -1156,8 +1061,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 }
             }
         }
-        if (activitySection == "today") item { StrengthRecoverySuggestion(data, today, onShift = { sports.shiftUpcomingWorkouts(today.toString(), 1) { saved() } }, busy = busy) }
-        if (activitySection == "today") item { ActivityTodayCard(data, today, current) }
+        if (activitySection == "recovery") item { StrengthRecoverySuggestion(data, today, onShift = { sports.shiftUpcomingWorkouts(today.toString(), 1) { saved() } }, busy = busy) }
+        if (activitySection == "recovery") item { ActivityTodayCard(data, today, current) }
         if (activitySection == "history") item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SportsHistoryControls(busy,
                 onPermissions = { permissionError = null; runCatching { launcher.launch(setOf(

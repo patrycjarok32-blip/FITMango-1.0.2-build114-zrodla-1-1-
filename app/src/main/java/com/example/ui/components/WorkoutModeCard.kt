@@ -48,6 +48,7 @@ fun WorkoutModeCard(
     var showReplacement by rememberSaveable { mutableStateOf(false) }
     var equipmentFilter by rememberSaveable { mutableStateOf("Wszystko") }
     var showTechnique by rememberSaveable { mutableStateOf(false) }
+    var showIllustration by rememberSaveable(active?.id) { mutableStateOf(false) }
     var showExerciseList by rememberSaveable { mutableStateOf(false) }
     var effort by rememberSaveable(active?.id) { mutableIntStateOf(0) }
     var restDeadline by rememberSaveable(active?.id) { mutableLongStateOf(0L) }
@@ -91,12 +92,17 @@ fun WorkoutModeCard(
             if (finishedSession != null) {
                 WorkoutSavedLeaf(finishedSession.id, play = leafPlayedFor != finishedSession.id,
                     onPlayed = { leafPlayedFor = finishedSession.id })
-                WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
-                    onPlayed = { successPlayedFor = finishedSession.id })
                 if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
                     key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts) }
                 }
-                WorkoutTrainingMap(finishedSession)
+                WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
+                    onPlayed = { successPlayedFor = finishedSession.id })
+                var showMap by rememberSaveable(finishedSession.id) { mutableStateOf(false) }
+                OutlinedButton(onClick = { showMap = !showMap }, modifier = Modifier.fillMaxWidth()
+                    .testTag("workout_saved_map_toggle")) {
+                    Text(if (showMap) "Ukryj mapę treningu" else "Pokaż mapę treningu")
+                }
+                if (showMap) WorkoutTrainingMap(finishedSession)
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,89 +112,6 @@ fun WorkoutModeCard(
             }
         }
         var showExtras by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { showExtras = !showExtras }) {
-            Text(if (showExtras) "Ukryj dodatkowe opcje" else "Więcej: raport, regeneracja i muzyka")
-        }
-        if (showExtras) {
-            val weekly = remember(workouts) {
-                MangoWorkoutInsights.weeklyReport(java.time.LocalDate.now(), workouts)
-            }
-            var showWeekly by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { showWeekly = !showWeekly }) {
-                Text(if (showWeekly) "Ukryj raport tygodniowy" else "📊 Raport tygodniowy Premium")
-            }
-            if (showWeekly) {
-                Card {
-                    Column(Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Porównanie tygodni • tylko zapisane treningi siłowe", style = MaterialTheme.typography.titleMedium)
-                        Text("Pierwsza liczba: bieżący tydzień (może być niepełny). Druga: poprzedni, zakończony tydzień.", style = MaterialTheme.typography.bodySmall)
-                        Text("Ukończone treningi: ${weekly.sessions} teraz • ${weekly.previousSessions} poprzednio")
-                        Text("Wykonane serie w tym tygodniu: ${weekly.sets}")
-                        Text("Czas siłowy: ${weekly.minutes} min teraz • ${weekly.previousMinutes} min poprzednio")
-                        Text("Rekordy ciężaru: ${weekly.records}")
-                        weekly.averageEffort?.let { Text("Średni wysiłek: ${"%.1f".format(it)}/10") }
-                        Text("Objętość siłowa: ${"%.0f".format(weekly.volumeKg)} kg teraz • ${"%.0f".format(weekly.previousVolumeKg)} kg poprzednio")
-                        val maxVolume = maxOf(weekly.volumeKg, weekly.previousVolumeKg, 1.0)
-                        Text("Bieżący tydzień", style = MaterialTheme.typography.labelSmall)
-                        LinearProgressIndicator(progress = {
-                            (weekly.volumeKg / maxVolume).toFloat().coerceIn(0f, 1f)
-                        }, modifier = Modifier.fillMaxWidth())
-                        Text("Poprzedni tydzień", style = MaterialTheme.typography.labelSmall)
-                        LinearProgressIndicator(progress = {
-                            (weekly.previousVolumeKg / maxVolume).toFloat().coerceIn(0f, 1f)
-                        }, modifier = Modifier.fillMaxWidth())
-                        Text("Różnica dotychczas: ${"%+.0f".format(weekly.volumeKg - weekly.previousVolumeKg)} kg")
-                        Text("Bieganie, spacery i inne aktywności z Health Connect nie są doliczane do objętości ciężarów.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            val lastCompleted = workouts.filter { it.ended > 0L }.maxByOrNull { it.ended }
-            if (lastCompleted != null) {
-                TextButton(onClick = { recoveryNote = !recoveryNote }) {
-                    Text("😴 Mango Trener regeneracji")
-                }
-                if (recoveryNote) {
-                    val elapsedHours = ((System.currentTimeMillis() - lastCompleted.ended)
-                        .coerceAtLeast(0L) / 3600000L)
-                    val today = java.time.LocalDate.now().toString()
-                    val sleep = sports.daily.filter { it.date <= today }.maxByOrNull { it.date }
-                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(1).toString() }
-                        ?.sleepMinutes
-                    val check = sports.recovery.filter { it.date <= today }.maxByOrNull { it.date }
-                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(2).toString() }
-                    if (sleep != null) Text("💤 Ostatni sen: ${sleep / 60} h ${sleep % 60} min")
-                    if (check != null) Text("Energia: ${check.energy}/5 • zmęczenie: ${check.fatigue}/5")
-                    val lowRecovery = (sleep != null && sleep < 360) ||
-                        (check != null && (check.fatigue >= 4 || check.energy <= 2))
-                    Text(when {
-                        lowRecovery -> "Regeneracja może być niewystarczająca. Rozważ lżejszy trening."
-                        lastCompleted.effort >= 8 && elapsedHours < 24 ->
-                            "Ostatni trening był intensywny. Rozważ odpoczynek lub mniejsze obciążenie."
-                        elapsedHours < 12 ->
-                            "Od ostatniej sesji minęło mniej niż 12 godzin. Oceń zmęczenie."
-                        else -> "Dostosuj obciążenie do samopoczucia i techniki."
-                    }, style = MaterialTheme.typography.bodySmall)
-                    if (sleep == null && check == null)
-                        Text("Brak aktualnych danych snu lub samopoczucia. Sprawdź synchronizację Health Connect.",
-                            style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            OutlinedButton(
-                onClick = {
-                    val spotify = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/"))
-                        .setPackage("com.spotify.music")
-                    val opened = runCatching { context.startActivity(spotify) }.isSuccess
-                    if (!opened) runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://open.spotify.com/")))
-                    }
-                }, modifier = Modifier.fillMaxWidth()
-            ) { Text("🎵 Otwórz Spotify — muzyka podczas treningu") }
-            Text("Licznik, serie i pokaz ruchu offline nie odtwarzają dźwięku. " +
-                "Jeśli zewnętrzny YouTube zatrzyma Spotify, odtwarzanie może wymagać ręcznego wznowienia.",
-                style = MaterialTheme.typography.bodySmall)
-        }
 
         if (active == null) {
             if (plan != null && !plan.rest && plan.exercises.isNotEmpty()) {
@@ -264,12 +187,14 @@ fun WorkoutModeCard(
                 }
             }
             val elapsedMs = WorkoutSessionStore.activeDurationMillis(active, clockNow)
-            Text("⏱️ Czas aktywny: ${elapsedMs / 60000}:${((elapsedMs / 1000) % 60).toString().padStart(2, '0')}" +
-                if (active.pausedAt > 0L) " • PAUZA" else "",
-                style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { onPause(active.id, active.pausedAt == 0L) },
-                enabled = !busy) {
-                Text(if (active.pausedAt > 0L) "▶ Wznów licznik" else "⏸ Wstrzymaj licznik")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("⏱️ ${elapsedMs / 60000}:${((elapsedMs / 1000) % 60).toString().padStart(2, '0')}" +
+                    if (active.pausedAt > 0L) " • PAUZA" else " • aktywnie",
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { onPause(active.id, active.pausedAt == 0L) }, enabled = !busy) {
+                    Text(if (active.pausedAt > 0L) "▶ Wznów licznik" else "⏸ Wstrzymaj licznik")
+                }
             }
             val done = active.entries.count { it.done }
             Text(if (allCompleted) "🎉 Wszystkie ćwiczenia ukończone" else "🟢 ${active.title} • Pozostało ${pendingExercises.size} z ${exercises.size} ćwiczeń", style = MaterialTheme.typography.titleMedium)
@@ -285,9 +210,6 @@ fun WorkoutModeCard(
             }
             LinearProgressIndicator(progress = { animatedCompletion },
                 modifier = Modifier.fillMaxWidth())
-            WorkoutSetPlaylist(active.id, active.entries, selected, committedSetIndex,
-                onCommitShown = { committedSetIndex = -1 },
-                onSelect = { exercise -> exerciseIndex = exercises.indexOf(exercise).coerceAtLeast(0) })
             val priorSets = remember(selected, sports.sets, active.date) {
                 selected?.let { SportsSupport.previous(sports, it, active.date) }.orEmpty()
             }
@@ -303,7 +225,6 @@ fun WorkoutModeCard(
                         SportBadge(SportGlyph.STRENGTH, selected = true)
                         Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
-                    WorkoutOfflineIllustration(selected.orEmpty())
                     Text(latestSet?.let { "Ostatni ciężar: ${it.kg} kg × ${it.reps} powt." }
                         ?: "Ostatni ciężar: brak zapisu",
                         style = MaterialTheme.typography.titleMedium,
@@ -318,6 +239,22 @@ fun WorkoutModeCard(
                             )), workouts, progressionDay, before = active.started, onAskAi = onAskProgressionAi)
                         }
                     }
+                }
+            }
+            if (restDeadline > 0L || restPaused > 0) {
+                Text(if (rest == 0) "Przerwa zakończona" else "Przerwa: ${rest / 60}:${(rest % 60).toString().padStart(2, '0')}",
+                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("workout_rest_timer"))
+                if (rest > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        if (restPaused > 0) startRest(restPaused)
+                        else {
+                            restPaused = WorkoutSetSupport.remainingSeconds(
+                                restDeadline, android.os.SystemClock.elapsedRealtime()
+                            )
+                            restDeadline = 0L
+                        }
+                    }) { Text(if (restPaused > 0) "Wznów przerwę" else "Wstrzymaj przerwę") }
+                    TextButton(onClick = { startRest(0) }) { Text("Pomiń") }
                 }
             }
             val nextEntry = active.entries.indexOfFirst { it.exercise == selected && !it.done }
@@ -352,28 +289,19 @@ fun WorkoutModeCard(
                     Text("Zapisz serię")
                 }
             }
-            if (restDeadline > 0L || restPaused > 0) {
-                Text(if (rest == 0) "Przerwa zakończona" else "Przerwa: ${rest / 60}:${(rest % 60).toString().padStart(2, '0')}",
-                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("workout_rest_timer"))
-                if (rest > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = {
-                        if (restPaused > 0) startRest(restPaused)
-                        else {
-                            restPaused = WorkoutSetSupport.remainingSeconds(
-                                restDeadline, android.os.SystemClock.elapsedRealtime()
-                            )
-                            restDeadline = 0L
-                        }
-                    }) { Text(if (restPaused > 0) "Wznów przerwę" else "Wstrzymaj przerwę") }
-                    TextButton(onClick = { startRest(0) }) { Text("Pomiń") }
-                }
-            }
             if (!allCompleted) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(45, 60, 90).forEach { seconds ->
                     TextButton(onClick = { startRest(seconds) }) { Text("$seconds s") }
                 }
             }
+            WorkoutSetPlaylist(active.id, active.entries, selected, committedSetIndex,
+                onCommitShown = { committedSetIndex = -1 },
+                onSelect = { exercise -> exerciseIndex = exercises.indexOf(exercise).coerceAtLeast(0) })
             if (selected != null && !allCompleted) {
+                TextButton(onClick = { showIllustration = !showIllustration }, modifier = Modifier.testTag("workout_illustration_toggle")) {
+                    Text(if (showIllustration) "Ukryj ilustrację" else "Pokaż ilustrację ćwiczenia")
+                }
+                if (showIllustration) WorkoutOfflineIllustration(selected)
                 OutlinedButton(onClick = { showTechnique = true }, modifier = Modifier.fillMaxWidth()
                     .testTag("workout_open_offline_technique")) {
                     Icon(Icons.Outlined.Image, contentDescription = null)
@@ -562,6 +490,90 @@ fun WorkoutModeCard(
             Text("Postęp zapisuje się po każdej zatwierdzonej serii. Po powrocie do aplikacji można wznowić sesję.",
                 style = MaterialTheme.typography.bodySmall)
         }
+        TextButton(onClick = { showExtras = !showExtras }) {
+            Text(if (showExtras) "Ukryj dodatkowe opcje" else "Więcej: raport, regeneracja i muzyka")
+        }
+        if (showExtras) {
+            val weekly = remember(workouts) {
+                MangoWorkoutInsights.weeklyReport(java.time.LocalDate.now(), workouts)
+            }
+            var showWeekly by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { showWeekly = !showWeekly }) {
+                Text(if (showWeekly) "Ukryj raport tygodniowy" else "📊 Raport tygodniowy Premium")
+            }
+            if (showWeekly) {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Porównanie tygodni • tylko zapisane treningi siłowe", style = MaterialTheme.typography.titleMedium)
+                        Text("Pierwsza liczba: bieżący tydzień (może być niepełny). Druga: poprzedni, zakończony tydzień.", style = MaterialTheme.typography.bodySmall)
+                        Text("Ukończone treningi: ${weekly.sessions} teraz • ${weekly.previousSessions} poprzednio")
+                        Text("Wykonane serie w tym tygodniu: ${weekly.sets}")
+                        Text("Czas siłowy: ${weekly.minutes} min teraz • ${weekly.previousMinutes} min poprzednio")
+                        Text("Rekordy ciężaru: ${weekly.records}")
+                        weekly.averageEffort?.let { Text("Średni wysiłek: ${"%.1f".format(it)}/10") }
+                        Text("Objętość siłowa: ${"%.0f".format(weekly.volumeKg)} kg teraz • ${"%.0f".format(weekly.previousVolumeKg)} kg poprzednio")
+                        val maxVolume = maxOf(weekly.volumeKg, weekly.previousVolumeKg, 1.0)
+                        Text("Bieżący tydzień", style = MaterialTheme.typography.labelSmall)
+                        LinearProgressIndicator(progress = {
+                            (weekly.volumeKg / maxVolume).toFloat().coerceIn(0f, 1f)
+                        }, modifier = Modifier.fillMaxWidth())
+                        Text("Poprzedni tydzień", style = MaterialTheme.typography.labelSmall)
+                        LinearProgressIndicator(progress = {
+                            (weekly.previousVolumeKg / maxVolume).toFloat().coerceIn(0f, 1f)
+                        }, modifier = Modifier.fillMaxWidth())
+                        Text("Różnica dotychczas: ${"%+.0f".format(weekly.volumeKg - weekly.previousVolumeKg)} kg")
+                        Text("Bieganie, spacery i inne aktywności z Health Connect nie są doliczane do objętości ciężarów.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            val lastCompleted = workouts.filter { it.ended > 0L }.maxByOrNull { it.ended }
+            if (lastCompleted != null) {
+                TextButton(onClick = { recoveryNote = !recoveryNote }) {
+                    Text("😴 Mango Trener regeneracji")
+                }
+                if (recoveryNote) {
+                    val elapsedHours = ((System.currentTimeMillis() - lastCompleted.ended)
+                        .coerceAtLeast(0L) / 3600000L)
+                    val today = java.time.LocalDate.now().toString()
+                    val sleep = sports.daily.filter { it.date <= today }.maxByOrNull { it.date }
+                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(1).toString() }
+                        ?.sleepMinutes
+                    val check = sports.recovery.filter { it.date <= today }.maxByOrNull { it.date }
+                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(2).toString() }
+                    if (sleep != null) Text("💤 Ostatni sen: ${sleep / 60} h ${sleep % 60} min")
+                    if (check != null) Text("Energia: ${check.energy}/5 • zmęczenie: ${check.fatigue}/5")
+                    val lowRecovery = (sleep != null && sleep < 360) ||
+                        (check != null && (check.fatigue >= 4 || check.energy <= 2))
+                    Text(when {
+                        lowRecovery -> "Regeneracja może być niewystarczająca. Rozważ lżejszy trening."
+                        lastCompleted.effort >= 8 && elapsedHours < 24 ->
+                            "Ostatni trening był intensywny. Rozważ odpoczynek lub mniejsze obciążenie."
+                        elapsedHours < 12 ->
+                            "Od ostatniej sesji minęło mniej niż 12 godzin. Oceń zmęczenie."
+                        else -> "Dostosuj obciążenie do samopoczucia i techniki."
+                    }, style = MaterialTheme.typography.bodySmall)
+                    if (sleep == null && check == null)
+                        Text("Brak aktualnych danych snu lub samopoczucia. Sprawdź synchronizację Health Connect.",
+                            style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    val spotify = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/"))
+                        .setPackage("com.spotify.music")
+                    val opened = runCatching { context.startActivity(spotify) }.isSuccess
+                    if (!opened) runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://open.spotify.com/")))
+                    }
+                }, modifier = Modifier.fillMaxWidth()
+            ) { Text("🎵 Otwórz Spotify — muzyka podczas treningu") }
+            Text("Licznik, serie i pokaz ruchu offline nie odtwarzają dźwięku. " +
+                "Jeśli zewnętrzny YouTube zatrzyma Spotify, odtwarzanie może wymagać ręcznego wznowienia.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+
     }
 }
 

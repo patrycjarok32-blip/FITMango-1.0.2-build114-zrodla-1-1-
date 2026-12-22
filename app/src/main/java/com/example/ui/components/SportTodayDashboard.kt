@@ -11,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.*
@@ -37,20 +40,18 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     val next = summary.nextSession
     val restOnly = summary.isRestDay && summary.sessions.isEmpty() && active == null
     var showRecorded by rememberSaveable { mutableStateOf(false) }
-    var showMore by rememberSaveable { mutableStateOf(false) }
+    val latestStrength = remember(today, workouts) { SportTodaySupport.latestCompletedStrength(today, workouts) }
+    var cardioWorkoutId by rememberSaveable(today.toString()) { mutableStateOf<String?>(null) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MangoIllustratedTitle(com.example.R.drawable.fit_icon_mass, size = 34.dp) {
-                Text("Trening • Dzisiaj", style = MaterialTheme.typography.titleLarge)
-            }
-            Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))))
-            SportWatchSyncStatus(data, workouts, busy, onLinkActivity)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))),
+                style = MaterialTheme.typography.titleMedium)
 
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("sport_today_next_session"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (restOnly) SportRestDayArt()
                     else Text(when {
                         active != null -> "Trening w toku"
@@ -63,11 +64,11 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val glyph = next?.takeIf { active == null }?.kind?.let(::sportGlyph) ?: SportGlyph.STRENGTH
                             val clay = sportClayFor(glyph)
-                            if (clay != null) SportClaySticker(clay, size = 52.dp)
-                            else SportBadge(glyph, selected = true, diameter = 44.dp)
+                            if (clay != null) SportClaySticker(clay, size = 36.dp)
+                            else SportBadge(glyph, selected = true, diameter = 36.dp)
                             Text(active?.title ?: next?.plan?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
                         }
-                        if (active != null) Text("Zapisane serie i postęp czekają na Ciebie.", style = MaterialTheme.typography.bodySmall)
+                        if (active != null) Text("Zapisano ${active.entries.count { it.done }} / ${active.entries.size} serii", style = MaterialTheme.typography.bodySmall)
                         else if (next != null) Text(sessionDetails(next), style = MaterialTheme.typography.bodySmall)
                     }
                     Button(
@@ -92,6 +93,21 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }
                 }
             }
+            if (active == null && latestStrength != null) {
+                OutlinedButton(onClick = { cardioWorkoutId = latestStrength.id },
+                    modifier = Modifier.fillMaxWidth().testTag("sport_today_post_strength_cardio")) {
+                    Text("Cardio po siłowym · 20 min")
+                }
+            }
+            SportWatchSyncStatus(data, workouts, busy, onLinkActivity)
+            if (recordedToday.isNotEmpty()) {
+                TextButton(onClick = { showRecorded = !showRecorded }, modifier = Modifier.testTag("sport_recorded_toggle")) {
+                    Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})")
+                }
+            }
+            if (recordedToday.isNotEmpty() && showRecorded) {
+                SportWatchActivities(recordedToday, data, workouts, busy, onLinkActivity)
+            }
             if (!restOnly) Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}",
                 style = MaterialTheme.typography.titleSmall)
             if (summary.sessions.isNotEmpty()) {
@@ -103,13 +119,22 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 LinearProgressIndicator(progress = { completed },
                     modifier = Modifier.fillMaxWidth().testTag("sport_today_completion"))
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (active != null || summary.sessions.isNotEmpty() || summary.isRestDay) {
+                    OutlinedButton(onClick = onAdd, enabled = !busy,
+                        modifier = Modifier.weight(1f).testTag("sport7_add"),
+                        contentPadding = PaddingValues(horizontal = 6.dp)) { Text("＋ Dodaj sesję") }
+                }
+                OutlinedButton(onClick = onRecovery, modifier = Modifier.weight(1f).testTag("sport_today_recovery"),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Regeneracja") }
+            }
             summary.sessions.forEach { row ->
                 OutlinedCard(onClick = { onOpenSession(row.key) }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("sport_today_session_${row.key}")) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SportBadge(sportGlyph(row.kind), selected = row.status == TodaySessionStatus.ACTIVE)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SportBadge(sportGlyph(row.kind), selected = row.status == TodaySessionStatus.ACTIVE, diameter = 30.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(row.plan.title, style = MaterialTheme.typography.titleSmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(sessionDetails(row), style = MaterialTheme.typography.bodySmall)
@@ -127,7 +152,9 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
             }
             Text("Kroki: ${resolvedSteps?.toString() ?: "brak odczytu"} • Sesje: $recordedMinutes min",
-                style = MaterialTheme.typography.titleMedium)
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onHistory, modifier = Modifier.testTag("sport_today_history")) { Text("Historia treningów") }
+            Text("Ten tydzień", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
                 (0..6).forEach { offset ->
@@ -142,29 +169,115 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }
                 }
             }
-            Text("Ikony pokazują typy zaplanowanych sesji. Dotknij dnia, aby zobaczyć szczegóły.", style = MaterialTheme.typography.labelSmall)
-            if (recordedToday.isNotEmpty()) {
-                TextButton(onClick = { showRecorded = !showRecorded }, modifier = Modifier.testTag("sport_recorded_toggle")) { Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})") }
-            }
-            if (recordedToday.isNotEmpty() && showRecorded) {
-                SportWatchActivities(recordedToday, data, workouts, busy, onLinkActivity)
-            }
-            TextButton(onClick = { showMore = !showMore }) { Text(if (showMore) "Mniej opcji" else "Więcej opcji") }
-            if (showMore) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPlan, modifier = Modifier.weight(1f)) { Text("Edytuj plan") }
-                OutlinedButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Historia") }
-            }
-            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("sport7_add")) { Icon(Icons.Outlined.Add, contentDescription = null); Text("Dodaj jednostkę") }
-            TextButton(onClick = onRecovery) { Text("🌿 Samopoczucie i regeneracja") }
-            }
+            Text("Dotknij dnia, aby otworzyć plan.", style = MaterialTheme.typography.labelSmall)
         }
+    }
+    val cardioWorkout = workouts.firstOrNull { it.id == cardioWorkoutId && it.ended > 0L && it.entries.any { e -> e.done } }
+    if (cardioWorkout != null) {
+        AlertDialog(onDismissRequest = { cardioWorkoutId = null },
+            title = { Text("Cardio po: ${cardioWorkout.title}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PostStrengthTreadmillCard(cardioWorkout, workouts, onDismiss = { cardioWorkoutId = null })
+                }
+            },
+            confirmButton = { TextButton(onClick = { cardioWorkoutId = null }) { Text("Wróć do dnia") } })
     }
 }
 
 
 private fun sessionDetails(row: TodaySessionRow): String = listOfNotNull(
     row.kind.label,
+    row.plan.exercises.takeIf { it.isNotEmpty() }?.let { "${it.size} ćw. · ${it.sumOf { exercise -> exercise.sets }} serii" },
     row.plan.targetMinutes?.let { "$it min" },
     row.plan.targetDistanceKm?.let { "$it km" } ?: row.plan.distanceRange.takeIf { it.isNotBlank() },
 ).joinToString(" • ")
+
+
+@Composable
+internal fun SportSectionNavigation(selected: String, onSelect: (String) -> Unit) {
+    val options = listOf("today" to "Dzisiaj", "training" to "Plan", "session" to "Trening", "progress" to "Postępy")
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val rows = if (maxWidth < 320.dp || fontScale > 1.15f) options.chunked(2) else listOf(options)
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { (key, label) ->
+                        FilterChip(selected = selected == key, onClick = { onSelect(key) },
+                            label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("sport_${key}_tab"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: SportsData, workouts: List<WorkoutSession>,
+    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit, onAddDay: (LocalDate) -> Unit) {
+    val weekStart = selectedDay.minusDays((selectedDay.dayOfWeek.value - 1).toLong())
+    val dayPlans = data.plans.filter { it.date == selectedDay.toString() }
+    val recordedActivities = ActivityRecoverySupport.daySessions(data, selectedDay)
+    val confirmed = dayPlans.count { PlannedActivityMatching.match(it, data) != null }
+    val fmt = DateTimeFormatter.ofPattern("dd.MM")
+    MangoCard(Modifier.fillMaxWidth().testTag("sport_compact_week")) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onSelectDay(selectedDay.minusWeeks(1)) }, modifier = Modifier.testTag("sport_week_previous")) {
+                    Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = "Poprzedni tydzień")
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Plan tygodnia", style = MaterialTheme.typography.titleMedium)
+                    Text("${weekStart.format(fmt)} – ${weekStart.plusDays(6).format(fmt)}", style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = { onSelectDay(selectedDay.plusWeeks(1)) }, modifier = Modifier.testTag("sport_week_next")) {
+                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "Następny tydzień")
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                (0..6).forEach { offset ->
+                    val day = weekStart.plusDays(offset.toLong())
+                    val plans = data.plans.filter { it.date == day.toString() }
+                    OutlinedCard(onClick = { onSelectDay(day) },
+                        colors = CardDefaults.outlinedCardColors(containerColor = if (day == selectedDay)
+                            MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.weight(1f).testTag("sport_plan_day_$day")) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(listOf("Pn","Wt","Śr","Cz","Pt","So","Nd")[offset], style = MaterialTheme.typography.labelSmall)
+                            Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
+                            SportCalendarGlyphs(plans)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(selectedDay.format(DateTimeFormatter.ofPattern("EEEE, dd.MM", Locale("pl"))),
+                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (selectedDay != today) TextButton(onClick = { onSelectDay(today) }) { Text("Do dziś") }
+            }
+            if (dayPlans.isEmpty()) Text("Brak zaplanowanych treningów", style = MaterialTheme.typography.bodyMedium)
+            dayPlans.forEach { plan ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)), diameter = 24.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(if (plan.rest) "Regeneracja" else plan.title, style = MaterialTheme.typography.titleSmall)
+                        Text(listOfNotNull(plan.category.takeUnless { plan.rest }, plan.targetDistanceKm?.let { "$it km" },
+                            plan.targetMinutes?.let { "$it min" }, MangoWorkoutInsights.plannedStatus(plan, data, workouts))
+                            .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (recordedActivities.isNotEmpty()) Text("Z dziennika / zegarka: ${recordedActivities.size} • powiązane z planem: $confirmed",
+                style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onOpenDay(selectedDay) }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Otwórz dzień") }
+                Button(onClick = { onAddDay(selectedDay) }, modifier = Modifier.weight(1f).testTag("add_training_day_${selectedDay}"),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("＋ Dodaj sesję") }
+            }
+        }
+    }
+}

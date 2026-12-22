@@ -4,6 +4,9 @@ package com.example.viewmodel
 internal object PostStrengthTreadmillVideo {
     data class Film(val id: String, val title: String, val cue: String) {
         val url get() = "https://www.youtube.com/watch?v=$id"
+        fun cueForPlan(plan: PostStrengthTreadmill.Plan): String = cue
+            .replace("Nie przekraczaj 3%", "Nie przekraczaj ${plan.maximumIncline}%")
+            .let { if (plan.maximumIncline > 1) it.replace("Zostań przy 1%.", "Nie przekraczaj ${plan.maximumIncline}%.") else it }
     }
 
     private val recoveryCue = "Trasa bez narzuconego tempa. Zostań przy 1% i idź spokojnie albo pomiń marsz."

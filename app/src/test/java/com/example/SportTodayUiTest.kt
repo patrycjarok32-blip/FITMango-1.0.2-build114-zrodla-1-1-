@@ -71,4 +71,67 @@ class SportTodayUiTest {
         compose.onNodeWithText("Sesje z planu: 0 / 0").assertDoesNotExist()
         compose.onNodeWithText("Zobacz plan").assertExists()
     }
+
+    @Test fun allFourSectionsAreVisibleWithoutHorizontalScrolling() {
+        var selected = "today"
+        compose.setContent { MojaDietaAiTheme {
+            com.example.ui.components.SportSectionNavigation("today") { selected = it }
+        } }
+        listOf("today", "training", "session", "progress").forEach { key ->
+            compose.onNodeWithTag("sport_${key}_tab").assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(key, selected) }
+        }
+    }
+
+    @Test fun finishedStrengthOffersCardioAgainFromTodayWithoutStartingAnotherSession() {
+        val today = LocalDate.parse("2026-12-04")
+        val workout = com.example.viewmodel.WorkoutSession("done", today.toString(), "PULL", 10,
+            listOf(com.example.viewmodel.WorkoutEntry("Floor press", 1, 8, 20.0, true)), ended = 100, effort = 3)
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SportTodayDashboard(today, SportsData(), listOf(workout), null, {}, {}, {}, {})
+            }
+        } }
+        compose.onNodeWithTag("sport_today_post_strength_cardio").performScrollTo().performClick()
+        compose.onNodeWithText("Cardio po: PULL").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_video_title").assertExists()
+        compose.onNodeWithText("Rozpocznij marsz").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
+        compose.onNodeWithText("Wróć do dnia").performClick()
+        compose.onNodeWithText("Cardio po: PULL").assertDoesNotExist()
+    }
+
+    @Test fun weekPanelShowsOnlySelectedDayAndOpensOrAddsToThatExactDate() {
+        val today = LocalDate.parse("2026-12-04")
+        val nextDay = today.plusDays(1)
+        val selected = androidx.compose.runtime.mutableStateOf(today)
+        var opened: LocalDate? = null
+        var added: LocalDate? = null
+        val plans = listOf(
+            SportPlan(today.toString(), "PUSH", false, listOf(PlannedExercise("Floor press", 3, 10))),
+            SportPlan(nextDay.toString(), "Bieg spokojny", false, category = "Cardio"),
+            SportPlan(nextDay.toString(), "Stretching", false, category = "Mobilność i stretching")
+        )
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.example.ui.components.SportWeekPanel(today, selected.value, SportsData(plans = plans), emptyList(),
+                    onSelectDay = { selected.value = it }, onOpenDay = { opened = it }, onAddDay = { added = it })
+            }
+        } }
+        compose.onNodeWithText("PUSH").assertExists()
+        compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
+        compose.onNodeWithTag("sport_plan_day_$nextDay").performClick()
+        compose.onNodeWithText("PUSH").assertDoesNotExist()
+        compose.onNodeWithText("Bieg spokojny").assertExists()
+        compose.onNodeWithText("Stretching").assertExists()
+        compose.onNodeWithText("Otwórz dzień").performScrollTo().performClick()
+        compose.onNodeWithTag("add_training_day_$nextDay").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(nextDay, opened); assertEquals(nextDay, added) }
+        compose.onNodeWithTag("sport_week_next").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(nextDay.plusWeeks(1), selected.value) }
+        compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
+        compose.onNodeWithText("Do dziś").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(today, selected.value) }
+    }
+
 }

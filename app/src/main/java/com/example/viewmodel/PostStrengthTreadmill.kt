@@ -27,14 +27,17 @@ internal object PostStrengthTreadmill {
         }
 
         fun stageAt(elapsed: Long): Stage? = stepAt(elapsed)?.stage
+        val maximumIncline: Int get() = stages.maxOfOrNull {
+            it.incline.removeSuffix("%").toIntOrNull() ?: inclineLimits.first
+        } ?: inclineLimits.first
+
+        // The limit caps the selected guide without raising intensity or replacing intervals.
         fun withInclineLimit(percent: Int): Plan {
             if (percent !in inclineLimits) return this
-            return copy(stages = stages.mapIndexed { index, stage ->
-                if (index != 1) stage else stage.copy(
-                    incline = if (percent == inclineLimits.first) "$percent%" else "do $percent%",
-                    speed = "2–3",
-                    cue = "Zacznij od 1%. Zwiększaj nachylenie stopniowo, tylko jeśli możesz swobodnie rozmawiać. Po ciężkiej sesji zostań przy 1%.",
-                )
+            return copy(stages = stages.map { stage ->
+                val proposed = stage.incline.removeSuffix("%").toIntOrNull() ?: inclineLimits.first
+                if (proposed <= percent) stage else stage.copy(incline = "$percent%",
+                    cue = "Ustaw najwyżej $percent%. W razie zmęczenia zmniejsz nachylenie do 1%.")
             })
         }
 

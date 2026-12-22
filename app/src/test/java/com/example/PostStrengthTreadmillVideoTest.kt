@@ -44,4 +44,17 @@ class PostStrengthTreadmillVideoTest {
         }
         assertEquals(12, allIds.size)
     }
+
+    @Test fun videoCuesRespectTheSameInclineAsTheGuidedWalk() {
+        val easy = com.example.viewmodel.PostStrengthTreadmill.suggestGuided(Focus.UPPER, 3)
+        val moderate = com.example.viewmodel.PostStrengthTreadmill.suggestGuided(Focus.UPPER, 5)
+        val hard = com.example.viewmodel.PostStrengthTreadmill.suggestGuided(Focus.LOWER_OR_FULL, 8)
+        assertTrue(select(Focus.UPPER, 3).cueForPlan(easy.withInclineLimit(1)).contains("Nie przekraczaj 1%"))
+        assertFalse(select(Focus.UPPER, 3).cueForPlan(easy.withInclineLimit(1)).contains("3%"))
+        assertTrue(select(Focus.UPPER, 3).cueForPlan(easy.withInclineLimit(2)).contains("Nie przekraczaj 2%"))
+        assertTrue(select(Focus.UPPER, 3).cueForPlan(easy.withInclineLimit(12)).contains("Nie przekraczaj 3%"))
+        assertTrue(select(Focus.UPPER, 5).cueForPlan(moderate).contains("Nie przekraczaj 2%"))
+        assertTrue(select(Focus.LOWER_OR_FULL, 8).cueForPlan(hard.withInclineLimit(12)).contains("1%"))
+    }
+
 }

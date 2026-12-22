@@ -46,6 +46,10 @@ internal object SportTodaySupport {
         )
     }
 
+    fun latestCompletedStrength(today: LocalDate, workouts: List<WorkoutSession>): WorkoutSession? =
+        workouts.filter { it.date == today.toString() && it.ended > 0L && it.entries.any { entry -> entry.done } }
+            .maxWithOrNull(compareBy<WorkoutSession> { it.ended }.thenBy { it.id })
+
     fun sessionKey(plan: SportPlan, index: Int): String = plan.sessionId.ifBlank { "legacy:$index" }
 
     fun kind(plan: SportPlan): TodaySessionKind {

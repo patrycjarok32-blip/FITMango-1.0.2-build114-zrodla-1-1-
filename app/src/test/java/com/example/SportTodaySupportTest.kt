@@ -36,4 +36,16 @@ class SportTodaySupportTest {
         assertTrue(view.sessions.isEmpty())
         assertNull(view.nextSession)
     }
+
+    @Test fun postStrengthShortcutRequiresTheLatestCompletedSessionWithRecordedSetsToday() {
+        val record = WorkoutSession("done", today.toString(), "PULL", 10,
+            listOf(WorkoutEntry("Floor press", 1, 8, 20.0, true)), ended = 100)
+        val newer = record.copy(id = "latest", ended = 200)
+        val history = listOf(record, newer, record.copy(id = "yesterday", date = today.minusDays(1).toString(), ended = 400),
+            record.copy(id = "unfinished", ended = 0), record.copy(id = "empty", ended = 300, entries = emptyList()),
+            record.copy(id = "undone", ended = 500, entries = record.entries.map { it.copy(done = false) }))
+        assertEquals(newer, SportTodaySupport.latestCompletedStrength(today, history))
+        assertNull(SportTodaySupport.latestCompletedStrength(today.plusDays(1), history))
+    }
+
 }

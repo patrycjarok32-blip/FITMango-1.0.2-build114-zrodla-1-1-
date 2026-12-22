@@ -58,18 +58,26 @@ class PostStrengthTreadmillTest {
         assertNull(lower.recentChange(treadmill.totalMillis))
     }
 
-    @Test fun manualLimitsFromOneToTwelveApplyOnlyToTheMainWalk() {
-        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4)
+    @Test fun manualLimitsKeepGuidedIntervalsAndNeverIncreaseIntensity() {
+        val treadmill = PostStrengthTreadmill
+        val plan = treadmill.suggestGuided(PostStrengthTreadmill.Focus.UPPER, 3)
         for (limit in 1..12) {
             val custom = plan.withInclineLimit(limit)
-            val label = if (limit == 1) "1%" else "do $limit%"
-            assertEquals(listOf("1%", label, "1%"), custom.stages.map { it.incline })
-            assertEquals("2–3", custom.stages[1].speed)
-            assertEquals(label.takeIf { limit > 1 }, custom.recentChange(240_000L)?.incline)
-            assertEquals("1%", custom.recentChange(960_000L)?.incline)
+            assertEquals(plan.stages.map { it.name to it.minutes }, custom.stages.map { it.name to it.minutes })
+            assertEquals(plan.stages.map { it.speed }, custom.stages.map { it.speed })
+            assertEquals(plan.stages.map { "${minOf(limit, it.incline.removeSuffix("%").toInt())}%" }, custom.stages.map { it.incline })
+            assertEquals(minOf(3, limit), custom.maximumIncline)
+            assertEquals(20, custom.stages.sumOf { it.minutes })
         }
+        assertEquals(listOf("1%", "1%", "1%", "1%", "1%", "1%"), plan.withInclineLimit(1).stages.map { it.incline })
+        assertEquals("2%", plan.withInclineLimit(2).recentChange(540_000L)?.incline)
+        assertEquals(plan, plan.withInclineLimit(12))
         assertSame(plan, plan.withInclineLimit(0))
         assertSame(plan, plan.withInclineLimit(13))
+        for (effort in 0..10) {
+            val lower = treadmill.suggestGuided(PostStrengthTreadmill.Focus.LOWER_OR_FULL, effort)
+            assertEquals(lower, lower.withInclineLimit(12))
+        }
     }
 
     @Test fun guidedWalkUsesStrengthEffortForAlternatingStagesAndNextCue() {
