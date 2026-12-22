@@ -47,16 +47,19 @@ class ReductionPhaseCardUiTest {
                 }
             }
             compose.onNodeWithTag("reduction_phase_start").performScrollTo().performClick()
-            compose.onNodeWithTag("reduction_phase_confirm").assertIsNotEnabled()
-            compose.onNodeWithText("Anuluj").performClick()
+            compose.onNodeWithTag("reduction_phase_form").assertExists()
+            compose.onNodeWithTag("reduction_phase_confirm").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithText("Anuluj").performScrollTo().performClick()
+            compose.onNodeWithTag("reduction_phase_form").assertDoesNotExist()
             compose.runOnIdle {
                 assertTrue(store.read().isEmpty())
                 assertEquals(listOf(pause), DietBreakStore(context).read())
             }
             compose.onNodeWithTag("reduction_phase_start").performScrollTo().performClick()
             compose.onNodeWithTag("reduction_phase_reviewed").performScrollTo().performClick()
-            compose.onNodeWithTag("reduction_phase_confirm").assertIsEnabled().performClick()
-            compose.waitUntil(5000) { store.read().size == 1 }
+            compose.onNodeWithTag("reduction_phase_confirm").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(10000) { store.read().size == 1 }
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("reduction_phase_form").fetchSemanticsNodes().isEmpty() }
             compose.runOnIdle {
                 assertEquals(1900, store.read().single().calories)
                 assertEquals(60.0, store.read().single().weight, 0.001)
