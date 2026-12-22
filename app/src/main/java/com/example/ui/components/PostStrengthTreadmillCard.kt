@@ -6,6 +6,8 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.example.viewmodel.PostStrengthTreadmillVideo
 import androidx.core.content.ContextCompat
 import com.example.TreadmillTimer
 import com.example.TreadmillTimerService
@@ -41,6 +43,9 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
     val focus = remember(workout) { treadmillFocus(workout) }
+    val video = remember(focus, workout.effort) { PostStrengthTreadmillVideo.select(focus, workout.effort) }
+    val uriHandler = LocalUriHandler.current
+    var videoOpenFailed by remember(workout.id) { mutableStateOf(false) }
     val suggestedPlan = remember(focus, workout.effort) {
         PostStrengthTreadmill.suggestGuided(focus, workout.effort)
     }
@@ -54,7 +59,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
     if (dismissed) return
     Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("20 min marszu na bieżni", style = MaterialTheme.typography.titleMedium)
+            Text("Marsz na bieżni po siłowym", style = MaterialTheme.typography.titleMedium)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
             Text(if (manualLimit > 0) "Twój limit dotyczy tylko środkowego etapu. Możesz zostać na 1%." else plan.variant.reason,
@@ -66,8 +71,17 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
                 if (ownWalk == null) {
+                    Text("Film po tym treningu", style = MaterialTheme.typography.titleSmall)
+                    Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
+                    Text(video.cue, style = MaterialTheme.typography.bodySmall)
+                    TextButton(
+                        onClick = { videoOpenFailed = runCatching { uriHandler.openUri(video.url) }.isFailure },
+                        modifier = Modifier.testTag("post_strength_treadmill_video_open"),
+                    ) { Text("Otwórz w YouTube") }
+                    if (videoOpenFailed) Text("Nie udało się otworzyć YouTube. Nadal możesz użyć marszu w aplikacji.",
+                        style = MaterialTheme.typography.bodySmall)
                     if (manualLimit == 0) {
-                        Text("Marsz z prowadzeniem • ${plan.stages.size} etapów",
+                        Text("Marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
                             style = MaterialTheme.typography.titleSmall)
                     }
                     TextButton(onClick = { editingLimit = true }) {
