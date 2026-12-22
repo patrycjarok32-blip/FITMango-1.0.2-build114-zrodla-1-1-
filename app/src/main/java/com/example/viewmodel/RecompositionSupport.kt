@@ -34,7 +34,7 @@ internal object RecompositionSupport {
         val last = weight.filter { it.date >= today.minusDays(6).toString() }
         val compareWeight = first.size >= 2 && last.size >= 2 && first.last().date < last.first().date &&
             first.last().date < today.minusDays(6).toString()
-        val circumferences = ReductionPhaseSupport.summarize(ReductionPeriod(start, today, "Rekompozycja"), weights, measurements)
+        val circumferences = ReductionPhaseSupport.summarize(DietHistoryPeriod(start, today, "Rekompozycja"), weights, measurements)
         val approved = days.distinctBy { it.date }.filter { inside(it.date) && it.date < today.toString() && it.meals.isNotEmpty() &&
             WeeklyEnergySupport.isFoodConfirmed(it, confirmations.firstOrNull { c -> c.date == it.date }) }
         val sleep = sports.daily.filter { inside(it.date) && it.sleepMinutes?.let { n -> n in 1L..1440L } == true }
