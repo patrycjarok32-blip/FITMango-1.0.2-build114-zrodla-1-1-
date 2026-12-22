@@ -94,7 +94,7 @@ fun WorkoutModeCard(
                 WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
                     onPlayed = { successPlayedFor = finishedSession.id })
                 if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
-                    key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession) }
+                    key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts) }
                 }
                 WorkoutTrainingMap(finishedSession)
             } else {

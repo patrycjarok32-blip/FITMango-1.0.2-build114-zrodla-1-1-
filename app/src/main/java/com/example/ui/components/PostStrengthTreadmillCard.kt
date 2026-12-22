@@ -41,9 +41,9 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 }
 
 @Composable
-internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
+internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>) {
     val focus = remember(workout) { treadmillFocus(workout) }
-    val video = remember(focus, workout.effort) { PostStrengthTreadmillVideo.select(focus, workout.effort) }
+    val video = remember(workout, history) { PostStrengthTreadmillVideo.selectForSession(workout, history, ::treadmillFocus) }
     val uriHandler = LocalUriHandler.current
     var videoOpenFailed by remember(workout.id) { mutableStateOf(false) }
     val suggestedPlan = remember(focus, workout.effort) {
