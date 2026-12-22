@@ -119,6 +119,7 @@ object EffectsSupport {
         val waistChange = if (waist.size >= 2) (waist.last().waistCm - waist.first().waistCm).toDouble() else null
         val goal = profile?.goal ?: "Utrzymanie"
         val state = when {
+            goal == "Rekompozycja" -> "Rekompozycja: zmiana masy sama nie określa postępów. Porównaj obwody i porównywalne serie siłowe."
             trend == null -> "Za mało pomiarów do oceny trendu."
             goal == "Redukcja" -> if (trend < 0) "Trend wagi jest spadkowy." else "Nie widać spadkowego trendu wagi w tym okresie."
             goal == "Budowanie masy" -> if (trend > 0) "Trend wagi jest wzrostowy. To nie określa ilości przyrostu mięśni." else "Nie widać wzrostowego trendu wagi w tym okresie."
@@ -128,7 +129,7 @@ object EffectsSupport {
         }
         val recentChange = listOfNotNull(settings.lastAdjustment, settings.goalChanged).any { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(it), today) < 21 }
         val bmi = if (profile != null && profile.heightCm > 0) mass / (profile.heightCm / 100.0).let { it * it } else 0.0
-        val rawDelta = if (!strong || recentChange || profile == null || maintenance == null || profile.age < 18 || bmi < 18.5) null else when {
+        val rawDelta = if (goal == "Rekompozycja" || !strong || recentChange || profile == null || maintenance == null || profile.age < 18 || bmi < 18.5) null else when {
             goal == "Redukcja" && bmi >= 25.0 && trend!! >= -mass * .001 && profile.targetCalories - 100 >= maxOf(1500.0, maintenance * .8) -> -100
             goal == "Redukcja" && trend!! < -mass * .01 -> 100
             goal == "Budowanie masy" && trend!! <= mass * .001 && profile.targetCalories + 100 <= maintenance * 1.15 -> 100
@@ -140,6 +141,7 @@ object EffectsSupport {
         val caution = recentNotes.size >= 3 && (recentNotes.map { it.hunger }.average() >= 4 || recentNotes.map { it.energy }.average() <= 2)
         val delta = rawDelta?.takeIf { energySettings?.individualPlan != true && profile != null && profile.targetCalories + it >= profile.targetProtein * 4 + profile.targetFat * 9 && !(it < 0 && caution) }
         val reason = when {
+            goal == "Rekompozycja" -> "Nie proponujemy korekt kalorii z samej wagi przy rekompozycji. Oceń obwody, siłę, jedzenie i regenerację; zmiany zatwierdzasz w Profilu."
             energySettings?.individualPlan == true -> "Tryb indywidualny: nie proponujemy automatycznych celów ani korekt kalorii. Trend i zapisane pomiary pozostają dostępne."
             recentChange -> "Po zmianie celu lub zatwierdzonej korekcie czekamy co najmniej 21 dni na dalszą ocenę."
             !samePhase -> "Wybrany okres obejmuje także dane sprzed zmiany celu lub kalorii. Do korekty wybierz okres mieszczący się w jednej fazie obserwacji."

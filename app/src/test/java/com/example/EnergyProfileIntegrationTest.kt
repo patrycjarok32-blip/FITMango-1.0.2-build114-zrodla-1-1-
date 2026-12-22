@@ -83,4 +83,29 @@ class EnergyProfileIntegrationTest {
         assertEquals(p, runBlocking { dao.getUserProfile().first() })
         assertNull(WeeklyEnergySupport.maintenanceCalories(p, EnergyCalculatorSupport.read(app)))
     }
+
+    @Test fun recompositionGoalCanBeSelectedWithoutChangingCaloriesAndRecalculationKeepsItsStartDate() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("FITMangoUsability", 0).edit().clear().commit()
+        val dao = AppDatabase.getDatabase(app).dietaDao()
+        runBlocking { dao.saveUserProfile(p) }
+        val vm = DietaViewModel(app)
+        compose.setContent { Text("Test celu") }
+        compose.waitUntil(10000) { Shadows.shadowOf(Looper.getMainLooper()).idle(); vm.userProfile.value == p }
+        var done = false; var error: String? = null
+        vm.setEffectsGoal("Rekompozycja") { error = it; done = true }
+        compose.waitUntil(10000) { Shadows.shadowOf(Looper.getMainLooper()).idle(); done }
+        assertNull(error)
+        val current = runBlocking { dao.getUserProfile().first() }!!
+        assertEquals(p.copy(goal = "Rekompozycja"), current)
+        val from = LocalDate.now().minusDays(14).toString()
+        EffectsSupport.save(app, EffectsSupport.read(app).copy(goalChanged = from))
+        val input = EnergyProfileSettings(averageSteps = 8000, sessions = 3, minutes = 60)
+        done = false
+        vm.saveCalculatedEnergyProfile(current, input, current) { error = it; done = true }
+        compose.waitUntil(10000) { Shadows.shadowOf(Looper.getMainLooper()).idle(); done }
+        assertNull(error)
+        assertEquals(from, EffectsSupport.read(app).goalChanged)
+        assertEquals(EnergyCalculatorSupport.plan(current, input).calories, runBlocking { dao.getUserProfile().first() }!!.targetCalories)
+    }
 }

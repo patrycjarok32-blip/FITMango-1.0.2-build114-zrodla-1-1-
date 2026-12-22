@@ -3369,7 +3369,7 @@ class DietaViewModel internal constructor(
     }
     fun setEffectsGoal(goal: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
-            try { require(goal in listOf("Redukcja", "Utrzymanie", "Budowanie masy"))
+            try { require(goal in listOf("Redukcja", "Utrzymanie", "Budowanie masy", "Rekompozycja"))
                 com.example.data.PersonalDataGate.mutex.withLock {
                     val current = repository.userProfile.first() ?: error("Uzupełnij Profil.")
                     if (current.goal != goal) {
@@ -3483,8 +3483,9 @@ class DietaViewModel internal constructor(
                     val effects = EffectsSupport.read(context)
                     val changed = current == null || current.goal != draft.goal || current.targetCalories != plan.calories ||
                         oldEnergy != EnergyCalculatorSupport.encode(settings)
-                    val nextEffects = if (changed) effects.copy(goalChanged = date,
-                        lastAdjustment = if (current?.targetCalories != plan.calories) date else effects.lastAdjustment) else effects
+                    val nextEffects = if (changed) effects.copy(
+                        goalChanged = if (draft.goal == "Rekompozycja" && current?.goal == draft.goal) effects.goalChanged else date,
+                        lastAdjustment = if (current?.targetCalories != plan.calories || (draft.goal == "Rekompozycja" && changed)) date else effects.lastAdjustment) else effects
                     try {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             check(prefs.edit().putString(EnergyCalculatorSupport.KEY, EnergyCalculatorSupport.encode(settings))

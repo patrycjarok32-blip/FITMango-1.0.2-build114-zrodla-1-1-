@@ -1,0 +1,56 @@
+package com.example.viewmodel
+
+import com.example.data.BodyMeasurementEntity
+import com.example.data.WeightLogEntity
+import java.time.LocalDate
+
+internal data class RecompositionReport(
+    val from: LocalDate, val through: LocalDate,
+    val weightStartMean: Double?, val weightEndMean: Double?, val weightDays: Int,
+    val waist: ReductionMetric, val hips: ReductionMetric, val lifts: List<GoalLift>,
+    val approvedDays: Int, val estimatedDays: Int, val meanCalories: Double?, val meanProtein: Double?,
+    val sleepHours: Double?, val sleepDays: Int, val estimatedSleepDays: Int,
+    val energy: Double?, val fatigue: Double?, val recoveryDays: Int, val strengthDays: Int,
+) {
+    val weightChange: Double? get() = if (weightStartMean != null && weightEndMean != null) weightEndMean - weightStartMean else null
+}
+
+/** A factual observation of recorded measures, not a body-fat or muscle-mass calculator.
+ * No calorie adjustment from body weight alone; resistance training and energy availability are
+ * considered together. Background: https://pubmed.ncbi.nlm.nih.gov/34623696/ and
+ * https://pubmed.ncbi.nlm.nih.gov/28698222/. */
+internal object RecompositionSupport {
+    fun build(today: LocalDate, range: Int, goalChanged: String?, weights: List<WeightLogEntity>,
+              measurements: List<BodyMeasurementEntity>, days: List<HabitDay>,
+              confirmations: List<EnergyConfirmation>, sports: SportsData,
+              settings: EffectsSettings): RecompositionReport {
+        require(range in listOf(14, 30, 90))
+        val start = maxOf(today.minusDays(range - 1L),
+            goalChanged?.let { ReductionPhaseSupport.date(it) }?.takeIf { it <= today } ?: today.minusDays(range - 1L))
+        fun inside(raw: String) = ReductionPhaseSupport.date(raw)?.let { it in start..today } == true
+        val weight = EffectsSupport.weightPoints(weights, measurements)
+            .filter { inside(it.date) }.sortedBy { it.date }
+        val first = weight.filter { it.date <= start.plusDays(6).toString() }
+        val last = weight.filter { it.date >= today.minusDays(6).toString() }
+        val compareWeight = first.size >= 2 && last.size >= 2 && first.last().date < last.first().date &&
+            first.last().date < today.minusDays(6).toString()
+        val circumferences = ReductionPhaseSupport.summarize(ReductionPeriod(start, today, "Rekompozycja"), weights, measurements)
+        val approved = days.distinctBy { it.date }.filter { inside(it.date) && it.date < today.toString() && it.meals.isNotEmpty() &&
+            WeeklyEnergySupport.isFoodConfirmed(it, confirmations.firstOrNull { c -> c.date == it.date }) }
+        val sleep = sports.daily.filter { inside(it.date) && it.sleepMinutes?.let { n -> n in 1L..1440L } == true }
+            .groupBy { it.date }.map { (_, rows) -> rows.maxBy { it.readAt } }
+        val manualSleep = settings.wellbeing.filter { inside(it.date) && it.sleepHours?.let { n -> n > 0.0 && n <= 24 } == true && sleep.none { d -> d.date == it.date } }
+        val sleepValues = sleep.mapNotNull { it.sleepMinutes?.div(60.0) } + manualSleep.mapNotNull { it.sleepHours }
+        val recovery = sports.recovery.filter { inside(it.date) && it.energy in 1..5 && it.fatigue in 1..5 }.distinctBy { it.date }
+        val strength = GoalReviewSupport.lifts(sports.sets, start, today)
+        return RecompositionReport(start, today, first.takeIf { compareWeight }?.map { it.kg }?.average(),
+            last.takeIf { compareWeight }?.map { it.kg }?.average(), weight.size, circumferences.waist, circumferences.hips, strength,
+            approved.size, approved.count { !it.nutritionComplete },
+            approved.takeIf { it.isNotEmpty() }?.map { it.calories.toDouble() }?.average(),
+            approved.takeIf { it.isNotEmpty() }?.map { it.protein.toDouble() }?.average(),
+            sleepValues.takeIf { it.isNotEmpty() }?.average(), sleepValues.size, sleep.count { it.sleepEstimated },
+            recovery.takeIf { it.isNotEmpty() }?.map { it.energy.toDouble() }?.average(),
+            recovery.takeIf { it.isNotEmpty() }?.map { it.fatigue.toDouble() }?.average(), recovery.size,
+            sports.sets.filter { inside(it.date) && it.reps in 1..1000 && it.kg in 0.0..2000.0 }.distinctBy { it.date }.size)
+    }
+}

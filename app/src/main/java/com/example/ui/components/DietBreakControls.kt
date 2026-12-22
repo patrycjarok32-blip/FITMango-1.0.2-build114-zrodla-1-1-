@@ -107,7 +107,7 @@ internal fun DietBreakDialog(
                     OutlinedButton(onClick = { choosing = "end" }, enabled = !saving) {
                         Text("Do włącznie: ${through.label()}")
                     }
-                    Text("Dotychczasowe cele wrócą ${through.plusDays(1).label()}. W Postępach możesz wtedy rozpocząć nową redukcję i sprawdzić cel kalorii.", style = MaterialTheme.typography.bodySmall)
+                    Text("Dotychczasowe cele wrócą ${through.plusDays(1).label()}. W Postępach możesz wtedy rozpocząć redukcję lub rekompozycję i sprawdzić cel kalorii.", style = MaterialTheme.typography.bodySmall)
                     if (existing != null) TextButton(enabled = !saving, onClick = { confirmResume = true }) {
                         Text(if (lockedStart) "Wznów od dziś" else "Anuluj zaplanowaną przerwę")
                     }

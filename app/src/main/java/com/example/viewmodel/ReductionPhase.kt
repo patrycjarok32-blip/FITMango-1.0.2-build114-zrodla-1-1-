@@ -19,14 +19,14 @@ import org.json.JSONObject
 
 /** User-confirmed reference values, separate from the actual measurement diary. */
 internal data class ReductionPhase(
-    val start: LocalDate, val weight: Double, val waist: Double?, val hips: Double?, val calories: Int,
+    val start: LocalDate, val weight: Double, val waist: Double?, val hips: Double?, val calories: Int, val goal: String = "Redukcja",
 ) {
     init {
         require(start >= LocalDate.of(2000, 1, 1) && start < LocalDate.of(9999, 12, 30))
         require(weight in 30.0..400.0)
         require(waist == null || waist in 20.0..300.0)
         require(hips == null || hips in 20.0..300.0)
-        require(calories > 0)
+        require(calories > 0 && goal in listOf("Redukcja", "Rekompozycja"))
     }
 }
 
@@ -44,7 +44,7 @@ internal object ReductionPhaseSupport {
         phases.forEach { phase ->
             put(JSONObject().put("start", phase.start.toString()).put("weight", phase.weight)
                 .put("waist", phase.waist ?: JSONObject.NULL).put("hips", phase.hips ?: JSONObject.NULL)
-                .put("calories", phase.calories))
+                .put("calories", phase.calories).put("goal", phase.goal))
         }
     }.toString()
 
@@ -55,7 +55,7 @@ internal object ReductionPhaseSupport {
             val row = rows.getJSONObject(i)
             ReductionPhase(LocalDate.parse(row.getString("start")), row.getDouble("weight"),
                 if (row.isNull("waist")) null else row.getDouble("waist"),
-                if (row.isNull("hips")) null else row.getDouble("hips"), row.getInt("calories"))
+                if (row.isNull("hips")) null else row.getDouble("hips"), row.getInt("calories"), row.optString("goal", "Redukcja"))
         }.sortedBy { it.start }
         require(phases.distinctBy { it.start }.size == phases.size)
         return phases
@@ -79,7 +79,7 @@ internal object ReductionPhaseSupport {
                 ?.takeIf { p -> pauses.none { it.start >= p.start && it.start <= from } }
             val title = when {
                 pause != null -> "Diet Break"
-                phase != null -> "Redukcja ${starts.indexOf(phase) + 1}"
+                phase != null -> "${phase.goal} ${starts.take(starts.indexOf(phase) + 1).count { it.goal == phase.goal }}"
                 pauses.any { it.through < from } -> "Po przerwie • bez nowego etapu"
                 else -> "Przed przerwą • wcześniejsze zapisy"
             }

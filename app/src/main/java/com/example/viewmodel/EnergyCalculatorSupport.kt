@@ -73,7 +73,7 @@ object EnergyCalculatorSupport {
     fun plan(profile: UserProfileEntity, settings: EnergyProfileSettings): EnergyPlan {
         validate(settings)
         val b = requireNotNull(base(profile, settings)) { "Sprawdź wiek, wzrost, wagę i płeć. Indywidualny plan wymaga ręcznych celów." }
-        require(profile.goal in listOf("Redukcja", "Utrzymanie", "Budowanie masy"))
+        require(profile.goal in listOf("Redukcja", "Utrzymanie", "Budowanie masy", "Rekompozycja"))
         val bmi = profile.currentWeightKg / (profile.heightCm / 100.0).let { it * it }
         require(profile.goal != "Redukcja" || bmi >= 18.5) { "Automatyczna redukcja jest niedostępna dla tych danych. Ustal cel indywidualnie." }
         val rate = when (profile.goal) { "Redukcja" -> -settings.deficitPercent; "Budowanie masy" -> settings.surplusPercent; else -> 0 }

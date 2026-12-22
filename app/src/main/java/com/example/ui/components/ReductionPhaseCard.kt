@@ -48,12 +48,12 @@ internal fun ReductionPhaseCard(
     }
     MangoCard(Modifier.fillMaxWidth().testTag("reduction_phase_card")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Okresy redukcji i przerw", style = MaterialTheme.typography.titleMedium)
+            Text("Okresy diety i przerw", style = MaterialTheme.typography.titleMedium)
             if (eligible != null) {
                 Text("Przerwa zakończona. Ustal nowy punkt odniesienia i sprawdź cel kalorii.",
                     style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { showStart = true }, modifier = Modifier.fillMaxWidth().testTag("reduction_phase_start")) {
-                    Text("Rozpocznij nowy etap redukcji")
+                    Text(if (profile?.goal == "Rekompozycja") "Rozpocznij nowy etap rekompozycji" else "Rozpocznij nowy etap redukcji")
                 }
             }
             period?.let { current ->
@@ -111,7 +111,7 @@ private fun ReductionPhaseStartDialog(
     var weight by rememberSaveable(start, sameDayWeight) { mutableStateOf(sameDayWeight?.toString().orEmpty()) }
     var waist by rememberSaveable(start, sameDay?.waistCm) { mutableStateOf(sameDay?.waistCm?.takeIf { it > 0f }?.toString().orEmpty()) }
     var hips by rememberSaveable(start, sameDay?.hipsCm) { mutableStateOf(sameDay?.hipsCm?.takeIf { it > 0f }?.toString().orEmpty()) }
-    val calories = profile?.takeIf { it.goal == "Redukcja" && it.targetCalories > 0 }?.targetCalories
+    val calories = profile?.takeIf { it.goal in listOf("Redukcja", "Rekompozycja") && it.targetCalories > 0 }?.targetCalories
     var reviewed by rememberSaveable(calories) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -119,10 +119,10 @@ private fun ReductionPhaseStartDialog(
     fun number(s: String) = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     val newPhase = if (start != null && calories != null && (waist.isBlank() || number(waist) != null) &&
         (hips.isBlank() || number(hips) != null)) runCatching {
-        ReductionPhase(start, requireNotNull(number(weight)), number(waist), number(hips), calories)
+        ReductionPhase(start, requireNotNull(number(weight)), number(waist), number(hips), calories, requireNotNull(profile).goal)
     }.getOrNull() else null
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Nowy etap redukcji") },
+        title = { Text(if (profile?.goal == "Rekompozycja") "Nowy etap rekompozycji" else "Nowy etap redukcji") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Data po przerwie: ${pause.resumes.phaseLabel()} – ${today.phaseLabel()}.")
@@ -132,7 +132,7 @@ private fun ReductionPhaseStartDialog(
                     modifier = Modifier.testTag("reduction_phase_weight"))
                 OutlinedTextField(waist, { waist = it }, label = { Text("Talia (cm, opcjonalnie)") }, singleLine = true, enabled = !saving)
                 OutlinedTextField(hips, { hips = it }, label = { Text("Biodra (cm, opcjonalnie)") }, singleLine = true, enabled = !saving)
-                Text("Cel kalorii: ${calories?.let { "$it kcal" } ?: "ustaw redukcję i cel w Profilu"}.")
+                Text("Cel kalorii: ${calories?.let { "$it kcal" } ?: "ustaw redukcję lub rekompozycję i cel w Profilu"}.")
                 TextButton(enabled = !saving, onClick = { onDismiss(); onProfile() }) { Text("Przelicz lub zmień cel w Profilu") }
                 Row {
                     Checkbox(checked = reviewed, onCheckedChange = { reviewed = it }, enabled = calories != null && !saving,

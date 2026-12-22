@@ -92,6 +92,10 @@ fun EnergyCalculatorPanel(viewModel: DietaViewModel, draft: UserProfileEntity, o
         if (draft.goal == "Redukcja") EnergyChoice("Deficyt", settings.deficitPercent.toString(), listOf(5, 10, 15, 20).associate { it.toString() to "$it% zapotrzebowania" }) { settings = settings.copy(deficitPercent = it.toInt()) }
         if (draft.goal == "Budowanie masy") EnergyChoice("Nadwyżka", settings.surplusPercent.toString(), listOf(2, 3, 5, 8, 10).associate { it.toString() to "$it% zapotrzebowania" }) { settings = settings.copy(surplusPercent = it.toInt()) }
         if (draft.goal == "Utrzymanie") Text("Utrzymanie: cel jedzenia równy szacowanemu zapotrzebowaniu. Przedział wagi ustawisz w Efektach i analizie.")
+        if (draft.goal == "Rekompozycja") {
+            Text("Rekompozycja: punkt wyjścia to szacowane utrzymanie, nie kolejny automatyczny deficyt. Możesz wybrać własne cele. Oceniaj talię, siłę i regenerację, nie tylko wagę.", style = MaterialTheme.typography.bodySmall)
+            Text("Białko: dla osób trenujących siłowo często stosuje się 1,6–2,0 g/kg, jeśli nie masz innych zaleceń. Wybierz wartość samodzielnie.", style = MaterialTheme.typography.bodySmall)
+        }
         EnergyChoice("Białko", settings.proteinPerKg.toString(), listOf(1.2, 1.6, 1.8, 2.0).associate { it.toString() to "$it g/kg (z limitem 30% kalorii)" }) { settings = settings.copy(proteinPerKg = it.toDouble()) }
         Text("Propozycja makro: białko według wyboru, tłuszcze około 25% kalorii, reszta węglowodany. Własne makro możesz nadal ustawić osobno.", style = MaterialTheme.typography.bodySmall)
         Row { Checkbox(settings.individualPlan, { settings = settings.copy(individualPlan = it) }); Text("Potrzebuję indywidualnego planu, np. przy ciąży, karmieniu lub zaleceniach medycznych", Modifier.weight(1f).padding(top = 12.dp)) }

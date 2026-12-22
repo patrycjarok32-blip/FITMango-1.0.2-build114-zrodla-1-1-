@@ -18,7 +18,7 @@ internal data class GoalChange(val previous: GoalMeasure, val current: GoalMeasu
 internal data class GoalLift(val exercise: String, val reps: Int, val change: GoalChange)
 internal data class GoalRun(val fromKm: Double, val toKm: Double, val treadmill: Boolean, val pace: GoalChange)
 internal data class GoalCycle(val fromDay: Int, val toDay: Int, val deltaKg: Double)
-internal enum class GoalNextStep { ADD_WEIGH_IN, KEEP_PLAN, KEEP_BECAUSE_WAIST, REVIEW_LOGS, CHECK_AFTER_CHANGE }
+internal enum class GoalNextStep { ADD_WEIGH_IN, KEEP_PLAN, KEEP_BECAUSE_WAIST, REVIEW_LOGS, CHECK_AFTER_CHANGE, RECOMPOSITION_REVIEW }
 internal data class GoalReview(val until: LocalDate, val weightCount: Int, val weightKgPerWeek: Double?,
     val waist: GoalChange?, val lifts: List<GoalLift>, val run: GoalRun?, val cycle: GoalCycle?, val cycleTracked: Boolean, val next: GoalNextStep)
 
@@ -49,6 +49,7 @@ internal object GoalReviewSupport {
             .any { it > from && it <= today }
         val next = when {
             changed -> GoalNextStep.CHECK_AFTER_CHANGE
+            goal == "Rekompozycja" -> GoalNextStep.RECOMPOSITION_REVIEW
             trend == null -> GoalNextStep.ADD_WEIGH_IN
             goal == "Redukcja" && trend <= -.1 -> GoalNextStep.KEEP_PLAN
             goal == "Redukcja" && abs(trend) < .1 && waistChange != null && waistChange.delta <= -1.0 &&
@@ -63,7 +64,7 @@ internal object GoalReviewSupport {
     }
 
     private data class Lift(val name: String, val date: LocalDate, val reps: Int, val kg: Double)
-    private fun lifts(sets: List<SportSet>, from: LocalDate, until: LocalDate): List<GoalLift> {
+    internal fun lifts(sets: List<SportSet>, from: LocalDate, until: LocalDate): List<GoalLift> {
         // Guided workouts already write completed sets into this same history.
         return sets.asSequence().mapNotNull { s -> date(s.date)?.let { Lift(s.exercise, it, s.reps, s.kg) } }
             .filter { it.name.isNotBlank() && it.date in from..until && it.kg in 0.0..2000.0 && it.reps in 1..1000 }

@@ -98,6 +98,7 @@ internal fun GoalReviewCard(state: Result<GoalReview>?, onMeasurements: () -> Un
                     GoalNextStep.KEEP_BECAUSE_WAIST -> "Waga jest względnie stabilna, a ostatni obwód talii jest mniejszy. Nie zmieniaj planu na podstawie samej wagi."
                     GoalNextStep.REVIEW_LOGS -> "Sygnał nie jest jednoznaczny. Przejrzyj zapisy tygodnia, zanim zdecydujesz o jakiejkolwiek zmianie."
                     GoalNextStep.CHECK_AFTER_CHANGE -> "Cel lub kalorie niedawno się zmieniły. Zbierz więcej pomiarów, zanim ocenisz nowy plan."
+                    GoalNextStep.RECOMPOSITION_REVIEW -> "Rekompozycja: porównaj talię, siłę i regenerację. Stabilna waga nie oznacza braku efektów."
                 }, modifier = Modifier.testTag("goal_review_next_step"))
                 Text(review.weightKgPerWeek?.let { "Trend wagi: ${number(it, signed = true)} kg/tydz." }
                     ?: "Trend wagi: jeszcze za mało pomiarów")
@@ -147,10 +148,10 @@ internal fun GoalReviewCard(state: Result<GoalReview>?, onMeasurements: () -> Un
                 TextButton(onClick = { details = !details }, modifier = Modifier.testTag("goal_review_details")) {
                     Text(if (details) "Zwiń szczegóły" else "Pokaż szczegóły")
                 }
-                if (details || review.next == GoalNextStep.ADD_WEIGH_IN || review.next == GoalNextStep.REVIEW_LOGS) {
+                if (details || review.next == GoalNextStep.ADD_WEIGH_IN || review.next == GoalNextStep.REVIEW_LOGS || review.next == GoalNextStep.RECOMPOSITION_REVIEW) {
                     if (review.next == GoalNextStep.ADD_WEIGH_IN || details)
                         TextButton(onClick = onMeasurements) { Text("Otwórz pomiary") }
-                    if (review.next == GoalNextStep.REVIEW_LOGS || details)
+                    if (review.next == GoalNextStep.REVIEW_LOGS || review.next == GoalNextStep.RECOMPOSITION_REVIEW || details)
                         TextButton(onClick = onProgress) { Text("Otwórz postępy") }
                 }
             }

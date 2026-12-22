@@ -216,6 +216,14 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings) }
     }
+    val recomposition by produceState<RecompositionReport?>(null, profile?.goal, weights, measurements, days,
+        confirmations, sports, settings, today, range, scaleMeasurements) {
+        value = null
+        if (profile?.goal == "Rekompozycja") value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            RecompositionSupport.build(today, range, settings.goalChanged,
+                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings)
+        }
+    }
     val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts) {
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -255,7 +263,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             }
             if (showGoalPicker) {
                 Column {
-                    listOf("Redukcja", "Utrzymanie", "Budowanie masy").forEach { goal ->
+                    listOf("Redukcja", "Utrzymanie", "Budowanie masy", "Rekompozycja").forEach { goal ->
                         FilterChip(profile?.goal == goal, {
                             busy = true
                             viewModel.setEffectsGoal(goal) { error ->
@@ -271,6 +279,9 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         item(key = "reduction_phase_history") {
             ReductionPhaseCard(viewModel.reductionPhases, dietBreaks, today, profile,
                 ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, onProfile)
+        }
+        profile?.takeIf { it.goal == "Rekompozycja" }?.let { currentProfile ->
+            item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
         }
         weeklyGuidance?.let { guidance ->
             item {

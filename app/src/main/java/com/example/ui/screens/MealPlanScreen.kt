@@ -914,7 +914,7 @@ internal fun MealPlanScreen(
                         if (selectedDate == today && onEffects != null &&
                             com.example.viewmodel.ReductionPhaseSupport.eligibleBreak(reductionPhases, dietBreaks, today) != null) {
                             OutlinedButton(onClick = onEffects, modifier = Modifier.fillMaxWidth().testTag("meal_plan_new_reduction")) {
-                                Text("Rozpocznij nowy etap redukcji")
+                                Text(if (profile?.goal == "Rekompozycja") "Rozpocznij nowy etap rekompozycji" else "Rozpocznij nowy etap redukcji")
                             }
                         }
                         if (onShopping != null) {

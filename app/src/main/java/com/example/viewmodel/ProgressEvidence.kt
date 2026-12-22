@@ -36,6 +36,7 @@ object ProgressEvidence {
         val endMean = last.takeIf { comparable }?.map { it.kg }?.average()
         val change = if (startMean != null && endMean != null) endMean - startMean else null
         val observation = when {
+            profile?.goal == "Rekompozycja" -> "W rekompozycji masa jest kontekstem; porównaj także obwody, porównywalne serie siłowe i regenerację."
             change == null -> "Za mało pomiarów z początku i końca okresu do porównania średnich."
             profile?.goal == "Redukcja" && change < 0 -> "Średnia masy z końca jest niższa niż z początku — kierunek zgodny z redukcją; to nie dowód utraty tłuszczu."
             profile?.goal == "Budowanie masy" && change > 0 -> "Średnia masy z końca jest wyższa niż z początku — kierunek zgodny z masą; to nie dowód przyrostu mięśni."
@@ -70,6 +71,7 @@ object ProgressEvidence {
         val averageGoalDifference = daysWithGoal.takeIf { it.isNotEmpty() }
             ?.map { (it.calories - it.targetCalories).toDouble() }?.average()
         val goalBarriers = mutableListOf<String>()
+        if (profile?.goal == "Rekompozycja") goalBarriers += "Stabilna waga nie oznacza nieosiągnięcia celu rekompozycji. Nie wnioskuj o zmianie tłuszczu ani mięśni z samej wagi."
         if (profile?.goal == "Redukcja" && change != null && change < 0) goalBarriers += "Średnia masy spada: nie klasyfikuj powolnej redukcji jako potwierdzonego zastoju."
         goalBarriers += "Cykl menstruacyjny (jeśli dotyczy), regeneracja i woda mogą wpływać na wagę; bez zapisów nie przypisuj fazy ani przyczyny."
         if (approved.size < length)

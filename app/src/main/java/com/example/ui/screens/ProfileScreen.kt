@@ -277,14 +277,16 @@ fun ProfileScreen(
                         com.example.ui.components.EnergyChoice("Dotychczasowy poziom aktywności", activity,
                             listOf("Niska aktywność", "Umiarkowana aktywność", "Wysoka aktywność", "Bardzo wysoka aktywność").associateWith { it }) { activity = it }
                         Text("Cel:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            listOf("Redukcja", "Utrzymanie", "Budowanie masy").forEach { g ->
+                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            listOf("Redukcja", "Utrzymanie", "Budowanie masy", "Rekompozycja").chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { pair.forEach { g ->
                                 FilterChip(
                                     selected = goal == g,
                                     onClick = { goal = g },
                                     label = { Text(g, fontSize = 11.sp) },
                                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = JuicyOrange, selectedLabelColor = DarkBackground)
                                 )
+                            } }
                             }
                         }
 
