@@ -30,7 +30,7 @@ internal data class ReductionPhase(
     }
 }
 
-internal data class ReductionPeriod(val from: LocalDate, val through: LocalDate, val title: String,
+internal data class DietHistoryPeriod(val from: LocalDate, val through: LocalDate, val title: String,
                                     val phase: ReductionPhase? = null) {
     fun includes(day: LocalDate) = day in from..through
 }
@@ -67,7 +67,7 @@ internal object ReductionPhaseSupport {
         return last.takeIf { phases.none { p -> p.start > last.through } }
     }
 
-    fun periods(phases: List<ReductionPhase>, breaks: List<DietBreak>, earliest: LocalDate?, today: LocalDate): List<ReductionPeriod> {
+    fun periods(phases: List<ReductionPhase>, breaks: List<DietBreak>, earliest: LocalDate?, today: LocalDate): List<DietHistoryPeriod> {
         val starts = phases.filter { it.start <= today }.sortedBy { it.start }
         val pauses = breaks.filter { it.start <= today }.sortedBy { it.start }
         val first = listOfNotNull(earliest?.takeIf { it <= today }, starts.firstOrNull()?.start, pauses.firstOrNull()?.start).minOrNull() ?: return emptyList()
@@ -83,13 +83,13 @@ internal object ReductionPhaseSupport {
                 pauses.any { it.through < from } -> "Po przerwie • bez nowego etapu"
                 else -> "Przed przerwą • wcześniejsze zapisy"
             }
-            ReductionPeriod(from, until.minusDays(1), title, phase)
+            DietHistoryPeriod(from, until.minusDays(1), title, phase)
         }.asReversed()
     }
 
     fun date(raw: String): LocalDate? = EffectsSupport.normalizedDate(raw)?.let { LocalDate.parse(it) }
 
-    fun summarize(period: ReductionPeriod, weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>): ReductionPeriodSummary {
+    fun summarize(period: DietHistoryPeriod, weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>): ReductionPeriodSummary {
         val phase = period.phase
         fun metric(rows: List<Pair<LocalDate, Double>>, baseline: Double?): ReductionMetric {
             val ordered = rows.filter { period.includes(it.first) && (baseline == null || it.first > period.from) }.sortedBy { it.first }

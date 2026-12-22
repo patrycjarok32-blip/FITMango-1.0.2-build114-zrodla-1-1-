@@ -36,7 +36,7 @@ internal fun ReductionPhaseCard(
     val periods = remember(phases, breaks, earliest, today) { ReductionPhaseSupport.periods(phases, breaks, earliest, today) }
     val eligible = ReductionPhaseSupport.eligibleBreak(phases, breaks, today)
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    val all = periods.lastOrNull()?.let { ReductionPeriod(it.from, today, "Cała historia") }
+    val all = periods.lastOrNull()?.let { DietHistoryPeriod(it.from, today, "Cała historia") }
     val period = if (selected == "all") all else periods.firstOrNull { it.from.toString() == selected } ?: periods.firstOrNull()
     var expanded by remember { mutableStateOf(false) }
     var showStart by rememberSaveable { mutableStateOf(false) }
