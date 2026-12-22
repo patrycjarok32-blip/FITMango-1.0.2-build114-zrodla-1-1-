@@ -159,7 +159,7 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
         compose.runOnIdle { check(session.effort == 0) }
         compose.onNodeWithText("Spokojny marsz").assertExists()
-        compose.onNodeWithText("Marsz · 10 min · 2,5–3,5 km/h · 1%").assertExists()
+        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithText("Ustaw własne nachylenie").performScrollTo().performClick()
         compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
@@ -167,7 +167,7 @@ class WorkoutModeCardTest {
         compose.onNodeWithText("Marsz · 10 min · 2–3 km/h · do 12%").assertExists()
         compose.onNodeWithText("Limit nachylenia: 12%").performScrollTo().performClick()
         compose.onNodeWithText("Użyj sugestii").performClick()
-        compose.onNodeWithText("Marsz · 10 min · 2,5–3,5 km/h · 1%").assertExists()
+        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.runOnIdle {
             TreadmillTimer.toggle(active.id,
@@ -176,6 +176,7 @@ class WorkoutModeCardTest {
         }
         compose.onNodeWithTag("post_strength_treadmill_progress").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_guidance").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_next").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_control").performScrollTo().performClick()
         compose.onNodeWithText("Wznów marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_dismiss").performScrollTo().performClick()

@@ -15,13 +15,18 @@ internal object PostStrengthTreadmill {
     }
 
     data class Plan(val variant: Variant, val stages: List<Stage>) {
-        fun stageAt(elapsed: Long): Stage? {
+        data class Step(val stage: Stage, val endsAt: Long, val next: Stage?)
+
+        fun stepAt(elapsed: Long): Step? {
             var end = 0L
-            return stages.firstOrNull { stage ->
+            for ((index, stage) in stages.withIndex()) {
                 end += stage.minutes * 60_000L
-                elapsed.coerceAtLeast(0L) < end
+                if (elapsed.coerceAtLeast(0L) < end) return Step(stage, end, stages.getOrNull(index + 1))
             }
+            return null
         }
+
+        fun stageAt(elapsed: Long): Stage? = stepAt(elapsed)?.stage
         fun withInclineLimit(percent: Int): Plan {
             if (percent !in inclineLimits) return this
             return copy(stages = stages.mapIndexed { index, stage ->
@@ -75,6 +80,36 @@ internal object PostStrengthTreadmill {
             Stage("Marsz", if (upper) 12 else 10, cue, speed, "$suggestedIncline%"),
             Stage("Schłodzenie", if (upper) 4 else 5, "Wróć do 1% i stopniowo zwolnij.", "1,5–2,5")
         ))
+    }
+
+    /** Follow-along walking: choose the whole sequence before starting, never change the treadmill. */
+    fun suggestGuided(focus: Focus, effort: Int): Plan {
+        val base = suggest(focus, effort)
+        val (warmup, walk, cooldown) = base.stages
+        val easyUpper = base.variant == Variant.UPPER
+        val hill = if (effort in 1..3) "2%" else "1%"
+        val peak = if (effort in 1..3) "3%" else "2%"
+        val comfortable = "Idź tak, żeby móc swobodnie rozmawiać."
+        val intervals = if (easyUpper) listOf(
+            Stage("Wejście", 3, "Podnieś nachylenie tylko, jeśli czujesz się dobrze. Nie przyspieszaj.", "2–3", hill),
+            Stage("Spokojny odcinek", 2, comfortable, "2–3"),
+            Stage("Druga górka", 3, "Jeśli nogi są zmęczone, zostań przy 1%.", "2–3", peak),
+            Stage("Marsz po górce", 4, comfortable, "2,5–3"),
+        ) else {
+            val block = (walk.minutes - 2) / 2
+            val gentle = base.variant == Variant.HARD || base.variant == Variant.EASY ||
+                (base.variant == Variant.LOWER && effort !in 1..5)
+            val steadySpeed = if (gentle) "2–2,5" else "2,5–3"
+            listOf(
+                Stage("Pierwszy marsz", block, comfortable, steadySpeed),
+                Stage("Wolniejszy odcinek", 2, "Zwolnij, żeby odpocząć.", "1,5–2"),
+                Stage("Drugi marsz", block, comfortable, steadySpeed),
+            )
+        }
+        val intro = if (base.variant == Variant.HARD) warmup.copy(
+            cue = "Jeśli potrzebujesz odpoczynku po siłowym, możesz pominąć marsz."
+        ) else warmup
+        return base.copy(stages = listOf(intro) + intervals + cooldown)
     }
 
     fun shouldOffer(justSavedId: String?, workout: WorkoutSession): Boolean =

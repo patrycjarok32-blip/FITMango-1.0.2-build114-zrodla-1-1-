@@ -72,6 +72,29 @@ class PostStrengthTreadmillTest {
         assertSame(plan, plan.withInclineLimit(13))
     }
 
+    @Test fun guidedWalkUsesStrengthEffortForAlternatingStagesAndNextCue() {
+        val treadmill = PostStrengthTreadmill
+        val easyUpper = treadmill.suggestGuided(PostStrengthTreadmill.Focus.UPPER, 3)
+        assertEquals(listOf("1%", "2%", "1%", "3%", "1%", "1%"), easyUpper.stages.map { it.incline })
+        val atStart = requireNotNull(easyUpper.stepAt(0))
+        assertEquals(240_000L, atStart.endsAt)
+        assertEquals("Wejście", atStart.next?.name)
+        assertEquals("2%", easyUpper.recentChange(240_000L)?.incline)
+        assertEquals("1%", easyUpper.recentChange(420_000L)?.incline)
+        assertEquals("3%", easyUpper.recentChange(540_000L)?.incline)
+        for (effort in 0..10) {
+            PostStrengthTreadmill.Focus.values().forEach { focus ->
+                val guided = treadmill.suggestGuided(focus, effort)
+                assertEquals(20, guided.stages.sumOf { it.minutes })
+                assertEquals(guided.stages.size, guided.stages.map { it.name }.distinct().size)
+                assertNull(guided.stepAt(treadmill.totalMillis))
+                if (focus != PostStrengthTreadmill.Focus.UPPER || effort !in 1..5) {
+                    assertTrue(guided.stages.all { it.incline == "1%" })
+                }
+            }
+        }
+    }
+
     @Test fun progressAndPauseAreBasedOnElapsedTimeNotScreenTicks() {
         val support = PostStrengthTreadmill
         val plan = support.suggest(PostStrengthTreadmill.Focus.UPPER, 6)

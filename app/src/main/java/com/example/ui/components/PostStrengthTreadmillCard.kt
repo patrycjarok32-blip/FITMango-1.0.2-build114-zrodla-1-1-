@@ -40,15 +40,17 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
-    val suggestedPlan = remember(workout) {
-        PostStrengthTreadmill.suggest(treadmillFocus(workout), workout.effort)
+    val focus = remember(workout) { treadmillFocus(workout) }
+    val suggestedPlan = remember(focus, workout.effort) {
+        PostStrengthTreadmill.suggestGuided(focus, workout.effort)
     }
     var dismissed by rememberSaveable(workout.id) { mutableStateOf(false) }
     var showOther by rememberSaveable(workout.id) { mutableStateOf(false) }
     var manualLimit by rememberSaveable(workout.id) { mutableIntStateOf(0) }
     var editingLimit by rememberSaveable(workout.id) { mutableStateOf(false) }
     val ownWalk = TreadmillTimer.session?.takeIf { it.workoutId == workout.id }
-    val plan = ownWalk?.plan ?: suggestedPlan.withInclineLimit(manualLimit)
+    val plan = ownWalk?.plan ?: if (manualLimit == 0) suggestedPlan
+        else PostStrengthTreadmill.suggest(focus, workout.effort).withInclineLimit(manualLimit)
     if (dismissed) return
     Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -65,7 +67,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession) {
             } else {
                 if (ownWalk == null) {
                     if (manualLimit == 0) {
-                        Text("Proponowane nachylenie w marszu: ${plan.stages[1].incline}",
+                        Text("Marsz z prowadzeniem • ${plan.stages.size} etapów",
                             style = MaterialTheme.typography.titleSmall)
                     }
                     TextButton(onClick = { editingLimit = true }) {
@@ -150,7 +152,8 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
         }
     }
     val elapsed = session?.elapsed(clock) ?: 0L
-    val stage = plan.stageAt(elapsed)
+    val step = plan.stepAt(elapsed)
+    val stage = step?.stage
     val running = session?.running == true
     if (session == null && !compact) {
         plan.stages.forEach {
@@ -168,7 +171,7 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
     }
     if (stage == null) {
         Text("Czas marszu minął. Aplikacja nie zapisała dodatkowej aktywności.")
-    } else if (session != null) {
+    } else if (session != null && step != null) {
         val remaining = PostStrengthTreadmill.formatTime(PostStrengthTreadmill.totalMillis - elapsed, roundUp = true)
         Text("${if (running) stage.name else "Pauza · ${stage.name}"} • zostało $remaining",
             modifier = Modifier.testTag("post_strength_treadmill_timer"),
@@ -187,6 +190,13 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
             Text("Orientacyjnie: ${stage.settings}", modifier = Modifier.testTag("post_strength_treadmill_guidance"))
         }
         Text(stage.cue, style = MaterialTheme.typography.bodySmall)
+        val next = step.next
+        if (running && next != null) {
+            val untilNext = PostStrengthTreadmill.formatTime(step.endsAt - elapsed, roundUp = true)
+            Text("Za $untilNext: ${next.name} · ${next.settings}",
+                modifier = Modifier.testTag("post_strength_treadmill_next"),
+                style = MaterialTheme.typography.bodySmall)
+        }
     }
     if (stage != null) {
         Button(onClick = {
