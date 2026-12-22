@@ -1,0 +1,160 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.BodyMeasurementEntity
+import com.example.data.UserProfileEntity
+import com.example.data.WeightLogEntity
+import com.example.viewmodel.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private fun LocalDate.phaseLabel() = format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+
+@Composable
+internal fun ReductionPhaseCard(
+    store: ReductionPhaseStore, breaks: List<DietBreak>, today: LocalDate,
+    profile: UserProfileEntity?, weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>,
+    onProfile: () -> Unit,
+) {
+    val phases by store.phases.collectAsStateWithLifecycle(initialValue = emptyList())
+    if (breaks.none { it.start <= today } && phases.isEmpty()) return
+    val earliest = remember(weights, measurements) {
+        (weights.mapNotNull { ReductionPhaseSupport.date(it.date) } +
+            measurements.mapNotNull { ReductionPhaseSupport.date(it.date) }).minOrNull()
+    }
+    val periods = remember(phases, breaks, earliest, today) { ReductionPhaseSupport.periods(phases, breaks, earliest, today) }
+    val eligible = ReductionPhaseSupport.eligibleBreak(phases, breaks, today)
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val all = periods.lastOrNull()?.let { ReductionPeriod(it.from, today, "Cała historia") }
+    val period = if (selected == "all") all else periods.firstOrNull { it.from.toString() == selected } ?: periods.firstOrNull()
+    var expanded by remember { mutableStateOf(false) }
+    var showStart by rememberSaveable { mutableStateOf(false) }
+    if (showStart && eligible != null) {
+        ReductionPhaseStartDialog(store, eligible, today, profile, weights, measurements, onProfile) {
+            showStart = false
+            selected = null
+        }
+    }
+    MangoCard(Modifier.fillMaxWidth().testTag("reduction_phase_card")) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Okresy redukcji i przerw", style = MaterialTheme.typography.titleMedium)
+            if (eligible != null) {
+                Text("Przerwa zakończona. Ustal nowy punkt odniesienia i sprawdź cel kalorii.",
+                    style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { showStart = true }, modifier = Modifier.fillMaxWidth().testTag("reduction_phase_start")) {
+                    Text("Rozpocznij nowy etap redukcji")
+                }
+            }
+            period?.let { current ->
+                Box {
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("reduction_phase_select")) {
+                        Text("${current.title} · ${current.from.phaseLabel()} – ${current.through.phaseLabel()} ▾")
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        periods.forEach { p ->
+                            DropdownMenuItem(text = { Text("${p.title}: ${p.from.phaseLabel()} – ${p.through.phaseLabel()}") },
+                                onClick = { selected = p.from.toString(); expanded = false })
+                        }
+                        if (all != null) DropdownMenuItem(text = { Text("Cała historia") },
+                            onClick = { selected = "all"; expanded = false })
+                    }
+                }
+                current.phase?.let { Text("Zatwierdzony cel etapu: ${it.calories} kcal", style = MaterialTheme.typography.bodySmall) }
+                val summary = remember(current, weights, measurements) { ReductionPhaseSupport.summarize(current, weights, measurements) }
+                PhaseMetricRow("Waga", "kg", summary.weight)
+                PhaseMetricRow("Talia", "cm", summary.waist)
+                PhaseMetricRow("Biodra", "cm", summary.hips)
+                Text(if (current.phase != null) "Punkt startowy i późniejsze pomiary z tego etapu."
+                    else "Zmiany z zapisanych pomiarów w tym okresie. Brak danych nie oznacza zera.",
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhaseMetricRow(label: String, unit: String, m: ReductionMetric) {
+    fun n(value: Double): String = String.format(java.util.Locale.getDefault(), "%.1f", value)
+    val line = when {
+        m.first == null -> "Brak pomiaru"
+        m.change == null -> "${n(m.first)} $unit · brak porównania"
+        else -> "${n(m.first)} → ${n(m.last!!)} $unit (${String.format(java.util.Locale.getDefault(), "%+.1f", m.change)})"
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(line, Modifier.weight(2f), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun ReductionPhaseStartDialog(
+    store: ReductionPhaseStore, pause: DietBreak, today: LocalDate, profile: UserProfileEntity?,
+    weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>, onProfile: () -> Unit, onDismiss: () -> Unit,
+) {
+    var startText by rememberSaveable(today) { mutableStateOf(today.toString()) }
+    val start = runCatching { LocalDate.parse(startText) }.getOrNull()?.takeIf { it in pause.resumes..today }
+    val points = remember(weights, measurements) { EffectsSupport.weightPoints(weights, measurements) }
+    val sameDayWeight = points.firstOrNull { it.date == start?.toString() }?.kg
+    val sameDay = measurements.filter { start != null && ReductionPhaseSupport.date(it.date) == start }
+        .maxWithOrNull(compareBy<BodyMeasurementEntity> { it.timestamp }.thenBy { it.id })
+    var weight by rememberSaveable(start, sameDayWeight) { mutableStateOf(sameDayWeight?.toString().orEmpty()) }
+    var waist by rememberSaveable(start, sameDay?.waistCm) { mutableStateOf(sameDay?.waistCm?.takeIf { it > 0f }?.toString().orEmpty()) }
+    var hips by rememberSaveable(start, sameDay?.hipsCm) { mutableStateOf(sameDay?.hipsCm?.takeIf { it > 0f }?.toString().orEmpty()) }
+    val calories = profile?.takeIf { it.goal == "Redukcja" && it.targetCalories > 0 }?.targetCalories
+    var reviewed by rememberSaveable(calories) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun number(s: String) = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    val newPhase = if (start != null && calories != null && (waist.isBlank() || number(waist) != null) &&
+        (hips.isBlank() || number(hips) != null)) runCatching {
+        ReductionPhase(start, requireNotNull(number(weight)), number(waist), number(hips), calories)
+    }.getOrNull() else null
+    AlertDialog(onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Nowy etap redukcji") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Data po przerwie: ${pause.resumes.phaseLabel()} – ${today.phaseLabel()}.")
+                OutlinedTextField(startText, { startText = it; error = null }, label = { Text("Data rozpoczęcia (RRRR-MM-DD)") },
+                    singleLine = true, enabled = !saving, isError = start == null, modifier = Modifier.testTag("reduction_phase_date"))
+                OutlinedTextField(weight, { weight = it }, label = { Text("Waga początkowa (kg)") }, singleLine = true, enabled = !saving,
+                    modifier = Modifier.testTag("reduction_phase_weight"))
+                OutlinedTextField(waist, { waist = it }, label = { Text("Talia (cm, opcjonalnie)") }, singleLine = true, enabled = !saving)
+                OutlinedTextField(hips, { hips = it }, label = { Text("Biodra (cm, opcjonalnie)") }, singleLine = true, enabled = !saving)
+                Text("Cel kalorii: ${calories?.let { "$it kcal" } ?: "ustaw redukcję i cel w Profilu"}.")
+                TextButton(enabled = !saving, onClick = { onDismiss(); onProfile() }) { Text("Przelicz lub zmień cel w Profilu") }
+                Row {
+                    Checkbox(checked = reviewed, onCheckedChange = { reviewed = it }, enabled = calories != null && !saving,
+                        modifier = Modifier.testTag("reduction_phase_reviewed"))
+                    Text("Sprawdziłam cel i chcę go używać w nowym etapie.", modifier = Modifier.padding(top = 11.dp))
+                }
+                Text("Nie zmieniamy zapisanych posiłków, treningów ani pomiarów. Cel i makro pozostają takie, jak zatwierdziłaś w Profilu.", style = MaterialTheme.typography.bodySmall)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !saving && reviewed && newPhase != null, modifier = Modifier.testTag("reduction_phase_confirm"), onClick = {
+                val phase = newPhase ?: return@TextButton
+                saving = true; error = null
+                scope.launch {
+                    try { store.start(today, phase); onDismiss() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error = e.message ?: "Nie udało się zapisać etapu." }
+                    finally { saving = false }
+                }
+            }) { Text(if (saving) "Zapisywanie…" else "Rozpocznij") }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Anuluj") } }
+    )
+}

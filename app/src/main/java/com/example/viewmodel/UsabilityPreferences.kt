@@ -25,6 +25,7 @@ class UsabilityPreferences(context: Context) {
             if (json.has("video_challenges_v1")) VideoChallengeStore.validateRaw(json.getString("video_challenges_v1"))
             if (json.has(ExerciseVideoLinks.KEY)) ExerciseVideoLinks.validate(json.getString(ExerciseVideoLinks.KEY))
             if (json.has(EffectsSupport.KEY)) EffectsSupport.decode(json.getString(EffectsSupport.KEY))
+            if (json.has(ReductionPhaseStore.KEY)) ReductionPhaseSupport.decode(json.getString(ReductionPhaseStore.KEY))
             if (json.has(ScaleMeasurementsSupport.KEY)) ScaleMeasurementsSupport.decode(json.getString(ScaleMeasurementsSupport.KEY))
             if (json.has(EnergyCalculatorSupport.KEY)) EnergyCalculatorSupport.decode(json.getString(EnergyCalculatorSupport.KEY))
         }

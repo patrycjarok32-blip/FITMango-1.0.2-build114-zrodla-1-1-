@@ -193,6 +193,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     val days by viewModel.habits.days.collectAsStateWithLifecycle()
     val confirmations by viewModel.healthConnect.weeklyEnergy.confirmations.collectAsStateWithLifecycle()
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val revision by viewModel.usability.revision.collectAsStateWithLifecycle()
     val aiBusy by viewModel.effectsAiBusy.collectAsStateWithLifecycle()
     val aiText by viewModel.effectsAiResult.collectAsStateWithLifecycle()
@@ -266,6 +267,10 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                     Text("Zmiana celu kalorii wymaga osobnego zatwierdzenia.", style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+        item(key = "reduction_phase_history") {
+            ReductionPhaseCard(viewModel.reductionPhases, dietBreaks, today, profile,
+                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, onProfile)
         }
         weeklyGuidance?.let { guidance ->
             item {

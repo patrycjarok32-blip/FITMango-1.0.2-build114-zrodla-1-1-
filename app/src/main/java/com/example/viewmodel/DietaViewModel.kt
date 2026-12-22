@@ -84,6 +84,7 @@ class DietaViewModel internal constructor(
 
     val usability = UsabilityPreferences(application)
     internal val dietBreaks = DietBreakStore(application)
+    internal val reductionPhases = ReductionPhaseStore(application)
     private val shoppingMutex = Mutex()
     private val repository: DietaRepository
 

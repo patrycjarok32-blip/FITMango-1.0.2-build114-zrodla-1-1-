@@ -117,9 +117,9 @@ private class PlannerRecipeCatalog(val entries: List<RecipeFilterSupport.Indexed
 @Composable
 fun MealPlanScreen(viewModel: DietaViewModel, openQuickAdd: Boolean = false,
     onQuickAddOpened: () -> Unit = {}, onShopping: (() -> Unit)? = null,
-    onLightenRecipe: ((String) -> Unit)? = null) {
+    onLightenRecipe: ((String) -> Unit)? = null, onEffects: (() -> Unit)? = null) {
     val sportPlanner: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened, onLightenRecipe)
+    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened, onLightenRecipe, onEffects)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -131,6 +131,7 @@ internal fun MealPlanScreen(
     openQuickAdd: Boolean = false,
     onQuickAddOpened: () -> Unit = {},
     onLightenRecipe: ((String) -> Unit)? = null,
+    onEffects: (() -> Unit)? = null,
 ) {
     val mealPlans by viewModel.mealPlans.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
@@ -159,6 +160,7 @@ internal fun MealPlanScreen(
     var selectedDayName by rememberSaveable(currentDate) { mutableStateOf(today.toString()) }
     val selectedDate = MealPlannerSupport.dateForDay(selectedDayName, today) ?: today
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val reductionPhases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedBreak = dietBreaks.firstOrNull { selectedDate in it }
     val upcomingBreak = dietBreaks.firstOrNull { it.through >= today }
     var managingBreak by rememberSaveable { mutableStateOf(false) }
@@ -908,6 +910,12 @@ internal fun MealPlanScreen(
                         }
                         TextButton(onClick = { managingBreak = true }, modifier = Modifier.testTag("diet_break_manage")) {
                             Text(if (upcomingBreak == null) "Zaplanuj przerwę od diety" else "Zarządzaj przerwą od diety")
+                        }
+                        if (selectedDate == today && onEffects != null &&
+                            com.example.viewmodel.ReductionPhaseSupport.eligibleBreak(reductionPhases, dietBreaks, today) != null) {
+                            OutlinedButton(onClick = onEffects, modifier = Modifier.fillMaxWidth().testTag("meal_plan_new_reduction")) {
+                                Text("Rozpocznij nowy etap redukcji")
+                            }
                         }
                         if (onShopping != null) {
                             OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth().testTag("meal_plan_shopping")) {

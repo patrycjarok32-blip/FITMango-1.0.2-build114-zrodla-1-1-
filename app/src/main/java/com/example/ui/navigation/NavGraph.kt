@@ -339,6 +339,7 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 MealPlanScreen(viewModel = viewModel, openQuickAdd = openQuickAdd,
                     onQuickAddOpened = { entry.savedStateHandle["dashboard_quick_add"] = false },
                     onLightenRecipe = openRecipeLightening,
+                    onEffects = { navController.navigate("effects") { launchSingleTop = true } },
                     onShopping = { navController.navigate(Screen.Shopping.route) { launchSingleTop = true } })
             }
             composable(Screen.Documents.route) {
