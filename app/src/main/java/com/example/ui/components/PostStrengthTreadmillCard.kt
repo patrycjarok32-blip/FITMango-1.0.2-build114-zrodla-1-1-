@@ -43,7 +43,9 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>, onDismiss: () -> Unit = {}) {
     val focus = remember(workout) { treadmillFocus(workout) }
-    val video = remember(workout, history) { PostStrengthTreadmillVideo.selectForSession(workout, history, ::treadmillFocus) }
+    val films = remember(workout, history) { PostStrengthTreadmillVideo.choicesForSession(workout, history, ::treadmillFocus) }
+    var filmIndex by rememberSaveable(workout.id) { mutableIntStateOf(0) }
+    val video = films[filmIndex % films.size]
     val uriHandler = LocalUriHandler.current
     var videoOpenFailed by remember(workout.id) { mutableStateOf(false) }
     val suggestedPlan = remember(focus, workout.effort) {
@@ -71,16 +73,22 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
                 if (ownWalk == null) {
-                    Text("Film po tym treningu", style = MaterialTheme.typography.titleSmall)
+                    Text("Cardio z trenerem na YouTube", style = MaterialTheme.typography.titleSmall)
                     Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
                     Text(video.cueForPlan(plan), style = MaterialTheme.typography.bodySmall)
-                    TextButton(
+                    Button(
                         onClick = { videoOpenFailed = runCatching { uriHandler.openUri(video.url) }.isFailure },
-                        modifier = Modifier.testTag("post_strength_treadmill_video_open"),
-                    ) { Text("Otwórz w YouTube") }
+                        modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_video_open"),
+                    ) { Text("Otwórz trening na YouTube") }
+                    TextButton(
+                        onClick = { filmIndex = (filmIndex + 1) % films.size; videoOpenFailed = false },
+                        modifier = Modifier.testTag("post_strength_treadmill_video_next"),
+                    ) { Text("Inny dopasowany trening (${filmIndex % films.size + 1}/${films.size})") }
+                    Text("Film i marsz w aplikacji to dwie alternatywy. Bieżnię ustawiasz ręcznie.",
+                        style = MaterialTheme.typography.bodySmall)
                     if (videoOpenFailed) Text("Nie udało się otworzyć YouTube. Nadal możesz użyć marszu w aplikacji.",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("Marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
+                    Text("Alternatywa: marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
                         style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = { editingLimit = true }) {
                         Text(if (manualLimit == 0) "Ustaw limit nachylenia" else "Limit nachylenia: $manualLimit%")

@@ -4,36 +4,37 @@ package com.example.viewmodel
 internal object PostStrengthTreadmillVideo {
     data class Film(val id: String, val title: String, val cue: String) {
         val url get() = "https://www.youtube.com/watch?v=$id"
-        fun cueForPlan(plan: PostStrengthTreadmill.Plan): String = cue
-            .replace("Nie przekraczaj 3%", "Nie przekraczaj ${plan.maximumIncline}%")
-            .let { if (plan.maximumIncline > 1) it.replace("Zostań przy 1%.", "Nie przekraczaj ${plan.maximumIncline}%.") else it }
+        fun cueForPlan(plan: PostStrengthTreadmill.Plan): String =
+            "$cue Nie przekraczaj ${plan.maximumIncline}%. Wybierz tempo swobodnej rozmowy; pomiń bieg i ciężarki. " +
+                "Przy zmęczeniu zwolnij lub zakończ. Film może podawać prędkość w mph, nie km/h."
     }
 
-    private val recoveryCue = "Trasa bez narzuconego tempa. Zostań przy 1% i idź spokojnie albo pomiń marsz."
-    private val legsCue = "Nie kopiuj nachylenia trasy. Zostań przy 1% i idź w wygodnym tempie."
-    private val steadyCue = "Zostań przy 1%. Jeśli prowadząca przyspiesza, możesz utrzymać własne tempo."
-    private val hillsCue = "Tylko marsz, bez ciężarków. Nie przekraczaj 3%, nawet gdy film proponuje więcej."
+    // Instructor-led classes checked against creator descriptions and official class pages.
+    private val brittany = Film("Br1cFpHWIRM", "20 min · marsz i odpoczynek (Sunny • Brittany)",
+        "Prowadzenie: marsz na zmianę ze spokojniejszym odcinkiem.")
+    private val lunch = Film("odFf2WLrO9I", "20 min + schłodzenie · marsz z trenerką (TreadChic)",
+        "Prowadzenie: łagodne podjazdy. Zmniejsz je do limitu aplikacji.")
+    private val sydney = Film("tBNqEwcvYjU", "20 min · zmiany tempa (Sunny • Sydney)",
+        "Prowadzenie: naprzemienny marsz. Zamiast szybkich odcinków idź w swoim tempie.")
+    private val flat = Film("TSTrFpCBBNk", "Ok. 20 min · marsz bez podjazdów (IBX Running)",
+        "Prowadzenie: marsz z odcinkami szybszymi i wolniejszymi. Szybsze odcinki są opcjonalne.")
+    private val james = Film("uHTpEIAgkZw", "20 min · marsz interwałowy (Sunny • James)",
+        "Prowadzenie: zmiany tempa; mocne odcinki zastąp komfortowym marszem.")
+    private val mara = Film("vdsaHSr1H_E", "20 min · interwały nachylenia (Sunny • Mara)",
+        "Prowadzenie: podjazdy i odpoczynek. Ustaw mniejsze nachylenie niż na filmie.")
+    private val rachael = Film("_yyudi89oe0", "20 min · marsz po górkach (IBX • Rachael)",
+        "Prowadzenie: podjazdy z trenerką. Dostosuj nachylenie do limitu aplikacji.")
+    private val example = Film("j8zGSB43fAI", "20 min · marsz/bieg (TreadChic) — wybierz marsz",
+        "Prowadzenie: odcinki marszu i biegu. Zamień każdy bieg na marsz.")
+    private val incline = Film("24pKwdm3PfQ", "20 min · zmiany nachylenia (TreadChic)",
+        "Prowadzenie: marsz z podjazdami. Nie kopiuj wysokich nachyleń ani dodatkowych ćwiczeń.")
 
-    private val recovery = listOf(
-        Film("0lTovDFe-VA", "15 min · spacer po plaży", recoveryCue),
-        Film("6UcSmZDUPVQ", "20 min · spacer wśród zieleni", recoveryCue),
-        Film("fYnA10VmUhA", "Wirtualny spacer · las Olympic", "$recoveryCue Wystarczy pierwsze 15–20 minut."),
-    )
-    private val legs = listOf(
-        Film("AvldXHS4_WE", "15 min · spacer przez las i plażę", legsCue),
-        Film("8dJ6cG8QH4U", "15 min · spacer w Queensland", legsCue),
-        Film("478TeAxm12g", "Wirtualny spacer · jesienny las", "$legsCue Wystarczy pierwsze 15–20 minut."),
-    )
-    private val steady = listOf(
-        Film("TSTrFpCBBNk", "20 min · marsz z prowadzeniem (IBX Running)", steadyCue),
-        Film("odFf2WLrO9I", "20 min · marsz w przerwie (Treadchic)", "$steadyCue Pomiń podjazdy z filmu."),
-        Film("2hz_ymmNCpc", "Marsz z prowadzeniem · Walking Pad (IBX Running)", "$steadyCue Możesz skończyć po 15–20 minutach."),
-    )
-    private val hills = listOf(
-        Film("JHkYIqhKQYE", "20 min · marsz z podjazdami (Treadchic)", "$hillsCue Pomiń bieg, jeśli się pojawi."),
-        Film("fhCGjUu7LLc", "20 min · marsz lub bieg (Treadchic)", "$hillsCue Wybierz wariant marszu."),
-        Film("wwuAnUxPIP0", "20 min · marsz po górkach (IBX Running)", "$hillsCue Nie zwiększaj nachylenia z każdym podjazdem, jeśli czujesz zmęczenie."),
-    )
+    // Overlap is intentional. No scenic walks. Higher-incline videos are excluded after heavy,
+    // unrated, unknown-focus or lower-body workouts.
+    private val recovery = listOf(brittany, lunch, flat)
+    private val legs = listOf(lunch, brittany, sydney, flat)
+    private val steady = listOf(sydney, flat, james, lunch)
+    private val hills = listOf(rachael, lunch, mara, example, incline)
 
     private fun pool(focus: PostStrengthTreadmill.Focus, effort: Int): List<Film> = when {
         effort !in 1..7 || focus == PostStrengthTreadmill.Focus.UNKNOWN -> recovery
@@ -44,18 +45,22 @@ internal object PostStrengthTreadmillVideo {
 
     fun select(focus: PostStrengthTreadmill.Focus, effort: Int): Film = pool(focus, effort).first()
 
-    /** A stable rotation per group, based on prior saved strength sessions, not screen opens. */
-    fun selectForSession(
+    /** Stable rotation; other suggestions stay in the same intensity group. */
+    fun choicesForSession(
         current: WorkoutSession,
         history: List<WorkoutSession>,
         focusOf: (WorkoutSession) -> PostStrengthTreadmill.Focus,
-    ): Film {
+    ): List<Film> {
         val choices = pool(focusOf(current), current.effort)
         val previousCount = history.asSequence()
             .filter { it.id != current.id && it.ended > 0L && it.entries.any { entry -> entry.done } }
             .filter { it.ended < current.ended || (it.ended == current.ended && it.id < current.id) }
             .distinctBy { it.id }
             .count { pool(focusOf(it), it.effort) === choices }
-        return choices[previousCount % choices.size]
+        val offset = previousCount % choices.size
+        return choices.drop(offset) + choices.take(offset)
     }
+    fun selectForSession(current: WorkoutSession, history: List<WorkoutSession>,
+                         focusOf: (WorkoutSession) -> PostStrengthTreadmill.Focus): Film =
+        choicesForSession(current, history, focusOf).first()
 }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
@@ -135,10 +137,14 @@ class WorkoutModeCardTest {
         val active = WorkoutSession("saved-strength", day, "PULL", System.currentTimeMillis(),
             listOf(WorkoutEntry("Wiosłowanie w opadzie tułowia", 1, 8, 20.0, true)))
         var session by mutableStateOf(active)
+        val opened = mutableListOf<String>()
+        val handler = object : UriHandler {
+            override fun openUri(uri: String) { opened.add(uri) }
+        }
         var commit: (() -> Unit)? = null
         compose.setContent {
             MojaDietaAiTheme {
-                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true, LocalUriHandler provides handler) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         WorkoutModeCard(day, null, listOf(session), SportsData(), busy = false,
                             onStart = {}, onEntry = { _, _, _, _, _, _ -> },
@@ -163,8 +169,14 @@ class WorkoutModeCardTest {
         compose.onNodeWithText("Spokojny marsz").assertExists()
         compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
-        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("15 min · spacer po plaży")
-        compose.onNodeWithTag("post_strength_treadmill_video_open").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min · marsz i odpoczynek (Sunny • Brittany)")
+        compose.onNodeWithTag("post_strength_treadmill_video_open").performScrollTo().performClick()
+        compose.runOnIdle { check(opened == listOf("https://www.youtube.com/watch?v=Br1cFpHWIRM")) }
+        compose.onNodeWithTag("post_strength_treadmill_video_next").performScrollTo().performClick()
+        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min + schłodzenie · marsz z trenerką (TreadChic)")
+        compose.onNodeWithTag("post_strength_treadmill_video_open").performScrollTo().performClick()
+        compose.runOnIdle { check(opened.last() == "https://www.youtube.com/watch?v=odFf2WLrO9I") }
+        compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.onNodeWithText("Ustaw limit nachylenia").performScrollTo().performClick()
         compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
         compose.onNodeWithText("Użyj limitu").performClick()

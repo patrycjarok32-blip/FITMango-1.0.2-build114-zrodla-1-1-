@@ -12,18 +12,18 @@ class PostStrengthTreadmillVideoTest {
     @Test fun picksDifferentVideosForLightUpperLegsAndRecovery() {
         val picks = listOf(select(Focus.UPPER, 3), select(Focus.UPPER, 5), select(Focus.LOWER_OR_FULL, 4),
             select(Focus.UPPER, 8))
-        assertEquals(listOf("JHkYIqhKQYE", "TSTrFpCBBNk", "AvldXHS4_WE", "0lTovDFe-VA"), picks.map { it.id })
+        assertEquals(listOf("_yyudi89oe0", "tBNqEwcvYjU", "odFf2WLrO9I", "Br1cFpHWIRM"), picks.map { it.id })
         assertTrue(picks.all { it.url.startsWith("https://www.youtube.com/watch?v=") })
         assertEquals(picks.last(), select(Focus.UPPER, 0))
         assertEquals(picks.last(), select(Focus.LOWER_OR_FULL, 8))
         assertEquals(picks.last(), select(Focus.UNKNOWN, 2))
-        assertTrue(picks.first().cue.contains("Pomiń bieg") && picks.first().cue.contains("3%"))
+        assertTrue(picks.first().cue.contains("trenerką"))
     }
-    @Test fun rotatesThreeDistinctVideosPerGroupWithoutCountingOpenOrUnfinishedSessions() {
+    @Test fun rotatesOnlyInstructorLedVideosPerGroupWithoutCountingOpenOrUnfinishedSessions() {
         val groups = listOf(Focus.UPPER to 2, Focus.UPPER to 5, Focus.LOWER_OR_FULL to 4, Focus.UNKNOWN to 0)
         val allIds = mutableSetOf<String>()
         for ((focus, effort) in groups) {
-            val history = (1..4).map { i ->
+            val history = (1..7).map { i ->
                 WorkoutSession("session$i", "2026-12-22", focus.name, i * 10L,
                     listOf(WorkoutEntry("Przykład", 1, 8, 20.0, true)), ended = i * 10L + 1, effort = effort)
             }
@@ -38,11 +38,15 @@ class PostStrengthTreadmillVideoTest {
                     if (focus == Focus.UNKNOWN) Focus.LOWER_OR_FULL else Focus.UNKNOWN
                 } else Focus.valueOf(w.title)
             }.id }
-            assertEquals(3, chosen.take(3).distinct().size)
-            assertEquals(chosen.first(), chosen.last())
+            val options = com.example.viewmodel.PostStrengthTreadmillVideo.choicesForSession(history.first(), history) { Focus.valueOf(it.title) }
+            assertTrue(options.size >= 3)
+            assertEquals(options.map { it.id }, chosen.take(options.size))
+            assertEquals(chosen.first(), chosen[options.size])
+            assertTrue(options.all { it.cue.startsWith("Prowadzenie:") })
+            assertTrue(options.none { it.id in setOf("0lTovDFe-VA", "6UcSmZDUPVQ", "fYnA10VmUhA", "AvldXHS4_WE", "8dJ6cG8QH4U", "478TeAxm12g") })
             allIds.addAll(chosen)
         }
-        assertEquals(12, allIds.size)
+        assertEquals(9, allIds.size)
     }
 
     @Test fun videoCuesRespectTheSameInclineAsTheGuidedWalk() {
