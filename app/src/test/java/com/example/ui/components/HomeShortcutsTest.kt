@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -74,18 +78,20 @@ class HomeShortcutsTest {
         var measurementCount = 0
         compose.setContent {
             MojaDietaAiTheme {
-                HomeShortcutBar(
-                    onAddBeverage = { type, ml, _ -> added.add(type to ml) }, onRepeatMeal = { repeatCount++ },
-                    onMeasurement = { measurementCount++ }, onRecipes = {}, onScan = {}, onSport = {},
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeShortcutBar(
+                        onAddBeverage = { type, ml, _ -> added.add(type to ml) }, onRepeatMeal = { repeatCount++ },
+                        onMeasurement = { measurementCount++ }, onRecipes = {}, onScan = {}, onSport = {},
+                    )
+                }
             }
         }
-        compose.onNodeWithTag("home_shortcut_MEASUREMENT").performClick()
-        compose.onNodeWithTag("home_shortcut_REPEAT_MEAL").performClick()
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithText("500 ml").performClick()
+        compose.onNodeWithTag("home_shortcut_MEASUREMENT").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_REPEAT_MEAL").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithText("500 ml").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(added.isEmpty()) }
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf("Woda" to 500), added)
             assertEquals(1, repeatCount)
@@ -97,41 +103,42 @@ class HomeShortcutsTest {
         val added = mutableListOf<Pair<String, Int>>()
         compose.setContent {
             MojaDietaAiTheme {
-                HomeShortcutBar(
-                    onAddBeverage = { type, ml, _ -> added.add(type to ml) },
-                    onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeShortcutBar(
+                        onAddBeverage = { type, ml, _ -> added.add(type to ml) },
+                        onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
+                    )
+                }
             }
         }
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithText("Kawa").performClick()
-        compose.onNodeWithText("150 ml").performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithText("Kawa").performScrollTo().performClick()
+        compose.onNodeWithText("150 ml").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(added.isEmpty()) }
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
 
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithText("Herbata").performClick()
-        compose.onNodeWithTag("home_shortcut_drink_custom").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithText("Herbata").performScrollTo().performClick()
         compose.onNodeWithTag("home_shortcut_drink_amount").performScrollTo().performTextReplacement("0")
         compose.onNodeWithTag("home_shortcut_water_confirm").assertIsNotEnabled()
-        compose.onNodeWithTag("home_shortcut_drink_amount").performTextReplacement("375")
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_drink_amount").performScrollTo().performTextReplacement("375")
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
 
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithTag("home_shortcut_drink_more").performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_drink_more").performScrollTo().performClick()
         compose.onNodeWithText("Sok").performScrollTo().performClick()
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
 
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithTag("home_shortcut_drink_more").performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_drink_more").performScrollTo().performClick()
         compose.onNodeWithText("Inny").performScrollTo().performClick()
         compose.onNodeWithTag("home_shortcut_water_confirm").assertIsNotEnabled()
         compose.onNodeWithTag("home_shortcut_drink_name").performScrollTo().performTextInput("Kompot")
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
 
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithText("Napój zero").performClick()
-        compose.onNodeWithText("Anuluj").performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithText("Napój zero").performScrollTo().performClick()
+        compose.onNodeWithText("Anuluj").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf("Kawa" to 150, "Herbata" to 375, "Sok" to 250, "Kompot" to 250), added)
             val balance = com.example.viewmodel.BeverageBalanceSupport.current(
@@ -149,14 +156,16 @@ class HomeShortcutsTest {
         var attempts = 0
         compose.setContent {
             MojaDietaAiTheme {
-                HomeShortcutBar(
-                    onAddBeverage = { _, _, reportError -> attempts++; reportError("Nie udało się zapisać napoju.") },
-                    onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HomeShortcutBar(
+                        onAddBeverage = { _, _, reportError -> attempts++; reportError("Nie udało się zapisać napoju.") },
+                        onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
+                    )
+                }
             }
         }
-        compose.onNodeWithTag("home_shortcut_WATER").performClick()
-        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_WATER").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performScrollTo().performClick()
         compose.onNodeWithTag("home_shortcut_water_confirm").assertDoesNotExist()
         compose.onNodeWithText("Nie udało się zapisać napoju.").assertExists()
         compose.runOnIdle { assertEquals(1, attempts) }

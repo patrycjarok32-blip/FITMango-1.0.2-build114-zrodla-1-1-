@@ -112,132 +112,124 @@ internal fun HomeShortcutBar(
     var customizing by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
-    var drinkDialog by rememberSaveable { mutableStateOf(false) }
+    var drinkFormOpen by rememberSaveable { mutableStateOf(false) }
     var drinkError by remember { mutableStateOf<String?>(null) }
 
-    HomeShortcutRow(shortcuts, onCustomize = {
-        saveError = false
-        customizing = true
-    }, onShortcut = {
-        when (it) {
-            HomeShortcutAction.WATER -> { drinkError = null; drinkDialog = true }
-            HomeShortcutAction.REPEAT_MEAL -> onRepeatMeal()
-            HomeShortcutAction.MEASUREMENT -> onMeasurement()
-            HomeShortcutAction.RECIPES -> onRecipes()
-            HomeShortcutAction.SCAN -> onScan()
-            HomeShortcutAction.SPORT -> onSport()
-        }
-    })
-    if (customizing) HomeShortcutEditor(
-        current = shortcuts, saving = saving, saveError = saveError,
-        onDismiss = { customizing = false },
-        onSave = { planned ->
-            if (!saving) {
-                saving = true
-                saveError = false
-                scope.launch {
-                    val saved = prefs.save(planned)
-                    saveError = !saved
-                    if (saved) customizing = false
-                    saving = false
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HomeShortcutRow(shortcuts, onCustomize = {
+            saveError = false
+            customizing = true
+        }, onShortcut = {
+            when (it) {
+                HomeShortcutAction.WATER -> { drinkError = null; drinkFormOpen = true }
+                HomeShortcutAction.REPEAT_MEAL -> onRepeatMeal()
+                HomeShortcutAction.MEASUREMENT -> onMeasurement()
+                HomeShortcutAction.RECIPES -> onRecipes()
+                HomeShortcutAction.SCAN -> onScan()
+                HomeShortcutAction.SPORT -> onSport()
+            }
+        })
+        if (customizing) HomeShortcutEditor(
+            current = shortcuts, saving = saving, saveError = saveError,
+            onDismiss = { customizing = false },
+            onSave = { planned ->
+                if (!saving) {
+                    saving = true
+                    saveError = false
+                    scope.launch {
+                        val saved = prefs.save(planned)
+                        saveError = !saved
+                        if (saved) customizing = false
+                        saving = false
+                    }
                 }
-            }
-        },
-    )
-    drinkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    if (drinkDialog) QuickBeverageDialog(
-        onDismiss = { drinkDialog = false },
-        onConfirm = { type, ml ->
-            // Closing before invoking the existing save path prevents repeated confirmation taps.
-            if (drinkDialog) {
-                drinkDialog = false
-                onAddBeverage(type, ml) { drinkError = it }
-            }
-        },
-    )
+            },
+        )
+        drinkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (drinkFormOpen) QuickBeverageForm(
+            onDismiss = { drinkFormOpen = false },
+            onConfirm = { type, ml ->
+                // Closing before invoking the existing save path prevents repeated confirmation taps.
+                if (drinkFormOpen) {
+                    drinkFormOpen = false
+                    onAddBeverage(type, ml) { drinkError = it }
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun QuickBeverageDialog(onDismiss: () -> Unit, onConfirm: (String, Int) -> Unit) {
+private fun QuickBeverageForm(onDismiss: () -> Unit, onConfirm: (String, Int) -> Unit) {
     val common = HydrationBeverageTypes.take(4)
     val presets = listOf(150, 250, 500)
     var type by rememberSaveable { mutableStateOf("Woda") }
     var customType by rememberSaveable { mutableStateOf("") }
     var showMore by rememberSaveable { mutableStateOf(false) }
     var amount by rememberSaveable { mutableStateOf("250") }
-    var customAmount by rememberSaveable { mutableStateOf(false) }
     val ml = amount.toIntOrNull()?.takeIf { it in 1..10000 }
     val name = if (type == "Inny") customType.trim() else type
     val valid = ml != null && name.isNotBlank()
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Dodaj napój") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("Rodzaj napoju", style = MaterialTheme.typography.labelLarge)
-                common.chunked(2).forEach { row ->
+    // Inline form: no modal window that has to resize while typing or showing extra choices.
+    Card(Modifier.fillMaxWidth().testTag("home_shortcut_drink_form")) {
+        Column(Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Dodaj napój", style = MaterialTheme.typography.titleMedium)
+            Text("Rodzaj napoju", style = MaterialTheme.typography.labelLarge)
+            common.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { option ->
+                        FilterChip(selected = type == option, onClick = { type = option },
+                            label = { Text(option) }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            TextButton(onClick = { showMore = !showMore },
+                modifier = Modifier.testTag("home_shortcut_drink_more")) {
+                Text(if (showMore) "Mniej napojów" else "Inne napoje +")
+            }
+            if (showMore) {
+                HydrationBeverageTypes.drop(common.size).chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { option ->
-                            FilterChip(selected = type == option, onClick = { type = option },
+                            FilterChip(selected = type == option, onClick = { type = option; showMore = false },
                                 label = { Text(option) }, modifier = Modifier.weight(1f))
                         }
                     }
                 }
-                TextButton(onClick = { showMore = !showMore },
-                    modifier = Modifier.testTag("home_shortcut_drink_more")) {
-                    Text(if (showMore) "Mniej napojów" else "Inne napoje +")
-                }
-                if (showMore) {
-                    HydrationBeverageTypes.drop(common.size).chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { option ->
-                                FilterChip(selected = type == option, onClick = { type = option; showMore = false },
-                                    label = { Text(option) }, modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                if (type !in common) Text("Wybrano: $type", style = MaterialTheme.typography.bodySmall)
-                if (type == "Inny") OutlinedTextField(customType, { customType = it.take(40) },
-                    label = { Text("Nazwa napoju") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("home_shortcut_drink_name"))
-                Text("Ilość", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    presets.forEach { value ->
-                        FilterChip(
-                            selected = !customAmount && ml == value,
-                            onClick = { amount = value.toString(); customAmount = false },
-                            label = { Text("$value ml") },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                TextButton(onClick = { customAmount = !customAmount; if (!customAmount) amount = "250" },
-                    modifier = Modifier.testTag("home_shortcut_drink_custom")) {
-                    Text(if (customAmount) "Wybierz gotową ilość" else "Inna ilość")
-                }
-                if (customAmount) OutlinedTextField(amount, { next -> if (next.length <= 5 && next.all { it.isDigit() }) amount = next },
-                    label = { Text("Ilość w ml") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = ml == null,
-                    supportingText = { if (ml == null) Text("Podaj 1–10000 ml.") },
-                    modifier = Modifier.fillMaxWidth().testTag("home_shortcut_drink_amount"))
-                Text("Zapis do nawodnienia. Kaloryczne napoje dodaj też do jadłospisu.",
-                    style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = {
-            Button(enabled = valid, onClick = { ml?.let { if (name.isNotBlank()) onConfirm(name, it) } },
-                modifier = Modifier.testTag("home_shortcut_water_confirm")) {
-                Text(if (ml != null) "Dodaj $ml ml" else "Dodaj napój")
+            if (type !in common) Text("Wybrano: $type", style = MaterialTheme.typography.bodySmall)
+            if (type == "Inny") OutlinedTextField(customType, { customType = it.take(40) },
+                label = { Text("Nazwa napoju") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("home_shortcut_drink_name"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                presets.forEach { value ->
+                    FilterChip(
+                        selected = ml == value,
+                        onClick = { amount = value.toString() },
+                        label = { Text("$value ml") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } },
-    )
+            OutlinedTextField(amount, { next -> if (next.length <= 5 && next.all { it.isDigit() }) amount = next },
+                label = { Text("Ilość w ml") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = ml == null,
+                supportingText = { if (ml == null) Text("Podaj 1–10000 ml.") },
+                modifier = Modifier.fillMaxWidth().testTag("home_shortcut_drink_amount"))
+            Text("Zapis do nawodnienia. Kaloryczne napoje dodaj też do jadłospisu.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onDismiss) { Text("Anuluj") }
+                Button(enabled = valid, onClick = { ml?.let { if (name.isNotBlank()) onConfirm(name, it) } },
+                    modifier = Modifier.weight(1f).testTag("home_shortcut_water_confirm")) {
+                    Text(if (ml != null) "Dodaj $ml ml" else "Dodaj napój")
+                }
+            }
+        }
+    }
 }
 
 @Composable
