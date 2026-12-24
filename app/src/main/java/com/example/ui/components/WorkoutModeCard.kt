@@ -37,7 +37,8 @@ fun WorkoutModeCard(
     onPause: (String, Boolean) -> Unit,
     onDiscard: (String) -> Unit,
     onReplaceExercise: (String, String, String) -> Unit,
-    onAskProgressionAi: ((String) -> Unit)? = null
+    onAskProgressionAi: ((String) -> Unit)? = null,
+    onAppendSet: ((String, String, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val progressionDay = remember(date) { runCatching { java.time.LocalDate.parse(date) }.getOrElse { java.time.LocalDate.now() } }
@@ -65,6 +66,7 @@ fun WorkoutModeCard(
         restDeadline = if (seconds > 0) restNow + seconds * 1000L else 0L
     }
     val rest = if (restPaused > 0) restPaused else WorkoutSetSupport.remainingSeconds(restDeadline, restNow)
+    var showAppendOptions by rememberSaveable(active?.id) { mutableStateOf(false) }
     var showFinishConfirmation by rememberSaveable(active?.id) { mutableStateOf(false) }
     var showExitChoice by rememberSaveable(active?.id) { mutableStateOf(false) }
     var showVideo by rememberSaveable { mutableStateOf(false) }
@@ -260,11 +262,13 @@ fun WorkoutModeCard(
             val nextEntry = active.entries.indexOfFirst { it.exercise == selected && !it.done }
             active.entries.getOrNull(nextEntry)?.let { entry ->
                 val prior = priorSets.getOrNull((entry.number - 1).coerceAtLeast(0)) ?: latestSet
+                val lastInSession = active.entries.filter { it.exercise == entry.exercise && it.done && it.number < entry.number }
+                    .maxByOrNull { it.number }
                 var kg by rememberSaveable(active.id, nextEntry, entry.exercise) {
-                    mutableStateOf(if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: "0")
+                    mutableStateOf(lastInSession?.kg?.toString() ?: if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: "0")
                 }
                 var reps by rememberSaveable(active.id, nextEntry, entry.exercise) {
-                    mutableStateOf(prior?.reps?.toString() ?: entry.reps.toString())
+                    mutableStateOf(lastInSession?.reps?.toString() ?: prior?.reps?.toString() ?: entry.reps.toString())
                 }
                 val exerciseEntries = active.entries.filter { it.exercise == entry.exercise }
                 Text("Seria ${entry.number} z ${exerciseEntries.size} • zapisano ${exerciseEntries.count { it.done }}",
@@ -288,6 +292,46 @@ fun WorkoutModeCard(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("workout_save_set")) {
                     Text("Zapisz serię")
                 }
+            }
+            if (onAppendSet != null) {
+                val canAdd = exercises.filter { WorkoutSessionStore.canAppendSet(active, it) }
+                fun appendTo(exercise: String) {
+                    if (!busy && exercise in canAdd) {
+                        onAppendSet(active.id, exercise) {
+                            exerciseIndex = exercises.indexOf(exercise).coerceAtLeast(0)
+                            showAppendOptions = false
+                            showExerciseList = false
+                        }
+                    }
+                }
+                val current = selected?.takeIf { it in canAdd }
+                OutlinedButton(
+                    onClick = { if (current != null) appendTo(current) else showAppendOptions = true },
+                    enabled = !busy && canAdd.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().testTag("workout_add_set"),
+                ) { Text(if (current == null) "+ Dodaj serię" else "+ Dodaj serię do ćwiczenia") }
+                if (current != null && canAdd.any { it != current }) {
+                    TextButton(onClick = { showAppendOptions = true }, enabled = !busy,
+                        modifier = Modifier.testTag("workout_add_set_other")) { Text("Dodaj serię do innego ćwiczenia") }
+                }
+                if (canAdd.isEmpty()) Text("Osiągnięto limit serii w tej sesji.", style = MaterialTheme.typography.bodySmall)
+                if (showAppendOptions) AlertDialog(
+                    onDismissRequest = { showAppendOptions = false },
+                    title = { Text("Do którego ćwiczenia dodać serię?") },
+                    text = {
+                        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                            items(canAdd.size) { i ->
+                                val exercise = canAdd[i]
+                                val count = active.entries.count { it.exercise == exercise }
+                                TextButton(
+                                    onClick = { appendTo(exercise) }, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().testTag("workout_add_set_choice_$i"),
+                                ) { Text("$exercise • dodaj serię ${count + 1}") }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showAppendOptions = false }) { Text("Anuluj") } },
+                )
             }
             if (!allCompleted) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(45, 60, 90).forEach { seconds ->

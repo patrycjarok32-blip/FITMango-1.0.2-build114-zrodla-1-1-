@@ -162,6 +162,13 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }, onSaved)
+    fun appendWorkoutSet(id: String, exercise: String, onSaved: () -> Unit = {}) =
+        editWorkout({ sessions ->
+            val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
+                ?: error("Brak aktywnego treningu.")
+            val updated = WorkoutSessionStore.appendSet(active, exercise)
+            sessions.map { if (it.id == id) updated else it }
+        }, onSaved)
     fun setWorkoutPaused(id: String, paused: Boolean, onSaved: () -> Unit = {}) =
         editWorkout({ sessions ->
             val now = System.currentTimeMillis()

@@ -75,4 +75,27 @@ class WorkoutHistoryPersistenceTest {
         assertEquals("safe", WorkoutSessionStore.read(context).single().id)
     }
 
+    @Test fun additionalSetPreservesOriginalIndexesAndPersistsOnlyInActiveSession() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("FITMangoUsability", 0).edit().clear().commit()
+        val past = sample("past", 20.0)
+        val active = sample("active", 42.5).copy(ended = 0, plannedSessionId = "legs", entries = listOf(
+            WorkoutEntry("Squat", 1, 9, 42.5, true), WorkoutEntry("Squat", 2, 8, 40.0, true),
+            WorkoutEntry("Hip thrust", 1, 10, 15.0, false)))
+        WorkoutSessionStore.write(context, listOf(past, active))
+        val extra = WorkoutSessionStore.appendSet(active, "Squat")
+        assertEquals(active.entries, extra.entries.take(active.entries.size))
+        assertEquals(WorkoutEntry("Squat", 3, 8, 40.0, false), extra.entries.last())
+        assertEquals(active.plannedSessionId, extra.plannedSessionId)
+        assertEquals(active.date, extra.date)
+        WorkoutSessionStore.write(context, listOf(past, extra))
+        assertEquals(listOf(past, extra), WorkoutSessionStore.read(context))
+        assertEquals(listOf(past, active), WorkoutSessionStore.restorePoint(context))
+        assertEquals(extra, WorkoutSessionStore.read(context).last())
+        assertThrows(IllegalArgumentException::class.java) { WorkoutSessionStore.appendSet(past, "Squat") }
+        assertThrows(IllegalArgumentException::class.java) { WorkoutSessionStore.appendSet(extra, "Nie istnieje") }
+        val capped = active.copy(entries = (1..12).map { WorkoutEntry("Squat", it, 8, 40.0, true) })
+        assertFalse(WorkoutSessionStore.canAppendSet(capped, "Squat"))
+        assertThrows(IllegalArgumentException::class.java) { WorkoutSessionStore.appendSet(capped, "Squat") }
+    }
 }

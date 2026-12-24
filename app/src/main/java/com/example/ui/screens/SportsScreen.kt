@@ -965,7 +965,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         onPause = { id, paused -> sports.setWorkoutPaused(id, paused) { saved() } },
                         onDiscard = { id -> sports.discardWorkout(id) { saved() } },
                         onReplaceExercise = { id, old, new -> sports.replaceWorkoutExercise(id, old, new) { saved() } },
-                        onAskProgressionAi = onAskProgressionAi)
+                        onAskProgressionAi = onAskProgressionAi,
+                        onAppendSet = { id, exercise, onSaved -> sports.appendWorkoutSet(id, exercise) { onSaved(); saved() } })
                 }
             }
         }

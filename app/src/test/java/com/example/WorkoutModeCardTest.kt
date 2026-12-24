@@ -201,4 +201,57 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill_dismiss").performScrollTo().performClick()
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
     }
+    @Test fun addsAdditionalSeriesToCompletedExerciseAndAfterAllSeriesWithoutChangingPlan() {
+        val day = "2026-12-04"
+        val plan = SportPlan(day, "LEGS", false, listOf(
+            PlannedExercise("Goblet squat", 1, 8, 90), PlannedExercise("Glute bridge", 1, 10, 60)
+        ), sessionId = "legs")
+        var session by mutableStateOf(WorkoutSession("legs-session", day, "LEGS", System.currentTimeMillis(),
+            listOf(WorkoutEntry("Goblet squat", 1, 8, 15.0, true),
+                WorkoutEntry("Glute bridge", 1, 10, 10.0, false)), plannedSessionId = plan.sessionId))
+        var appended = 0
+        var savedIndex = -1
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutModeCard(day, plan, listOf(session), SportsData(plans = listOf(plan)), busy = false,
+                            onStart = {}, onEntry = { _, index, reps, kg, done, onSaved ->
+                                savedIndex = index
+                                session = session.copy(entries = session.entries.mapIndexed { i, entry ->
+                                    if (i == index) entry.copy(reps = reps, kg = kg, done = done) else entry
+                                })
+                                onSaved()
+                            }, onFinish = { _, _, _ -> }, onPause = { _, _ -> }, onDiscard = {},
+                            onReplaceExercise = { _, _, _ -> }, onAppendSet = { id, exercise, onSaved ->
+                                check(id == session.id)
+                                session = com.example.viewmodel.WorkoutSessionStore.appendSet(session, exercise)
+                                appended++
+                                onSaved()
+                            })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("workout_add_set_other").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_add_set_choice_0").performClick()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 1 z 3 serii")
+        compose.onNodeWithText("Seria 2 z 2 • zapisano 1").assertExists()
+        compose.runOnIdle {
+            check(appended == 1 && session.entries.last().exercise == "Goblet squat")
+            check(!session.entries.last().done && plan.exercises.all { it.sets == 1 })
+        }
+        compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
+        compose.runOnIdle { check(savedIndex == 2 && session.entries.last().done) }
+        compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 3 z 3 serii")
+        compose.onNodeWithTag("workout_add_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_add_set_choice_1").performClick()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 3 z 4 serii")
+        compose.onNodeWithText("Seria 2 z 2 • zapisano 1").assertExists()
+        compose.runOnIdle { check(appended == 2 && !session.entries.last().done && session.entries.last().exercise == "Glute bridge") }
+        compose.onNodeWithTag("workout_add_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_saved_set_count").assertTextEquals("Zapisano 3 z 5 serii")
+        compose.runOnIdle { check(appended == 3 && session.entries.last().number == 3 && !session.entries.last().done) }
+    }
 }

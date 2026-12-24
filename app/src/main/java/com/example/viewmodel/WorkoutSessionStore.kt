@@ -120,6 +120,21 @@ object WorkoutSessionStore {
         }
         return imported.size
     }
+    /** Append an unfinished row without shifting the indexes of any existing saved series.
+     * This affects the active session only, never the training template or the finalized history. */
+    fun canAppendSet(session: WorkoutSession, exercise: String): Boolean {
+        val matching = session.entries.filter { it.exercise == exercise }
+        return session.ended == 0L && session.entries.size < 360 &&
+            matching.isNotEmpty() && matching.maxOf { it.number } < 12
+    }
+    fun appendSet(session: WorkoutSession, exercise: String): WorkoutSession {
+        require(session.ended == 0L) { "Brak aktywnego treningu." }
+        require(canAppendSet(session, exercise)) { "Nie można dodać więcej serii do tego ćwiczenia (maks. 12)." }
+        val matching = session.entries.filter { it.exercise == exercise }
+        val latest = matching.filter { it.done }.maxByOrNull { it.number } ?: matching.maxBy { it.number }
+        return session.copy(entries = session.entries + latest.copy(number = matching.maxOf { it.number } + 1, done = false))
+    }
+
     fun create(plan: SportPlan, date: String, now: Long = System.currentTimeMillis()): WorkoutSession {
         require(!plan.rest && plan.exercises.isNotEmpty())
         return WorkoutSession(UUID.randomUUID().toString(), date, plan.title, now,
