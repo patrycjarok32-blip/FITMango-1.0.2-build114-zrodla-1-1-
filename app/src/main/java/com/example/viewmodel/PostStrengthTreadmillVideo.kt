@@ -1,6 +1,6 @@
 package com.example.viewmodel
 
-/** Public, curated alternatives; selection is local and no session details go to YouTube. */
+/** Public, curated alternatives; selection is local. The optional search uses only generic class keywords. */
 internal object PostStrengthTreadmillVideo {
     data class Film(val id: String, val title: String, val cue: String) {
         val url get() = "https://www.youtube.com/watch?v=$id"
@@ -29,18 +29,54 @@ internal object PostStrengthTreadmillVideo {
     private val incline = Film("24pKwdm3PfQ", "20 min · zmiany nachylenia (TreadChic)",
         "Prowadzenie: marsz z podjazdami. Nie kopiuj wysokich nachyleń ani dodatkowych ćwiczeń.")
 
+    private val intervalBeginner = Film("nYeDVELkWao", "20 min · łagodne interwały (TreadChic)",
+        "Prowadzenie: zmiany tempa i nachylenia. Ogranicz podjazdy do limitu aplikacji.")
+    private val kaleigh = Film("P60arPLei6Q", "20 min · interwały marszu (Kaleigh • TRG)",
+        "Prowadzenie: krótkie szybsze odcinki i odpoczynek. Zostań w wygodnym tempie.")
+    private val introIncline = Film("HO4Qok-i844", "20 min + rozgrzewka i schłodzenie · podjazdy (Sunny • Sydney)",
+        "Prowadzenie: kolejne grupy interwałów. Ustaw mniejsze nachylenie niż w filmie.")
+    private val inclineWalk = Film("yWLJhLKywW0", "20 min + rozgrzewka i schłodzenie · podjazdy (TreadChic)",
+        "Prowadzenie: marsz z podjazdami; ogranicz nachylenie do sugestii aplikacji.")
+    private val easyZone = Film("PwKT4hUJSQc", "Film 30 min · spokojny marsz (Sunny • Sydney)",
+        "Prowadzenie: marsz w równym tempie. Wybierz pierwsze ok. 15 min, potem 5 min spokojnego schłodzenia.")
+    private val shortIncline = Film("e4-eeyn3yzo", "15 min · marsz z podjazdami (Sunny • Eloisa)",
+        "Prowadzenie: krótka sesja marszu; jeśli chcesz, zakończ pięcioma minutami spokojnego schłodzenia.")
+    private val walkRunHills = Film("qOsYWnbDBEc", "20 min · marsz/bieg z nachyleniem (TreadChic)",
+        "Prowadzenie: odcinki marszu i biegu. Zamiast biegu wybierz marsz.")
+    private val walkJog = Film("knGgBWtfrvs", "Ok. 20 min · marsz/trucht (IBX • Rachael)",
+        "Prowadzenie: marsz i lekki trucht. Zamień trucht na marsz.")
+    private val walkRun = Film("qR4BTLwSKMs", "20 min · interwały dla początkujących (IBX • Rachael)",
+        "Prowadzenie: marsz i bieg. W każdym odcinku pozostań przy marszu.")
+    private val walkingBlocks = Film("l0CFbOeFB8I", "Film 26 min · bloki marszu (IBX • Rachael)",
+        "Prowadzenie: dwa bloki marszu z przerwą. Wybierz ok. 15 min, potem 5 min spokojnego schłodzenia.")
+    private val hillsLong = Film("Nqwvb_2fZ8o", "Film 30 min · marsz z podjazdami (TreadChic)",
+        "Prowadzenie: marsz z podjazdami. Wybierz ok. 15 min, potem 5 min spokojnego schłodzenia.")
+
     // Overlap is intentional. No scenic walks. Higher-incline videos are excluded after heavy,
     // unrated, unknown-focus or lower-body workouts.
-    private val recovery = listOf(brittany, lunch, flat)
-    private val legs = listOf(lunch, brittany, sydney, flat)
-    private val steady = listOf(sydney, flat, james, lunch)
-    private val hills = listOf(rachael, lunch, mara, example, incline)
+    private val recovery = listOf(brittany, lunch, flat, easyZone, intervalBeginner, kaleigh)
+    private val legs = listOf(lunch, brittany, sydney, flat, intervalBeginner, easyZone, kaleigh)
+    private val steady = listOf(sydney, flat, james, lunch, kaleigh, intervalBeginner, easyZone, brittany, walkJog, walkRun)
+    private val hills = listOf(rachael, lunch, mara, example, incline, intervalBeginner, introIncline, inclineWalk, shortIncline, walkRunHills, walkingBlocks, hillsLong, walkJog, walkRun)
 
     private fun pool(focus: PostStrengthTreadmill.Focus, effort: Int): List<Film> = when {
         effort !in 1..7 || focus == PostStrengthTreadmill.Focus.UNKNOWN -> recovery
         focus == PostStrengthTreadmill.Focus.LOWER_OR_FULL -> legs
         effort <= 3 -> hills
         else -> steady
+    }
+
+    val catalogSize: Int get() = (recovery + legs + steady + hills).distinctBy { it.id }.size
+
+    /** An explicit extra search, not a claim that individual search results are vetted.
+     * Only broad walking-class keywords are shared; no session details or personal data. */
+    fun searchUrl(focus: PostStrengthTreadmill.Focus, effort: Int): String {
+        val query = when (pool(focus, effort)) {
+            recovery, legs -> "20 minute easy treadmill walking workout follow along trainer no running no incline"
+            hills -> "20 minute beginner incline treadmill walking follow along trainer no running"
+            else -> "20 minute low impact treadmill walking intervals follow along trainer no running"
+        }
+        return "https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(query, "UTF-8")
     }
 
     fun select(focus: PostStrengthTreadmill.Focus, effort: Int): Film = pool(focus, effort).first()

@@ -176,6 +176,8 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min + schłodzenie · marsz z trenerką (TreadChic)")
         compose.onNodeWithTag("post_strength_treadmill_video_open").performScrollTo().performClick()
         compose.runOnIdle { check(opened.last() == "https://www.youtube.com/watch?v=odFf2WLrO9I") }
+        compose.onNodeWithTag("post_strength_treadmill_video_search").performScrollTo().performClick()
+        compose.runOnIdle { check(opened.last().startsWith("https://www.youtube.com/results?search_query=")) }
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.onNodeWithText("Ustaw limit nachylenia").performScrollTo().performClick()
         compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }

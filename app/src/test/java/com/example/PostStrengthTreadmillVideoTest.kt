@@ -23,7 +23,7 @@ class PostStrengthTreadmillVideoTest {
         val groups = listOf(Focus.UPPER to 2, Focus.UPPER to 5, Focus.LOWER_OR_FULL to 4, Focus.UNKNOWN to 0)
         val allIds = mutableSetOf<String>()
         for ((focus, effort) in groups) {
-            val history = (1..7).map { i ->
+            val history = (1..16).map { i ->
                 WorkoutSession("session$i", "2026-12-22", focus.name, i * 10L,
                     listOf(WorkoutEntry("Przykład", 1, 8, 20.0, true)), ended = i * 10L + 1, effort = effort)
             }
@@ -39,14 +39,15 @@ class PostStrengthTreadmillVideoTest {
                 } else Focus.valueOf(w.title)
             }.id }
             val options = com.example.viewmodel.PostStrengthTreadmillVideo.choicesForSession(history.first(), history) { Focus.valueOf(it.title) }
-            assertTrue(options.size >= 3)
+            assertTrue(options.size >= 6)
             assertEquals(options.map { it.id }, chosen.take(options.size))
             assertEquals(chosen.first(), chosen[options.size])
             assertTrue(options.all { it.cue.startsWith("Prowadzenie:") })
             assertTrue(options.none { it.id in setOf("0lTovDFe-VA", "6UcSmZDUPVQ", "fYnA10VmUhA", "AvldXHS4_WE", "8dJ6cG8QH4U", "478TeAxm12g") })
             allIds.addAll(chosen)
         }
-        assertEquals(9, allIds.size)
+        assertEquals(20, allIds.size)
+        assertEquals(20, com.example.viewmodel.PostStrengthTreadmillVideo.catalogSize)
     }
 
     @Test fun videoCuesRespectTheSameInclineAsTheGuidedWalk() {
@@ -61,4 +62,20 @@ class PostStrengthTreadmillVideoTest {
         assertTrue(select(Focus.LOWER_OR_FULL, 8).cueForPlan(hard.withInclineLimit(12)).contains("1%"))
     }
 
+    @Test fun externalSearchUsesOnlyGenericWalkingKeywordsAndDistinguishesIntensity() {
+        val support = com.example.viewmodel.PostStrengthTreadmillVideo
+        val gentle = support.searchUrl(Focus.LOWER_OR_FULL, 5)
+        val hard = support.searchUrl(Focus.UPPER, 9)
+        val steady = support.searchUrl(Focus.UPPER, 5)
+        val hills = support.searchUrl(Focus.UPPER, 3)
+        assertEquals(gentle, hard)
+        assertEquals(gentle, support.searchUrl(Focus.UNKNOWN, 0))
+        assertEquals(3, setOf(gentle, steady, hills).size)
+        for (url in listOf(gentle, steady, hills)) {
+            assertTrue(url.startsWith("https://www.youtube.com/results?search_query="))
+            assertTrue(url.contains("walking") && url.contains("trainer") && url.contains("no+running"))
+        }
+        assertTrue(gentle.contains("no+incline"))
+        assertTrue(hills.contains("incline+treadmill"))
+    }
 }

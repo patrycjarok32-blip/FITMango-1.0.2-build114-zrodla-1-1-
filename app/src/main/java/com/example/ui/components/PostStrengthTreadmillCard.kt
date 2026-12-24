@@ -74,6 +74,8 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
             } else {
                 if (ownWalk == null) {
                     Text("Cardio z trenerem na YouTube", style = MaterialTheme.typography.titleSmall)
+                    Text("${PostStrengthTreadmillVideo.catalogSize} treningów w bibliotece · ${films.size} pasuje do tej sesji",
+                        style = MaterialTheme.typography.bodySmall)
                     Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
                     Text(video.cueForPlan(plan), style = MaterialTheme.typography.bodySmall)
                     Button(
@@ -84,7 +86,15 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                         onClick = { filmIndex = (filmIndex + 1) % films.size; videoOpenFailed = false },
                         modifier = Modifier.testTag("post_strength_treadmill_video_next"),
                     ) { Text("Inny dopasowany trening (${filmIndex % films.size + 1}/${films.size})") }
-                    Text("Film i marsz w aplikacji to dwie alternatywy. Bieżnię ustawiasz ręcznie.",
+                    TextButton(
+                        onClick = { videoOpenFailed = runCatching {
+                            uriHandler.openUri(PostStrengthTreadmillVideo.searchUrl(focus, workout.effort))
+                        }.isFailure },
+                        modifier = Modifier.testTag("post_strength_treadmill_video_search"),
+                    ) { Text("Szukaj więcej podobnych na YouTube") }
+                    Text("Dodatkowe wyniki YouTube sprawdź przed startem. Film i marsz w aplikacji to alternatywy.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("Bieżnię ustawiasz ręcznie.",
                         style = MaterialTheme.typography.bodySmall)
                     if (videoOpenFailed) Text("Nie udało się otworzyć YouTube. Nadal możesz użyć marszu w aplikacji.",
                         style = MaterialTheme.typography.bodySmall)
