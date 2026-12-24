@@ -23,9 +23,9 @@ internal object RecompositionSupport {
     fun build(today: LocalDate, range: Int, goalChanged: String?, weights: List<WeightLogEntity>,
               measurements: List<BodyMeasurementEntity>, days: List<HabitDay>,
               confirmations: List<EnergyConfirmation>, sports: SportsData,
-              settings: EffectsSettings): RecompositionReport {
+              settings: EffectsSettings, analysisFloor: LocalDate? = null): RecompositionReport {
         require(range in listOf(14, 30, 90))
-        val start = maxOf(today.minusDays(range - 1L),
+        val start = maxOf(analysisFloor ?: LocalDate.MIN, today.minusDays(range - 1L),
             goalChanged?.let { ReductionPhaseSupport.date(it) }?.takeIf { it <= today } ?: today.minusDays(range - 1L))
         fun inside(raw: String) = ReductionPhaseSupport.date(raw)?.let { it in start..today } == true
         val weight = EffectsSupport.weightPoints(weights, measurements)

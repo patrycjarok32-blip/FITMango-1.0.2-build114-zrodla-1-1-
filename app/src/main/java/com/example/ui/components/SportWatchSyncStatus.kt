@@ -27,18 +27,18 @@ internal fun SportWatchSyncStatus(
     val latest = sync.latest
     // A tap is only a request. Play once when the exact association is in the saved data.
     var requestedLink by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val match = sync.matchedPlan
+    val match = sync.target
     val playSavedLink = latest != null && match != null &&
-        requestedLink == (match.sessionId to latest.id) &&
-        data.linkedActivities[match.sessionId] == latest.id
-    LaunchedEffect(busy, data.linkedActivities) {
+        requestedLink == (match.key to latest.id) &&
+        (data.linkedActivities[match.key] == latest.id || match.workoutId?.let { data.linkedWorkouts[it] } == latest.id)
+    LaunchedEffect(busy, data.linkedActivities, data.linkedWorkouts) {
         if (!busy && !playSavedLink) requestedLink = null
     }
     val status = when {
         latest != null -> {
             val label = SportSessionPresentation.label(latest)
             val day = Instant.parse(latest.start).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM"))
-            val plan = sync.matchedPlan
+            val plan = sync.target
             "$label ($day)" + if (plan == null) " · Niepowiązana z planem" else ""
         }
         sync.lastRead != null -> "Brak treningów w ostatnim odczycie."

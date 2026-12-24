@@ -7,6 +7,7 @@ internal data class SportWatchSync(
     val latest: SportSession?,
     val matchedPlan: SportPlan?,
     val canLink: Boolean,
+    val target: PlannedActivityMatching.LinkTarget? = null,
 )
 
 internal object SportWatchSyncSupport {
@@ -21,7 +22,8 @@ internal object SportWatchSyncSupport {
         }
         val latest = ActivityRecoverySupport.unique(imported).maxByOrNull { Instant.parse(it.start) }
         val matched = latest?.let { PlannedActivityMatching.planForRecord(it, data) }
+        val target = latest?.let { PlannedActivityMatching.targetForRecord(it, data, workouts) }
         return SportWatchSync(lastRead, latest, matched,
-            latest != null && matched == null && PlannedActivityMatching.linkOptions(latest, data, workouts).isNotEmpty())
+            latest != null && target == null && PlannedActivityMatching.linkTargets(latest, data, workouts).isNotEmpty(), target)
     }
 }

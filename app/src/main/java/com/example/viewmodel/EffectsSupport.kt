@@ -14,7 +14,8 @@ data class WeightPoint(val date: String, val kg: Double)
 data class EffectsReport(val points: List<WeightPoint>, val trendKgWeek: Double?, val completeDays: Int, val confirmedDays: Int,
     val partialDays: Int, val loggedDays: Int, val periodDays: Int, val meanCalories: Double?, val meanProtein: Double?,
     val maintenance: Double?, val referenceIntake: Double?, val waistChange: Double?, val proposedDelta: Int?, val summary: String,
-    val reasons: String, val weeklyText: String, val strengthText: String, val wellbeingText: String, val calibratedTdee: Double? = null, val calibrationDays: Int = 0, val tdee28: Double? = null, val tdee90: Double? = null, val cycleComparison: String = "", val cycleChart: List<CycleChartPoint> = emptyList())
+    val reasons: String, val weeklyText: String, val strengthText: String, val wellbeingText: String, val calibratedTdee: Double? = null, val calibrationDays: Int = 0, val tdee28: Double? = null, val tdee90: Double? = null, val cycleComparison: String = "", val cycleChart: List<CycleChartPoint> = emptyList(),
+    val analysisFloor: LocalDate? = null)
 
 object EffectsSupport {
     const val KEY = "effects_v1"
@@ -90,14 +91,18 @@ object EffectsSupport {
 
     fun analyze(weights: List<WeightLogEntity>, measurements: List<BodyMeasurementEntity>, days: List<HabitDay>,
         confirmations: List<EnergyConfirmation>, profile: UserProfileEntity?, sports: SportsData, settings: EffectsSettings,
-        today: LocalDate, range: Int, energySettings: EnergyProfileSettings? = null): EffectsReport {
+        today: LocalDate, range: Int, energySettings: EnergyProfileSettings? = null, analysisFloor: LocalDate? = null): EffectsReport {
         require(range in listOf(7, 14, 30, 90))
         val weekly = range == 7
-        val start = today.minusDays(if (weekly) 7L else range - 1L).toString()
+        val startDate = maxOf(today.minusDays(if (weekly) 7L else range - 1L),
+            analysisFloor ?: LocalDate.MIN)
+        val start = startDate.toString()
         val end = (if (weekly) today.minusDays(1) else today).toString()
-        val periodDays = if (weekly) 7 else range - 1
+        val periodDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, today).toInt().coerceAtLeast(0)
+        val paused = analysisFloor != null && analysisFloor > today
+        fun afterBreak(date: String) = analysisFloor == null || runCatching { LocalDate.parse(date) >= analysisFloor }.getOrDefault(false)
         val normalizedMeasurements = measurements.mapNotNull { row -> normalizedDate(row.date)?.let { row.copy(date = it) } }
-        val merged = weightPoints(weights, measurements).associateBy { it.date }
+        val merged = weightPoints(weights, measurements).filter { afterBreak(it.date) }.associateBy { it.date }
         val points = merged.values.filter { it.date in start..end }.sortedBy { it.date }
         val trend = trend(points)
         val logged = days.distinctBy { it.date }.filter { it.date >= start && it.date <= end && it.date < today.toString() && it.meals.isNotEmpty() }
@@ -119,6 +124,8 @@ object EffectsSupport {
         val waistChange = if (waist.size >= 2) (waist.last().waistCm - waist.first().waistCm).toDouble() else null
         val goal = profile?.goal ?: "Utrzymanie"
         val state = when {
+            paused -> "Przerwa od diety • nie oceniamy teraz efektów."
+            periodDays == 0 -> "Nowy etap • jeszcze nie ma zakończonych dni do oceny."
             goal == "Rekompozycja" -> "Rekompozycja: zmiana masy sama nie określa postępów. Porównaj obwody i porównywalne serie siłowe."
             trend == null -> "Za mało pomiarów do oceny trendu."
             goal == "Redukcja" -> if (trend < 0) "Trend wagi jest spadkowy." else "Nie widać spadkowego trendu wagi w tym okresie."
@@ -129,7 +136,7 @@ object EffectsSupport {
         }
         val recentChange = listOfNotNull(settings.lastAdjustment, settings.goalChanged).any { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(it), today) < 21 }
         val bmi = if (profile != null && profile.heightCm > 0) mass / (profile.heightCm / 100.0).let { it * it } else 0.0
-        val rawDelta = if (goal == "Rekompozycja" || !strong || recentChange || profile == null || maintenance == null || profile.age < 18 || bmi < 18.5) null else when {
+        val rawDelta = if (paused || periodDays < 21 || goal == "Rekompozycja" || !strong || recentChange || profile == null || maintenance == null || profile.age < 18 || bmi < 18.5) null else when {
             goal == "Redukcja" && bmi >= 25.0 && trend!! >= -mass * .001 && profile.targetCalories - 100 >= maxOf(1500.0, maintenance * .8) -> -100
             goal == "Redukcja" && trend!! < -mass * .01 -> 100
             goal == "Budowanie masy" && trend!! <= mass * .001 && profile.targetCalories + 100 <= maintenance * 1.15 -> 100
@@ -137,10 +144,12 @@ object EffectsSupport {
             goal != "Redukcja" && goal != "Budowanie masy" && trend!! < -mass * .0015 -> 100
             else -> null
         }
-        val recentNotes = settings.wellbeing.filter { it.date >= today.minusDays(6).toString() && it.date <= end }
+        val recentNotes = settings.wellbeing.filter { afterBreak(it.date) && it.date >= today.minusDays(6).toString() && it.date <= end }
         val caution = recentNotes.size >= 3 && (recentNotes.map { it.hunger }.average() >= 4 || recentNotes.map { it.energy }.average() <= 2)
         val delta = rawDelta?.takeIf { energySettings?.individualPlan != true && profile != null && profile.targetCalories + it >= profile.targetProtein * 4 + profile.targetFat * 9 && !(it < 0 && caution) }
         val reason = when {
+            paused -> "Dni przerwy nie wymagają zatwierdzenia i nie wchodzą do analizy ani korekty kalorii."
+            analysisFloor != null && periodDays < 21 -> "Po przerwie zbieramy nowe dane z bieżącego etapu, bez porównania przez przerwę."
             goal == "Rekompozycja" -> "Nie proponujemy korekt kalorii z samej wagi przy rekompozycji. Oceń obwody, siłę, jedzenie i regenerację; zmiany zatwierdzasz w Profilu."
             energySettings?.individualPlan == true -> "Tryb indywidualny: nie proponujemy automatycznych celów ani korekt kalorii. Trend i zapisane pomiary pozostają dostępne."
             recentChange -> "Po zmianie celu lub zatwierdzonej korekcie czekamy co najmniej 21 dni na dalszą ocenę."
@@ -154,7 +163,8 @@ object EffectsSupport {
         val lastWeek = complete.filter { it.date >= today.minusDays(7).toString() }
         val prevWeek = complete.filter { it.date >= today.minusDays(14).toString() && it.date < today.minusDays(7).toString() }
         fun avg(rows: List<HabitDay>) = if (rows.isEmpty()) "brak danych" else "${rows.map { it.calories }.average().toInt()} kcal (${rows.size} dni)"
-        val weeklyText = "Ostatnie 7 zakończonych dni: ${avg(lastWeek)}." + (if (weekly) "" else " Poprzednie 7: ${avg(prevWeek)}.") + "\nCo działa: ${if (complete.isNotEmpty()) "masz ${complete.size} kompletnych, zatwierdzonych zapisów." else "zacznij od regularnych zapisów."}\nCo sprawdzić: ${confirmed.count { !it.nutritionComplete }} zatwierdzonych dni z szacunkowymi wartościami odżywczymi; ${logged.size - confirmed.size} zapisanych dni bez aktualnego zatwierdzenia."
+        val weeklyText = if (paused) "Przerwa od diety • brak obowiązku zatwierdzania dni."
+            else "Ostatnie 7 zakończonych dni: ${avg(lastWeek)}." + (if (weekly) "" else " Poprzednie 7: ${avg(prevWeek)}.") + "\nCo działa: ${if (complete.isNotEmpty()) "masz ${complete.size} kompletnych, zatwierdzonych zapisów." else "zacznij od regularnych zapisów."}\nCo sprawdzić: ${confirmed.count { !it.nutritionComplete }} zatwierdzonych dni z szacunkowymi wartościami odżywczymi; ${logged.size - confirmed.size} zapisanych dni bez aktualnego zatwierdzenia."
         val comparisons = sports.sets.filter { it.date in start..end }.groupBy { it.exercise.trim().lowercase() }.mapNotNull { (_, sets) ->
             val dates = sets.map { it.date }.distinct().sorted(); if (dates.size < 2) null else {
                 val old = sets.filter { it.date == dates[dates.lastIndex - 1] }.maxWith(compareBy<SportSet> { it.kg }.thenBy { it.reps })
@@ -171,14 +181,16 @@ object EffectsSupport {
         val calibrationStart = today.minusDays(14).toString()
         val calibrationEnd = today.minusDays(1).toString()
         val calibrationWeights = merged.values.filter { it.date in calibrationStart..calibrationEnd }.sortedBy { it.date }
-        val calibrationFood = days.distinctBy { it.date }.filter { it.date in calibrationStart..calibrationEnd && it.meals.isNotEmpty() && it.nutritionComplete && it.calories > 0 && WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }
-        val calibrated = calibrateTdee(calibrationWeights, calibrationFood.map { it.calories.toDouble() }, today)
+        val calibrationFood = days.distinctBy { it.date }.filter { afterBreak(it.date) && it.date in calibrationStart..calibrationEnd && it.meals.isNotEmpty() && it.nutritionComplete && it.calories > 0 && WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }
+        val calibrated = if (analysisFloor == null || analysisFloor <= today.minusDays(14))
+            calibrateTdee(calibrationWeights, calibrationFood.map { it.calories.toDouble() }, today) else null
         fun longer(window: Int): Double? {
+            if (analysisFloor != null && analysisFloor > today.minusDays(window.toLong())) return null
             val startDate = today.minusDays(window.toLong()).toString()
             val food = days.distinctBy { it.date }.filter { it.date in startDate..calibrationEnd && it.meals.isNotEmpty() && it.nutritionComplete && it.calories > 0 && WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }
             return calibrateTdee(merged.values.toList(), food.map { it.calories.toDouble() }, today, window)
         }
         return EffectsReport(points, trend, complete.size, confirmed.size, logged.count { !it.nutritionComplete }, logged.size, periodDays, mean, protein,
-            maintenance, reference, waistChange, delta, state, reason, weeklyText, if (comparisons.isEmpty()) "Potrzebne wyniki tego samego ćwiczenia z co najmniej dwóch dat." else comparisons.joinToString("\n"), wellbeing, calibrated, calibrationFood.size, longer(28), longer(90), CycleProgressSupport.compare(settings.cycleStarts, merged.values.toList(), today), ConsultationSeries.cycle(settings.cycleStarts, merged.values.toList(), today))
+            maintenance, reference, waistChange, delta, state, reason, weeklyText, if (comparisons.isEmpty()) "Potrzebne wyniki tego samego ćwiczenia z co najmniej dwóch dat." else comparisons.joinToString("\n"), wellbeing, calibrated, calibrationFood.size, longer(28), longer(90), CycleProgressSupport.compare(settings.cycleStarts, merged.values.toList(), today), ConsultationSeries.cycle(settings.cycleStarts, merged.values.toList(), today), analysisFloor)
     }
 }

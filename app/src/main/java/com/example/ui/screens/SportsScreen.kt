@@ -168,8 +168,11 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     val graphics by produceState<List<SportGraphicDay>>(emptyList(), data, today) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.days(data, start, now) }
     }
-    val reportNumbers by produceState<SportsReportNumbers?>(null, data, foodDays, confirmations, today) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.report(data, foodDays, confirmations, today, now) }
+    val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val dietPhases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
+    val dietFloor = DietBreak.analysisFloor(dietBreaks, today, dietPhases)
+    val reportNumbers by produceState<SportsReportNumbers?>(null, data, foodDays, confirmations, today, dietFloor) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.report(data, foodDays, confirmations, today, now, analysisFloor = dietFloor) }
     }
     // Compare completed weekdays only. Today's partial data is displayed separately.
     val completed by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start, today.minusDays(1), now) } }
@@ -360,6 +363,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     activitySection = "training"; trainingPage = "session"; workoutDate = active.date
                     openWorkoutFocus(active.id)
                 },
+                onUnlinkActivity = { key -> sports.unlinkRecordedActivity(key) { saved() } },
                 onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } })
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
@@ -729,7 +733,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         Text("Brak zapisanych aktywności na ten dzień. Sprawdź synchronizację Health Connect.",
                             style = MaterialTheme.typography.bodySmall)
                     } else {
-                        SportWatchActivities(healthDaySessions, data, workouts, busy) { planId, recordId ->
+                        SportWatchActivities(healthDaySessions, data, workouts, busy,
+                            onUnlink = { key -> sports.unlinkRecordedActivity(key) { saved() } }) { planId, recordId ->
                             sports.linkRecordedActivity(planId, recordId) { saved() }
                         }
                     }
@@ -758,7 +763,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             }
                         }
                         val linkedId = data.linkedActivities[plan.sessionId]
-                        val linkedRecord = PlannedActivityMatching.match(plan, data)
+                        val linkedRecord = PlannedActivityMatching.selectedRecord(plan, data, workouts)
                         if (chosen) Text(MangoWorkoutInsights.plannedStatus(plan, data, workouts),
                             color = LeafGreen, style = MaterialTheme.typography.labelMedium)
                         if (chosen && linkedRecord != null) {
@@ -767,6 +772,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             if (linkedId != null) TextButton(enabled = !busy, onClick = {
                                 sports.unlinkRecordedActivity(plan.sessionId) { saved() }
                             }) { Text("Cofnij powiązanie") }
+                        }
+                        if (chosen && !plan.rest) PlanWatchLinkAction(plan, data, workouts, busy) { key, record ->
+                            sports.linkRecordedActivity(key, record) { saved() }
                         }
                         if (chosen && !plan.rest && linkedRecord == null) {
                             Text(if (plan.category == "Siłowy") "Rozpoczęcie i zapis serii znajdziesz w karcie treningu poniżej."
@@ -1390,14 +1398,14 @@ private fun WeeklyReportWithGuidance(viewModel: DietaViewModel, numbers: SportsR
     val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
     val body by viewModel.bodyMeasurements.collectAsStateWithLifecycle()
     val revision by viewModel.usability.revision.collectAsStateWithLifecycle()
-    val guidance by produceState<WeeklyGuidance?>(null, numbers.until, numbers.approved, weights, body, revision) {
+    val guidance by produceState<WeeklyGuidance?>(null, numbers.until, numbers.approved, weights, body, revision, numbers.dietAnalysisFloor) {
         val (starts, scale) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { EffectsSupport.read(context).cycleStarts }.getOrDefault(emptyList()) to
                 runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList())
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scale), body)
-            WeeklyGuidanceSupport.build(numbers.until.plusDays(1), numbers.approved, points, starts)
+            WeeklyGuidanceSupport.build(numbers.until.plusDays(1), numbers.approved, points, starts, numbers.dietAnalysisFloor)
         }
     }
     if (guidance == null) LinearProgressIndicator(Modifier.fillMaxWidth())

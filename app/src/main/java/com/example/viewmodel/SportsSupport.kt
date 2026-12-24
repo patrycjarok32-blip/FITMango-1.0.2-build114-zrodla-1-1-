@@ -18,7 +18,8 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     val daily: List<ActivityDay> = emptyList(), val recovery: List<RecoveryCheck> = emptyList(),
     val goalMode: String = "days", val minuteGoal: Int = 150, val walkGoal: Int = 3,
     val healthUpdated: Long = 0, val readNote: String = "",
-    val linkedActivities: Map<String, String> = emptyMap())
+    val linkedActivities: Map<String, String> = emptyMap(),
+    val linkedWorkouts: Map<String, String> = emptyMap())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -26,6 +27,8 @@ object PlannedActivityMatching {
         !plan.rest && (plan.category.equals("Cardio", true) ||
             plan.category.equals("Bieganie", true)) &&
             listOf("run", "bieg", "jogging").any { plan.title.contains(it, ignoreCase = true) }
+
+    private val strengthTitle = Regex("""\b(?:push|pull|legs|leg day|upper body|lower body)\b""")
 
     private fun kind(text: String): String? {
         val value = text.lowercase()
@@ -36,7 +39,7 @@ object PlannedActivityMatching {
             listOf("pływ", "swim").any { it in value } -> "swim"
             listOf("stretch", "rozciąg", "mobilność", "mobility").any { it in value } -> "stretch"
             listOf("siłow", "strength", "weightlifting", "wzmacnianie", "kalisten", "calisthen",
-                "masą własnego ciała", "bodyweight").any { it in value } -> "strength"
+                "masą własnego ciała", "bodyweight").any { it in value } || strengthTitle.containsMatchIn(value) -> "strength"
             "yoga" in value || "joga" in value -> "yoga"
             "pilates" in value -> "pilates"
             else -> null
@@ -50,10 +53,12 @@ object PlannedActivityMatching {
         reviewKind(record)
 
     /** The known exercise type wins over a misleading custom title. */
-    private fun reviewKind(record: SportSession): String? =
-        if (record.activityType == androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING ||
-            record.activityType == androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL) "run"
-        else kind(SportSessionPresentation.typeLabel(record.activityType).orEmpty()) ?: kind(record.title)
+    private fun reviewKind(record: SportSession): String? = when (SportSessionPresentation.typeKey(record.activityType)) {
+        "RUNNING", "RUNNING_TREADMILL" -> "run"
+        "STRENGTH_TRAINING", "WEIGHTLIFTING", "CALISTHENICS" -> "strength"
+        null, "OTHER_WORKOUT", "UNKNOWN" -> kind(record.title)
+        else -> kind(SportSessionPresentation.typeLabel(record.activityType).orEmpty())
+    }
 
     private fun reviewKind(plan: SportPlan): String? = when {
         plan.rest -> null
@@ -72,19 +77,103 @@ object PlannedActivityMatching {
         }
     }
 
+    /** An explicit saved strength match does not rewrite the workout or create another session. */
+    internal fun localStrength(plan: SportPlan, workouts: List<WorkoutSession>): List<WorkoutSession> =
+        workouts.filter { it.date == plan.date && it.ended > 0L && it.entries.any { entry -> entry.done } &&
+            (plan.sessionId.isNotBlank() && it.plannedSessionId == plan.sessionId ||
+                plan.sessionId.isBlank() && it.plannedSessionId.isBlank() && it.title == plan.title) }
+
+    private fun linkedRecord(record: SportSession, data: SportsData): Boolean =
+        (data.linkedActivities.values + data.linkedWorkouts.values).any { id ->
+            id == record.id || data.history.firstOrNull { it.id == id }?.let {
+                ActivityRecoverySupport.duplicate(it, record)
+            } == true
+        }
+
     internal fun linkOptions(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): List<SportPlan> {
         val day = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-        if (planForRecord(record, data) != null) return emptyList()
+        if (planForRecord(record, data) != null || linkedRecord(record, data)) return emptyList()
         val recordingKind = reviewKind(record)
         return data.plans.filter { plan ->
             plan.date == day && !plan.rest && plan.sessionId.isNotBlank() &&
                 data.linkedActivities[plan.sessionId] == null &&
-                MangoWorkoutInsights.plannedStatus(plan, data, workouts) == "◷ Zaplanowany" &&
+                (MangoWorkoutInsights.plannedStatus(plan, data, workouts) == "◷ Zaplanowany" ||
+                    (recordingKind == "strength" && localStrength(plan, workouts).let { local ->
+                        local.size == 1 && local.single().id !in data.linkedWorkouts
+                    })) &&
                 (recordingKind != null && recordingKind == reviewKind(plan) ||
                     recordingKind == null && reviewKind(plan) == null &&
                     !SportSessionPresentation.isGenericTitle(record.title) && record.title.trim().equals(plan.title.trim(), ignoreCase = true))
         }
     }
+
+    internal data class LinkTarget(val key: String, val title: String, val saved: Boolean,
+        val planId: String? = null, val workoutId: String? = null, val started: Long? = null)
+
+    private const val WORKOUT_PREFIX = "workout:"
+    private fun workoutTarget(workout: WorkoutSession) = LinkTarget(
+        WORKOUT_PREFIX + workout.id, workout.title, true, workout.plannedSessionId.takeIf { it.isNotBlank() },
+        workout.id, workout.started,
+    )
+
+    /** Keep a single plan option for a saved LEGS/PUSH/PULL associated with it. If a workout
+     * has no live plan, is legacy, or several workouts share a plan, link the exact saved ID. */
+    internal fun linkTargets(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): List<LinkTarget> {
+        if (planForRecord(record, data) != null || linkedRecord(record, data)) return emptyList()
+        val plans = linkOptions(record, data, workouts).map { plan ->
+            val local = localStrength(plan, workouts).singleOrNull()
+            if (local != null) workoutTarget(local)
+            else LinkTarget(plan.sessionId, plan.title, false, plan.sessionId)
+        }
+        if (reviewKind(record) != "strength") return plans
+        val day = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        val standalone = workouts.filter { local ->
+            local.date == day && local.ended > 0L && local.entries.any { it.done } &&
+                local.id !in data.linkedWorkouts &&
+                data.linkedActivities[local.plannedSessionId] == null &&
+                plans.none { it.planId == local.plannedSessionId }
+        }.map(::workoutTarget)
+        return (plans + standalone).sortedByDescending { it.saved }
+    }
+
+    internal fun applyLink(targetKey: String, activityId: String, data: SportsData,
+        workouts: List<WorkoutSession>): SportsData {
+        val activity = data.history.firstOrNull { it.id == activityId }
+            ?: error("Nie znaleziono aktywności. Odśwież Health Connect.")
+        val target = linkTargets(activity, data, workouts).firstOrNull { it.key == targetKey }
+            ?: error("Ta aktywność nie pasuje do sesji z tego samego dnia albo jest już powiązana.")
+        return if (target.workoutId != null) data.copy(linkedWorkouts = data.linkedWorkouts + (target.workoutId to activityId))
+        else data.copy(linkedActivities = data.linkedActivities + (target.key to activityId))
+    }
+
+    internal fun unlink(targetKey: String, data: SportsData): SportsData =
+        if (targetKey.startsWith(WORKOUT_PREFIX)) data.copy(linkedWorkouts = data.linkedWorkouts - targetKey.removePrefix(WORKOUT_PREFIX))
+        else data.copy(linkedActivities = data.linkedActivities - targetKey)
+
+    internal fun targetForRecord(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): LinkTarget? {
+        val plan = planForRecord(record, data)
+        if (plan != null) return LinkTarget(plan.sessionId, plan.title, localStrength(plan, workouts).isNotEmpty(), plan.sessionId)
+        val workoutId = data.linkedWorkouts.entries.firstOrNull { (_, id) ->
+            id == record.id || data.history.firstOrNull { it.id == id }?.let {
+                ActivityRecoverySupport.duplicate(it, record)
+            } == true
+        }?.key ?: return null
+        return workouts.firstOrNull { it.id == workoutId }?.let(::workoutTarget)
+            ?: LinkTarget(WORKOUT_PREFIX + workoutId, "Zapisany wcześniej trening", true, workoutId = workoutId)
+    }
+
+    internal fun selectedRecord(plan: SportPlan, data: SportsData, workouts: List<WorkoutSession>): SportSession? =
+        match(plan, data) ?: localStrength(plan, workouts).mapNotNull { local ->
+            data.linkedWorkouts[local.id]?.let { id -> data.history.firstOrNull { it.id == id } }
+        }.singleOrNull()
+
+    internal fun watchChoices(plan: SportPlan, data: SportsData, workouts: List<WorkoutSession>): List<SportSession> =
+        ActivityRecoverySupport.daySessions(data, LocalDate.parse(plan.date)).filter { record ->
+            !ActivityRecoverySupport.manual(record) && linkTargets(record, data, workouts).any { target ->
+                target.planId == plan.sessionId && plan.sessionId.isNotBlank() ||
+                    target.workoutId != null && localStrength(plan, workouts).any { it.id == target.workoutId }
+            }
+        }
 
     private fun candidates(plan: SportPlan, data: SportsData): List<SportSession> =
         ActivityRecoverySupport.unique(data.history).filter { record ->
@@ -98,8 +187,7 @@ object PlannedActivityMatching {
                 record.distanceKm >= plan.targetDistanceKm * 0.8
             day == plan.date && planKind(plan) != null && planKind(plan) == recordKind(record) && duration > 0 &&
                 minutesFit && distanceFit &&
-                data.linkedActivities.values.none { linkedId -> linkedId == record.id ||
-                    data.history.firstOrNull { it.id == linkedId }?.let { ActivityRecoverySupport.duplicate(it, record) } == true }
+                !linkedRecord(record, data)
         }
 
     /** Only an unambiguous same-sport record can complete a plan automatically.
@@ -108,7 +196,8 @@ object PlannedActivityMatching {
     fun match(plan: SportPlan, data: SportsData): SportSession? {
         if (plan.rest) return null
         val explicit = data.linkedActivities[plan.sessionId]
-        if (explicit != null) return data.history.firstOrNull { it.id == explicit }
+        if (explicit != null) return data.history.firstOrNull { it.id == explicit &&
+            Instant.parse(it.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() == plan.date }
         if (planKind(plan) == null) return null
         val matches = candidates(plan, data)
         // Identical records without distance, calories or an activity type are
@@ -150,6 +239,7 @@ object SportsSupport {
         .put("goalMode", data.goalMode).put("minuteGoal", data.minuteGoal).put("walkGoal", data.walkGoal)
         .put("healthUpdated", data.healthUpdated).put("readNote", data.readNote)
         .put("linkedActivities", JSONObject(data.linkedActivities))
+        .put("linkedWorkouts", JSONObject(data.linkedWorkouts))
         .put("daily", JSONArray().also { a -> data.daily.forEach { d -> a.put(JSONObject().put("date", d.date)
             .put("steps", d.steps ?: JSONObject.NULL).put("sleep", d.sleepMinutes ?: JSONObject.NULL)
             .put("sleepEstimated", d.sleepEstimated).put("sources", d.sources).put("readAt", d.readAt)) } })
@@ -185,7 +275,8 @@ object SportsSupport {
             rows("recovery").map { RecoveryCheck(it.getString("date"), it.getInt("energy"), it.getInt("fatigue")) },
             json.optString("goalMode", "days"), json.optInt("minuteGoal", 150), json.optInt("walkGoal", 3),
             json.optLong("healthUpdated", 0), json.optString("readNote", ""),
-            json.optJSONObject("linkedActivities")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap())
+            json.optJSONObject("linkedActivities")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap(),
+            json.optJSONObject("linkedWorkouts")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap())
         require(data.goal in 1..7 && data.updated >= 0)
         require(data.goalMode in setOf("days", "minutes", "walks") && data.minuteGoal in 10..1500 && data.walkGoal in 1..21)
         require(data.healthUpdated >= 0 && data.readNote.length <= 2000)
@@ -199,6 +290,9 @@ object SportsSupport {
         require(data.linkedActivities.size <= 5000 && data.linkedActivities.keys.all { it.isNotBlank() && it.length <= 200 } &&
             data.linkedActivities.values.all { it.isNotBlank() && it.length <= 500 } &&
             data.linkedActivities.values.distinct().size == data.linkedActivities.size)
+        require(data.linkedWorkouts.size <= 5000 && data.linkedWorkouts.keys.all { it.isNotBlank() && it.length <= 200 } &&
+            data.linkedWorkouts.values.all { it.isNotBlank() && it.length <= 500 } &&
+            (data.linkedActivities.values + data.linkedWorkouts.values).let { it.distinct().size == it.size })
         data.sets.forEach { require(it.id.length in 1..200 && it.exercise.length in 1..120 && it.reps in 1..1000 && it.kg.isFinite() && it.kg in 0.0..2000.0 && it.time >= 0); LocalDate.parse(it.date) }
         data.plans.forEach { require(it.title.length in 1..120); LocalDate.parse(it.date); require(it.exercises.size <= 30); require(it.category.length in 1..80 && it.description.length <= 1000 && it.distanceRange.length <= 80); require(it.targetDistanceKm == null || (it.targetDistanceKm.isFinite() && it.targetDistanceKm > 0.0 && it.targetDistanceKm <= 1000.0)); require(it.targetMinutes == null || it.targetMinutes in 1..1440); it.exercises.forEach { e -> require(e.name.length in 1..120 && e.sets in 1..12 && e.reps in 1..100 && e.restSeconds in 10..3600) } }
         data.history.forEach { require(it.id.length in 1..500 && it.title.length in 1..200 && it.source.length <= 200)

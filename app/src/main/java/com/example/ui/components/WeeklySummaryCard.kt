@@ -67,9 +67,11 @@ fun WeeklySummaryCard(
     val energySettings = remember(energyRevision) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() }
     val maintenance = remember(profile, energySettings) { WeeklyEnergySupport.maintenanceCalories(profile, energySettings) }
     val today = remember(date) { LocalDate.parse(date) }
+    val breaks by viewModel.dietBreaks.ranges.collectAsState(initial = emptyList())
     val dates = remember(today, offset) { WeeklyEnergySupport.completedWeek(today, offset) }
     val start = dates.first()
     val end = dates.last()
+    val pausedDates = remember(breaks, start) { DietBreak.pausedDays(breaks, start, 7) }
     val drinks = remember(dates, days, drinkLogs, metric) {
         if (metric != WeeklyMetric.WATER) null else {
             val logsByDay = drinkLogs.groupBy { it.date }
@@ -83,9 +85,9 @@ fun WeeklySummaryCard(
     val analysisEnergy = remember(profileEnergy, dates, maintenance, energy) {
         if (profileEnergy) dates.map { d -> DailyEnergy(d.toString(), maintenance, true, 0L) } else energy
     }
-    val coverage = remember(days, analysisEnergy, confirmations, start, end, today, profileEnergy) {
+    val coverage = remember(days, analysisEnergy, confirmations, start, end, today, profileEnergy, pausedDates) {
         WeeklyEnergySupport.coverage(days, analysisEnergy, confirmations, start, end, today,
-            if (profileEnergy) "profile" else "health")
+            if (profileEnergy) "profile" else "health", pausedDates)
     }
     val expenditureLabel = if (profileEnergy) "Szacowane zapotrzebowanie" else "Spalanie z Health Connect"
     val section = if (detailed) "weekly_energy_details" else "weekly_summary"
@@ -96,7 +98,7 @@ fun WeeklySummaryCard(
         WeeklyBalanceOverview(coverage, profileEnergy)
         Text("Podstawa: $expenditureLabel", style = MaterialTheme.typography.bodySmall)
 
-        val foodValues = dates.map { d -> days.firstOrNull { it.date == d.toString() }?.let { day ->
+        val foodValues = dates.map { d -> if (d in pausedDates && metric in listOf(WeeklyMetric.ENERGY, WeeklyMetric.PROTEIN)) null else days.firstOrNull { it.date == d.toString() }?.let { day ->
             when (metric) {
                 WeeklyMetric.ENERGY -> day.calories.toFloat().takeIf { day.meals.isNotEmpty() }
                 WeeklyMetric.PROTEIN -> day.protein.toFloat().takeIf { day.meals.isNotEmpty() }
@@ -105,7 +107,7 @@ fun WeeklySummaryCard(
             }
         } }
         val burned = if (metric == WeeklyMetric.ENERGY) dates.map { d ->
-            analysisEnergy.firstOrNull { it.date == d.toString() && it.fullDayWindow }
+            if (d in pausedDates) null else analysisEnergy.firstOrNull { it.date == d.toString() && it.fullDayWindow }
                 ?.totalKcal?.takeIf { it.isFinite() && it > 0 }?.toFloat()
         } else List(7) { null }
         val goal = when (metric) {
@@ -140,7 +142,9 @@ fun WeeklySummaryCard(
         if (detailed) {
             plateauContent?.invoke()
             val selectedDate = selected
-            if (selectedDate != null && metric == WeeklyMetric.ENERGY) {
+            if (selectedDate != null && LocalDate.parse(selectedDate) in pausedDates) {
+                Text("Przerwa od diety • dzień poza bilansem.", style = MaterialTheme.typography.bodySmall)
+            } else if (selectedDate != null && metric == WeeklyMetric.ENERGY) {
                 val e = analysisEnergy.firstOrNull { it.date == selectedDate && it.fullDayWindow }
                 val dayFood = days.firstOrNull { it.date == selectedDate && it.meals.isNotEmpty() }
                 val value = e?.totalKcal?.takeIf { it.isFinite() && it > 0 }
@@ -152,9 +156,15 @@ fun WeeklySummaryCard(
                     Text("Tego dnia nie ujęto w bilansie.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            EnergyExplanationButton(viewModel, selectedDate ?: coverage.analysis.includedDates.lastOrNull() ?: end.toString(), profileEnergy)
-            val weightChange = remember(weights, start, end) { WeeklyEnergySupport.weightChange(weights, start, end) }
-            Text(if (weightChange == null) "Zmiana wagi: potrzeba pomiarów z dwóch różnych dni."
+            val explanationDate = selectedDate ?: coverage.analysis.includedDates.lastOrNull() ?: end.toString()
+            if (LocalDate.parse(explanationDate) !in pausedDates && breaks.none { today in it })
+                EnergyExplanationButton(viewModel, explanationDate, profileEnergy)
+            // Do not attribute a weight change spanning a break to the diet.
+            val weightChange = remember(weights, start, end, pausedDates) {
+                if (pausedDates.isNotEmpty()) null else WeeklyEnergySupport.weightChange(weights, start, end)
+            }
+            Text(if (pausedDates.isNotEmpty()) "Zmiana wagi: okres obejmuje przerwę; porównanie wyłączone."
+                else if (weightChange == null) "Zmiana wagi: potrzeba pomiarów z dwóch różnych dni."
                 else "Zmiana wagi między pierwszym i ostatnim pomiarem: ${String.format(Locale.getDefault(), "%+.2f", weightChange)} kg.",
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -208,6 +218,7 @@ fun WeeklySummaryCard(
 @Composable
 internal fun WeeklyBalanceOverview(coverage: WeeklyBalanceCoverage, profileEnergy: Boolean) {
     val analysis = coverage.analysis
+    if (coverage.pausedDays > 0) Text("Przerwa od diety: ${coverage.pausedDays} dni poza bilansem.", style = MaterialTheme.typography.bodySmall)
     Text("Dni z zatwierdzonymi posiłkami: ${coverage.approvedDays}/${coverage.periodDays}",
         modifier = Modifier.testTag("weekly_food_coverage"))
     Text("Dni uwzględnione w bilansie: ${analysis.includedDates.size}/${coverage.periodDays}",

@@ -21,6 +21,9 @@ import com.example.ui.theme.*
 import com.example.viewmodel.BeverageBalanceSupport
 import com.example.viewmodel.DietaViewModel
 
+// Shared with the Tools quick-add shortcut to keep hydration categories identical.
+internal val HydrationBeverageTypes = listOf("Woda", "Kawa", "Herbata", "Napój zero", "Zioła / napar", "Sok", "Mleko", "Kefir", "Napój izotoniczny", "Inny")
+
 private fun beverageIcon(type: String): Int = when (type) {
     "Woda", "Napój zero" -> com.example.R.drawable.fit_icon_water
     "Mleko", "Kefir" -> com.example.R.drawable.fit_icon_dairy
@@ -116,7 +119,7 @@ fun DailyIntakeCard(viewModel: DietaViewModel) {
         var customType by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("250") }
         var inputError by remember { mutableStateOf<String?>(null) }
-        val types = listOf("Woda", "Kawa", "Herbata", "Napój zero", "Zioła / napar", "Sok", "Mleko", "Kefir", "Napój izotoniczny", "Inny")
+        val types = HydrationBeverageTypes
         AlertDialog(onDismissRequest = { showAdd = false }, containerColor = MutedSurface1,
             title = { Text("Dodaj napój", color = Cream) },
             text = {

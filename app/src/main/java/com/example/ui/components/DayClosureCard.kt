@@ -18,8 +18,8 @@ fun DayClosureCard(viewModel: DietaViewModel) {
     val date by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = LocalDate.parse(date)
     val breaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
-    val pending = if (breaks.any { today in it || today.minusDays(1) in it }) null
-        else DayClosureReminder.pendingYesterday(today, days, confirmations)
+    val pending = DayClosureReminder.pendingYesterday(today, days, confirmations,
+        DietBreak.pausedDays(breaks, today.minusDays(1), 2))
     val feedback = rememberDayApprovalFeedback(viewModel)
     val day = pending?.let { prompt -> days.firstOrNull { it.date == prompt.date } }
     DayClosurePrompt(day, feedback)

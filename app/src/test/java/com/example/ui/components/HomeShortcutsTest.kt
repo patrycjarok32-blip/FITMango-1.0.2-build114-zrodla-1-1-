@@ -33,6 +33,8 @@ class HomeShortcutsTest {
         assertTrue(prefs.edit().putBoolean("home3_layout_v1_water", false).commit())
         val configured = listOf(HomeShortcutAction.SPORT, HomeShortcutAction.RECIPES, HomeShortcutAction.SCAN)
         assertEquals(defaults, store.read())
+        assertEquals(defaults, HomeShortcutAction.decode("WATER,REPEAT_MEAL,MEASUREMENT"))
+        assertEquals("Dodaj napój", HomeShortcutAction.WATER.label)
         assertTrue(store.save(configured))
         assertFalse(store.save(listOf(HomeShortcutAction.WATER, HomeShortcutAction.WATER, HomeShortcutAction.SCAN)))
         assertEquals(configured, HomeShortcutPreferences(context).read())
@@ -58,7 +60,7 @@ class HomeShortcutsTest {
         compose.onNodeWithTag("home_shortcuts_slot_0").performClick()
         compose.onNodeWithTag("home_shortcut_choice_MEASUREMENT").performClick()
         compose.onNodeWithText("1. Dodaj pomiar").assertExists()
-        compose.onNodeWithText("3. Dodaj wodę").assertExists()
+        compose.onNodeWithText("3. Dodaj napój").assertExists()
         compose.runOnIdle { assertNull(applied) }
         compose.onNodeWithTag("home_shortcuts_save").performClick()
         compose.runOnIdle {
@@ -67,13 +69,13 @@ class HomeShortcutsTest {
     }
 
     @Test fun waterChoiceIsNotLoggedUntilExplicitConfirmation() {
-        val added = mutableListOf<Int>()
+        val added = mutableListOf<Pair<String, Int>>()
         var repeatCount = 0
         var measurementCount = 0
         compose.setContent {
             MojaDietaAiTheme {
                 HomeShortcutBar(
-                    onAddWater = { added.add(it) }, onRepeatMeal = { repeatCount++ },
+                    onAddBeverage = { type, ml, _ -> added.add(type to ml) }, onRepeatMeal = { repeatCount++ },
                     onMeasurement = { measurementCount++ }, onRecipes = {}, onScan = {}, onSport = {},
                 )
             }
@@ -85,9 +87,79 @@ class HomeShortcutsTest {
         compose.runOnIdle { assertTrue(added.isEmpty()) }
         compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
         compose.runOnIdle {
-            assertEquals(listOf(500), added)
+            assertEquals(listOf("Woda" to 500), added)
             assertEquals(1, repeatCount)
             assertEquals(1, measurementCount)
         }
     }
+
+    @Test fun quickDrinkAddsCoffeeTeaAndOtherTypesToHydrationOnlyAfterConfirmation() {
+        val added = mutableListOf<Pair<String, Int>>()
+        compose.setContent {
+            MojaDietaAiTheme {
+                HomeShortcutBar(
+                    onAddBeverage = { type, ml, _ -> added.add(type to ml) },
+                    onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithText("Kawa").performClick()
+        compose.onNodeWithText("150 ml").performClick()
+        compose.runOnIdle { assertTrue(added.isEmpty()) }
+        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithText("Herbata").performClick()
+        compose.onNodeWithTag("home_shortcut_drink_custom").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_drink_amount").performScrollTo().performTextReplacement("0")
+        compose.onNodeWithTag("home_shortcut_water_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("home_shortcut_drink_amount").performTextReplacement("375")
+        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithTag("home_shortcut_drink_more").performClick()
+        compose.onNodeWithText("Sok").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithTag("home_shortcut_drink_more").performClick()
+        compose.onNodeWithText("Inny").performScrollTo().performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("home_shortcut_drink_name").performScrollTo().performTextInput("Kompot")
+        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithText("Napój zero").performClick()
+        compose.onNodeWithText("Anuluj").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("Kawa" to 150, "Herbata" to 375, "Sok" to 250, "Kompot" to 250), added)
+            val balance = com.example.viewmodel.BeverageBalanceSupport.current(
+                listOf(com.example.data.BeverageLogEntity(date = "2026-12-24", type = "Woda", amountMl = 250)) +
+                    added.map { (type, ml) -> com.example.data.BeverageLogEntity(date = "2026-12-24", type = type, amountMl = ml) },
+            )
+            assertEquals(250, balance.waterMl)
+            assertEquals(775, balance.otherMl)
+            assertEquals(250, balance.unknownMl)
+            assertEquals(1275, balance.totalMl)
+        }
+    }
+
+    @Test fun quickDrinkReportsSaveFailureAndDoesNotRepeatTheWrite() {
+        var attempts = 0
+        compose.setContent {
+            MojaDietaAiTheme {
+                HomeShortcutBar(
+                    onAddBeverage = { _, _, reportError -> attempts++; reportError("Nie udało się zapisać napoju.") },
+                    onRepeatMeal = {}, onMeasurement = {}, onRecipes = {}, onScan = {}, onSport = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("home_shortcut_WATER").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").performClick()
+        compose.onNodeWithTag("home_shortcut_water_confirm").assertDoesNotExist()
+        compose.onNodeWithText("Nie udało się zapisać napoju.").assertExists()
+        compose.runOnIdle { assertEquals(1, attempts) }
+    }
+
 }

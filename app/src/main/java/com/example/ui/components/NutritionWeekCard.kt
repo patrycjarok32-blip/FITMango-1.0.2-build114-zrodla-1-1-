@@ -20,17 +20,25 @@ fun NutritionWeekCard(viewModel: DietaViewModel) {
     val date by viewModel.currentDate.collectAsState()
     val today = LocalDate.parse(date)
     val breaks by viewModel.dietBreaks.ranges.collectAsState(initial = emptyList())
+    val phases by viewModel.reductionPhases.phases.collectAsState(initial = emptyList())
+    val floor = DietBreak.analysisFloor(breaks, today, phases)
+    val pausedNow = breaks.any { today in it }
     val paused = remember(breaks, today) { DietBreak.pausedDays(breaks, today.minusDays(14), 14) }
+    val excluded = remember(paused, floor, today) {
+        paused + (1L..14L).map { today.minusDays(it) }.filter { floor != null && it < floor }
+    }
     val pausedThisWeek = paused.count { it >= today.minusDays(7) }
-    val review by produceState<NutritionWeekReview?>(null, days, approvals, profile, date, paused) {
+    val review by produceState<NutritionWeekReview?>(null, days, approvals, profile, date, excluded) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            NutritionWeekSupport.review(profile, days, approvals, today.minusDays(7), today.minusDays(1), today, paused)
+            NutritionWeekSupport.review(profile, days, approvals, today.minusDays(7), today.minusDays(1), today, excluded)
         }
     }
     var details by rememberSaveable(date) { mutableStateOf(false) }
     CollapsibleMangoCard("Ocena jadłospisu tygodnia", "nutrition_week_review") {
         val r = review
-        if (r == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+        if (pausedNow) Text("Przerwa od diety • bez oceny jadłospisu i zatwierdzania dni.")
+        else if (floor != null && floor >= today) Text("Nowy etap • zaczekaj na zakończone dni.")
+        else if (r == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
             Text("${today.minusDays(7)} – ${today.minusDays(1)}", style = MaterialTheme.typography.titleMedium)
             if (pausedThisWeek > 0) Text("Dni przerwy pominięte w ocenie jadłospisu: $pausedThisWeek.", style = MaterialTheme.typography.bodySmall)
             Text("Pełne dni potwierdzone przez Ciebie: ${r.approved.size}/${r.periodDays}", modifier = Modifier.testTag("nutrition_approved_complete"))

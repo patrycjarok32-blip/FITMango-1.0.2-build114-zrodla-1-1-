@@ -37,7 +37,7 @@ object CompletedSportFacts {
         val usedRecords = mutableSetOf<String>()
         val pairedSessions = mutableSetOf<String>()
         strength.forEach { local ->
-            val linked = data.linkedActivities[local.plannedSessionId]?.let(historyById::get)
+            val linked = (data.linkedWorkouts[local.id] ?: data.linkedActivities[local.plannedSessionId])?.let(historyById::get)
             if (linked != null && kind(linked) in setOf(CompletedSportKind.STRENGTH, CompletedSportKind.OTHER)) {
                 val deduped = history.firstOrNull { record -> ActivityRecoverySupport.duplicate(record, linked) }
                 if (deduped != null && usedRecords.add(deduped.id)) pairedSessions.add(local.id)
@@ -98,7 +98,7 @@ object CompletedSportFacts {
     }
 
     private val RunName = Regex("""\b(?:bieg\w*|run|running|jogging|jog)\b""")
-    private val StrengthName = Regex("""\b(?:silow\w*|strength|weightlifting|kalistenik\w*)\b""")
+    private val StrengthName = Regex("""\b(?:silow\w*|strength|weightlifting|kalistenik\w*|push|pull|legs|leg day)\b""")
     private val MobilityName = Regex("""\b(?:mobilnos\w*|mobility|stretch\w*|rozciag\w*|joga|yoga|pilates)\b""")
     private val CycleName = Regex("""\b(?:rower\w*|cycling|biking|bike)\b""")
 }

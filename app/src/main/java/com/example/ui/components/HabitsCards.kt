@@ -144,6 +144,9 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
         }
     }
     val selected = LocalDate.parse(selectedText)
+    val breaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pausedDay = breaks.any { selected in it }
+    val pausedNow = breaks.any { today in it }
     val day = days.firstOrNull { it.date == selectedText }
     val approved = day != null && WeeklyEnergySupport.isFoodConfirmed(day, confirmations.firstOrNull { it.date == selectedText })
     var confirmDate by rememberSaveable { mutableStateOf<String?>(null) }
@@ -177,7 +180,9 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
             if (day.meals.isEmpty()) Text("Nie zapisano zjedzonych posiłków.")
             day.meals.forEach { entry -> Text("• " + if (approved) entry.removeSuffix(" • niepełne dane") else entry) }
             if (selected < today && day.meals.isNotEmpty()) HistoricalPortionAction(viewModel.habits, day, approved) { portionSaved++ }
-            if (selected == today) Text("Dzisiaj • dzień w toku", style = MaterialTheme.typography.bodySmall)
+            if (pausedDay) Text("Przerwa od diety • bez zatwierdzania", style = MaterialTheme.typography.bodySmall)
+            else if (pausedNow) Text("Podczas przerwy nie musisz zatwierdzać dni.", style = MaterialTheme.typography.bodySmall)
+            else if (selected == today) Text("Dzisiaj • dzień w toku", style = MaterialTheme.typography.bodySmall)
             else if (approved) {
                 Text(if (day.nutritionComplete) "Posiłki zatwierdzone ✓" else "Posiłki zatwierdzone ✓ • wartości szacunkowe")
                 TextButton(onClick = { diary.reopen(selectedText) }) { Text("Cofnij zatwierdzenie") }
@@ -189,7 +194,7 @@ fun HabitsHistoryCard(viewModel: DietaViewModel, requestedDate: String? = null, 
     }
     DayApprovalSummary(approvalFeedback)
     val pending = confirmDate
-    if (pending != null && pending == selectedText && day != null) {
+    if (pending != null && pending == selectedText && day != null && !pausedDay && !pausedNow) {
         AlertDialog(onDismissRequest = { confirmDate = null }, title = { Text("Zatwierdzić posiłki?") },
             text = { Text(if (day.nutritionComplete)
                 "Potwierdź, że zapisałaś wszystkie zjedzone posiłki i kaloryczne napoje. Dane o spalaniu nie są potrzebne do zatwierdzenia."

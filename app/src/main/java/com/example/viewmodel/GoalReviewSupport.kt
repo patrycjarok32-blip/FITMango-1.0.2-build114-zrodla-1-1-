@@ -28,11 +28,11 @@ internal object GoalReviewSupport {
 
     fun build(today: LocalDate, weights: List<WeightPoint>, measurements: List<BodyMeasurementEntity>,
         sports: SportsData, settings: EffectsSettings, goal: String?,
-        zone: ZoneId = ZoneId.systemDefault()): GoalReview {
+        zone: ZoneId = ZoneId.systemDefault(), analysisFloor: LocalDate? = null): GoalReview {
         val until = today.minusDays(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-        val from = until.minusDays(27)
+        val from = maxOf(until.minusDays(27), analysisFloor ?: LocalDate.MIN)
         val allWeight = weights.mapNotNull { w ->
-            date(w.date)?.takeIf { it <= until && w.kg in 30.0..400.0 }?.let { GoalMeasure(it, w.kg) }
+            date(w.date)?.takeIf { it <= until && (analysisFloor == null || it >= analysisFloor) && w.kg in 30.0..400.0 }?.let { GoalMeasure(it, w.kg) }
         }.distinctBy { it.date }.sortedBy { it.date }
         val recent = allWeight.filter { it.date >= from }
         val trend = if (recent.size >= 4 && recent.last().date >= until.minusDays(6) &&
@@ -46,7 +46,7 @@ internal object GoalReviewSupport {
         val waistChange = if (waist.size >= 2 && waist.last().date >= waist.first().date.plusDays(7))
             GoalChange(waist.first(), waist.last()) else null
         val changed = listOfNotNull(settings.goalChanged, settings.lastAdjustment).mapNotNull(::date)
-            .any { it > from && it <= today }
+            .any { it > from && it <= today } || (analysisFloor != null && analysisFloor > until.minusDays(27))
         val next = when {
             changed -> GoalNextStep.CHECK_AFTER_CHANGE
             goal == "Rekompozycja" -> GoalNextStep.RECOMPOSITION_REVIEW

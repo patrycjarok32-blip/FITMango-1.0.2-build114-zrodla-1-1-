@@ -25,6 +25,7 @@ internal data class WeeklyBalanceCoverage(
     val approvedDays: Int,
     val estimatedDays: Int,
     val analysis: WeeklyEnergyAnalysis,
+    val pausedDays: Int = 0,
 ) {
     val unapprovedDays get() = periodDays - approvedDays
     val missingEnergyDays get() = approvedDays - analysis.includedDates.size
@@ -37,12 +38,13 @@ object WeeklyEnergySupport {
     }
 
     internal fun coverage(days: List<HabitDay>, energy: List<DailyEnergy>, confirmations: List<EnergyConfirmation>,
-        start: LocalDate, end: LocalDate, today: LocalDate, source: String): WeeklyBalanceCoverage {
-        val rows = DiaryCoverageSupport.rows(start, minOf(end, today.minusDays(1)), days, confirmations)
+        start: LocalDate, end: LocalDate, today: LocalDate, source: String, pausedDates: Set<LocalDate> = emptySet()): WeeklyBalanceCoverage {
+        val allRows = DiaryCoverageSupport.rows(start, minOf(end, today.minusDays(1)), days, confirmations)
+        val rows = allRows.filter { it.date !in pausedDates }
         val approved = rows.filter { it.status == DiaryCoverageStatus.APPROVED }
-        val analysis = analyze(days, energy, confirmations, start, end, today, source)
+        val analysis = analyze(days, energy, confirmations, start, end, today, source, pausedDates)
         val estimates = approved.count { it.date.toString() in analysis.includedDates && it.day?.nutritionComplete == false }
-        return WeeklyBalanceCoverage(rows.size, approved.size, estimates, analysis)
+        return WeeklyBalanceCoverage(rows.size, approved.size, estimates, analysis, allRows.size - rows.size)
     }
 
     /** Same maintenance equation and activity factors as Profile, before applying its goal adjustment. */
@@ -56,13 +58,13 @@ object WeeklyEnergySupport {
     fun isFoodConfirmed(day: HabitDay, confirmation: EnergyConfirmation?): Boolean =
         confirmation != null && day.meals.isNotEmpty() &&
             (day.nutritionComplete || confirmation.acceptsPartial) && confirmation.foodFingerprint == fingerprint(day)
-    fun analyze(days: List<HabitDay>, energy: List<DailyEnergy>, confirmations: List<EnergyConfirmation>, start: LocalDate, end: LocalDate, today: LocalDate, source: String = "health"): WeeklyEnergyAnalysis {
+    fun analyze(days: List<HabitDay>, energy: List<DailyEnergy>, confirmations: List<EnergyConfirmation>, start: LocalDate, end: LocalDate, today: LocalDate, source: String = "health", pausedDates: Set<LocalDate> = emptySet()): WeeklyEnergyAnalysis {
         require(source in listOf("health", "profile"))
         val included = days.distinctBy { it.date }.filter { d ->
             val date = LocalDate.parse(d.date)
             val e = energy.find { it.date == d.date }
             val c = confirmations.find { it.date == d.date }
-            date >= start && date <= end && date < today && isFoodConfirmed(d, c) &&
+            date >= start && date <= end && date < today && date !in pausedDates && isFoodConfirmed(d, c) &&
                 e != null && e.fullDayWindow && e.totalKcal != null && e.totalKcal.isFinite() && e.totalKcal > 0
         }
         return WeeklyEnergyAnalysis(included.map { it.date }.sorted(), included.sumOf { it.calories },
@@ -77,6 +79,13 @@ object WeeklyEnergySupport {
 /** Kept with the existing backed-up habits preferences; no Room schema migration. */
 class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("FITMangoHabits", Context.MODE_PRIVATE)
+    private val dietBreaks = DietBreakStore(context)
+    private fun requireApprovalAllowed(date: String, today: LocalDate) {
+        val selected = LocalDate.parse(date)
+        require(dietBreaks.read().none { selected in it || today in it }) {
+            "Podczas przerwy od diety nie musisz zatwierdzać dni."
+        }
+    }
     private val _energy = MutableStateFlow(readEnergy())
     val energy = _energy.asStateFlow()
     private val _confirmations = MutableStateFlow(readConfirmations())
@@ -103,6 +112,7 @@ class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
     }
     @Synchronized
     fun confirm(day: HabitDay, today: LocalDate, estimatedTdee: Double? = null, acceptPartial: Boolean = false) {
+        requireApprovalAllowed(day.date, today)
         require(LocalDate.parse(day.date) < today && day.meals.isNotEmpty() && (day.nutritionComplete || acceptPartial))
         val e = if (estimatedTdee != null) DailyEnergy(day.date, estimatedTdee, true, 0L)
             else requireNotNull(readEnergy().firstOrNull { it.date == day.date })
@@ -115,6 +125,7 @@ class WeeklyEnergyDiary(context: Context, scope: CoroutineScope) {
     /** Food-only approval does not require Health Connect or a calorie-burn estimate. */
     @Synchronized
     fun confirmFood(day: HabitDay, today: LocalDate): Boolean {
+        requireApprovalAllowed(day.date, today)
         require(LocalDate.parse(day.date) < today && day.meals.isNotEmpty())
         val existing = readConfirmations()
         if (WeeklyEnergySupport.isFoodConfirmed(day, existing.firstOrNull { it.date == day.date })) return false

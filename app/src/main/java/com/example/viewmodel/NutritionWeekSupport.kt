@@ -58,7 +58,8 @@ object NutritionWeekSupport {
         if (produceAtGoal > 0) strengths += "Zapisany cel warzyw i owoców osiągnięty w $produceAtGoal/${measuredProduce.size} dni z gramaturą."
         if (difference != null) observations += "Średnia różnica względem celów kalorii zapisanych dla dni: ${difference.roundToInt()} kcal/dzień (${calorieDays.size} dni). To nie bilans względem zapotrzebowania."
         if (estimated > 0) observations += "Zapis dnia jest pełny i potwierdzony. W $estimated dniach wartości odżywcze są przybliżone."
-        if (eligibleDays == 0 && length > 0) actions += "Wszystkie dni tego okresu były objęte przerwą od diety."
+        if (eligibleDays == 0) actions += if (length > 0) "Wszystkie dni tego okresu były objęte przerwą od diety."
+            else "Brak zakończonych dni bieżącego etapu do oceny."
         else if (approved.isEmpty()) actions += "Zatwierdź zakończone dni, które mają pełny zapis jedzenia."
         if (target != null && protein != null && protein < target)
             actions += "Przy planowaniu posiłków porównaj białko z aktualnym celem $target g; średnia wyniosła ${protein.roundToInt()} g."

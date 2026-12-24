@@ -30,6 +30,13 @@ internal data class DietBreak(val start: LocalDate, val through: LocalDate) {
         fun pausedDays(ranges: List<DietBreak>, from: LocalDate, count: Int): Set<LocalDate> =
             (0 until count).map { from.plusDays(it.toLong()) }.filter { day -> ranges.any { day in it } }.toSet()
 
+        /** Current goal analysis never joins data across a diet break. During a break the floor
+         * is in the future, leaving an intentionally empty analysis. */
+        fun analysisFloor(ranges: List<DietBreak>, today: LocalDate, phases: List<ReductionPhase> = emptyList()): LocalDate? {
+            val resume = ranges.filter { it.start <= today }.maxOfOrNull { it.resumes } ?: return null
+            return maxOf(resume, phases.filter { it.start in resume..today }.maxOfOrNull { it.start } ?: resume)
+        }
+
         fun end(ranges: List<DietBreak>, today: LocalDate): List<DietBreak> = ranges.mapNotNull {
             when {
                 it.through < today -> it

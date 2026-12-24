@@ -7,23 +7,28 @@ import java.util.Locale
 internal data class WeeklyGuidance(val action: String, val evidence: String, val cycle: String?)
 
 internal object WeeklyGuidanceSupport {
-    fun build(today: LocalDate, confirmedDays: Int, weights: List<WeightPoint>, cycleStarts: List<String>): WeeklyGuidance {
+    fun build(today: LocalDate, confirmedDays: Int, weights: List<WeightPoint>, cycleStarts: List<String>, analysisFloor: LocalDate? = null): WeeklyGuidance {
         val end = today.minusDays(1)
-        val start = today.minusDays(7)
+        val start = maxOf(today.minusDays(7), analysisFloor ?: LocalDate.MIN)
+        if (analysisFloor != null && analysisFloor > today)
+            return WeeklyGuidance("Przerwa od diety • nie zatwierdzaj dni.", "Dni przerwy nie wchodzą do oceny efektów.", null)
+        if (start > end)
+            return WeeklyGuidance("Nowy etap • poczekaj na zakończone dni.", "Przerwa nie wchodzi do oceny efektów.", null)
+        val eligibleDays = java.time.temporal.ChronoUnit.DAYS.between(start, today).toInt()
         val valid = weights.mapNotNull { point ->
-            date(point.date)?.takeIf { it <= end && point.kg.isFinite() && point.kg in 30.0..400.0 }?.let { it to point.kg }
+            date(point.date)?.takeIf { it <= end && (analysisFloor == null || it >= analysisFloor) && point.kg.isFinite() && point.kg in 30.0..400.0 }?.let { it to point.kg }
         }.toMap()
         val weighIns = valid.keys.count { it in start..end }
-        val confirmed = confirmedDays.coerceIn(0, 7)
+        val confirmed = confirmedDays.coerceIn(0, eligibleDays)
         val cycle = cycleEvidence(cycleStarts, valid, end)
         return when {
-            confirmed < 4 -> WeeklyGuidance(
+            confirmed < minOf(4, eligibleDays) -> WeeklyGuidance(
                 "Przez najbliższy tydzień zapisuj posiłki i zatwierdzaj dzień dopiero, gdy wpisy są kompletne.",
-                "Zatwierdzone dni: $confirmed z ostatnich 7. Brakujących wpisów nie liczymy jako zera.", cycle
+                "Zatwierdzone dni: $confirmed z ostatnich $eligibleDays. Brakujących wpisów nie liczymy jako zera.", cycle
             )
             weighIns < 2 -> WeeklyGuidance(
                 "Zapisz dwa ważenia w różne poranki przed kolejnym raportem, w podobnych warunkach.",
-                "Pomiary wagi z ostatnich 7 dni: $weighIns. To za mało, by je porównać.", cycle
+                "Pomiary wagi z ostatnich $eligibleDays dni: $weighIns. To za mało, by je porównać.", cycle
             )
             else -> WeeklyGuidance(
                 "Porównaj średnią wagi dopiero po kolejnym tygodniu obserwacji, zamiast oceniać pojedyncze ważenie.",

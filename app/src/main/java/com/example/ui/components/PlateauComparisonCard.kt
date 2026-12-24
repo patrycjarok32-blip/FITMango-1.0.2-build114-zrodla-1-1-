@@ -35,19 +35,19 @@ private data class PlateauReadout(val trend: PlateauTrendSupport.Result,
 internal fun PlateauComparisonCard(
     viewModel: DietaViewModel, today: LocalDate, weights: List<WeightLogEntity>,
     measurements: List<BodyMeasurementEntity>, days: List<HabitDay>, approvals: List<EnergyConfirmation>,
-    sports: SportsData, workouts: List<WorkoutSession>,
+    sports: SportsData, workouts: List<WorkoutSession>, analysisFloor: LocalDate? = null,
 ) {
     val healthEnergy by viewModel.healthConnect.weeklyEnergy.energy.collectAsStateWithLifecycle()
     val meals by viewModel.mealPlans.collectAsStateWithLifecycle()
     val ingredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
     val result by produceState<PlateauReadout?>(null, today, weights, measurements, days, approvals, sports, workouts,
-        healthEnergy, meals, ingredients) {
+        healthEnergy, meals, ingredients, analysisFloor) {
         value = withContext(Dispatchers.Default) {
             val points = EffectsSupport.weightPoints(weights, measurements)
                 .map { WeightLogEntity(date = it.date, weightKg = it.kg.toFloat()) }
-            val trend = PlateauTrendSupport.analyze(points, today)
+            val trend = PlateauTrendSupport.analyze(points, today, analysisFloor)
             val periods = listOfNotNull(trend.before, trend.after)
-            val from = periods.firstOrNull()?.from ?: today.minusDays(28)
+            val from = maxOf(periods.firstOrNull()?.from ?: today.minusDays(28), analysisFloor ?: LocalDate.MIN)
             val through = minOf(today.minusDays(1), periods.lastOrNull()?.through ?: today.minusDays(1))
             val comparison = periods.map {
                 PlateauComparisonSupport.period(it.from, minOf(it.through, today.minusDays(1)), days, approvals, sports, workouts, measurements)

@@ -31,6 +31,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     onPrimaryPlan: (SportPlan, String) -> Unit = { _, _ -> onStart() },
     onOpenSession: (String) -> Unit = { onStart() },
     onResume: (WorkoutSession) -> Unit = { onStart() },
+    onUnlinkActivity: ((String) -> Unit)? = null,
     onLinkActivity: (String, String) -> Unit = { _, _ -> }) {
     val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
     val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
@@ -106,7 +107,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
             }
             if (recordedToday.isNotEmpty() && showRecorded) {
-                SportWatchActivities(recordedToday, data, workouts, busy, onLinkActivity)
+                SportWatchActivities(recordedToday, data, workouts, busy, onUnlinkActivity, onLinkActivity)
             }
             if (!restOnly) Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}",
                 style = MaterialTheme.typography.titleSmall)
@@ -150,6 +151,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                         Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null)
                     }
                 }
+                PlanWatchLinkAction(row.plan, data, workouts, busy, onLinkActivity)
             }
             Text("Kroki: ${resolvedSteps?.toString() ?: "brak odczytu"} • Sesje: $recordedMinutes min",
                 style = MaterialTheme.typography.bodyMedium)

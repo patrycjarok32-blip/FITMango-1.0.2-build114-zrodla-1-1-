@@ -29,6 +29,7 @@ import com.example.viewmodel.EffectsSupport
 import com.example.viewmodel.GoalNextStep
 import com.example.viewmodel.GoalReview
 import com.example.viewmodel.GoalReviewSupport
+import com.example.viewmodel.DietBreak
 import com.example.viewmodel.ScaleMeasurementsSupport
 import com.example.viewmodel.SportsData
 import java.time.LocalDate
@@ -46,14 +47,17 @@ internal fun DashboardGoalReview(viewModel: DietaViewModel, measurements: List<B
     val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
     val revision by viewModel.usability.revision.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val report by produceState<Result<GoalReview>?>(null, weights, measurements, sports, today, goal, revision, context) {
+    val breaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
+    val phases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
+    val floor = DietBreak.analysisFloor(breaks, today, phases)
+    val report by produceState<Result<GoalReview>?>(null, weights, measurements, sports, today, goal, revision, context, floor) {
         try {
             value = Result.success(withContext(Dispatchers.Default) {
                 val (scale, effects) = withContext(Dispatchers.IO) {
                     ScaleMeasurementsSupport.read(context) to EffectsSupport.read(context)
                 }
                 val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scale), measurements)
-                GoalReviewSupport.build(today, points, measurements, sports, effects, goal)
+                GoalReviewSupport.build(today, points, measurements, sports, effects, goal, analysisFloor = floor)
             })
         } catch (cancelled: CancellationException) {
             throw cancelled

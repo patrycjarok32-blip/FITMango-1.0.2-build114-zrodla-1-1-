@@ -56,7 +56,9 @@ private fun AiExcerpt(text: String) {
 @Composable
 internal fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfileEntity?, explanation: WeeklyAiExplanation?, busy: Boolean,
     guidance: WeeklyGuidance? = null, onGenerate: () -> Unit) {
-    val matched = SportsGraphicsSupport.matching(explanation, numbers.from, numbers.until)
+    val dietFrom = maxOf(numbers.from, numbers.dietAnalysisFloor ?: java.time.LocalDate.MIN)
+    val dietReady = dietFrom <= numbers.until
+    val matched = if (dietReady) SportsGraphicsSupport.matching(explanation, dietFrom, numbers.until) else null
     val cards = remember(matched) { if (matched?.available == true) SportsGraphicsSupport.aiCards(matched.answer) else AiReportCards() }
     var expanded by rememberSaveable(numbers.from.toString(), matched?.generatedAt) { mutableStateOf(false) }
     var evidenceOpen by rememberSaveable(numbers.from.toString(), matched?.generatedAt) { mutableStateOf(false) }
@@ -68,6 +70,10 @@ internal fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfi
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Raport tygodniowy", style = MaterialTheme.typography.headlineSmall)
         Text("${numbers.from} – ${numbers.until}\nOstatnie 7 zakończonych dni", style = MaterialTheme.typography.bodyMedium, color = GoldAccent)
+        if (numbers.dietAnalysisFloor != null && dietFrom > numbers.from) Text(
+            if (!dietReady) "Ocena diety wstrzymana • dni przerwy nie wymagają zatwierdzenia."
+            else "Ocena jedzenia od $dietFrom. Sport i regeneracja nadal obejmują cały tydzień.",
+            style = MaterialTheme.typography.bodySmall)
         if (guidance != null) {
             ReportPanel(Icons.Outlined.Assignment, "Jeden krok na kolejny tydzień", LeafGreen,
                 Modifier.fillMaxWidth().testTag("weekly_guidance")) {
@@ -78,10 +84,10 @@ internal fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfi
         }
         if (matched?.available == true) MangoGuide("Raport gotowy", event = matched.generatedAt.hashCode())
         ReportPanel(Icons.Outlined.TrackChanges, "Kierunek względem celu", LeafGreen, Modifier.fillMaxWidth()) {
-            Text(profile?.goal ?: "Uzupełnij cel w Profilu", style = MaterialTheme.typography.titleLarge)
-            Text(if (matched?.available == true) "Wyjaśnienie AI" else "Ocena wymaga analizy", style = MaterialTheme.typography.labelLarge,
+            Text(if (!dietReady) "Przerwa w ocenie diety" else profile?.goal ?: "Uzupełnij cel w Profilu", style = MaterialTheme.typography.titleLarge)
+            Text(if (!dietReady) "Bez oceny efektów" else if (matched?.available == true) "Wyjaśnienie AI" else "Ocena wymaga analizy", style = MaterialTheme.typography.labelLarge,
                 color = OrangeInk, modifier = Modifier.background(OrangeInk.copy(alpha = .1f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp))
-            Text(cards.direction.ifBlank { if (matched?.available == true) "Ocena AI jest dostępna w pełnym uzasadnieniu poniżej." else "Wygeneruj raport, aby połączyć zapisy jedzenia, aktywności i pomiarów z Twoim celem." },
+            Text(cards.direction.ifBlank { if (matched?.available == true) "Ocena AI jest dostępna w pełnym uzasadnieniu poniżej." else if (!dietReady) "Wróć do analizy po zakończonych dniach nowego etapu." else "Wygeneruj raport, aby połączyć zapisy jedzenia, aktywności i pomiarów z Twoim celem." },
                 maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (matched != null) Text("Wygenerowano: ${sportTime(matched.generatedAt)}. AI odnosi się do danych z chwili generowania; po zmianach odśwież raport.", style = MaterialTheme.typography.bodySmall, color = GoldAccent)
         }
@@ -127,7 +133,7 @@ internal fun SportsWeeklyReport(numbers: SportsReportNumbers, profile: UserProfi
                 food(Modifier.fillMaxWidth()); activity(Modifier.fillMaxWidth()); recovery(Modifier.fillMaxWidth())
             }
         }
-        Button(onClick = onGenerate, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("sport_weekly_ai")) {
+        Button(onClick = onGenerate, enabled = !busy && dietReady, modifier = Modifier.fillMaxWidth().testTag("sport_weekly_ai")) {
             Text(if (busy) "Przygotowuję raport…" else if (matched?.available == true) "Odśwież raport AI" else "Wygeneruj raport AI")
         }
         if (matched != null) {

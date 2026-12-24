@@ -289,7 +289,7 @@ fun DashboardScreen(
                     HomeLink("Importuj przepis", tag = "dashboard_import_recipe", onClick = onNavigateToRecipeImport)
                     HomeLink("Dokumenty i import PDF", onClick = onNavigateToDocuments)
                     HomeShortcutBar(
-                        onAddWater = { viewModel.addBeverage(it) },
+                        onAddBeverage = { type, ml, onError -> viewModel.addSpecificBeverage(type, ml, onError) },
                         onRepeatMeal = { showShortcutRepeat = true },
                         onMeasurement = onNavigateToMeasurements, onRecipes = onNavigateToRecipes,
                         onScan = onNavigateToBarcodeScanner, onSport = onNavigateToSport

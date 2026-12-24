@@ -29,12 +29,13 @@ internal fun WeeklyDiaryCoverageCard(viewModel: DietaViewModel) {
     val ready = rows ?: return
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     val feedback = rememberDayApprovalFeedback(viewModel)
-    WeeklyDiaryCoverage(ready, paused = paused, onReview = {
+    val pausedNow = breaks.any { today in it }
+    WeeklyDiaryCoverage(ready, paused = paused, approvalPaused = pausedNow, onReview = {
         if (!feedback.saving) { pending = it.toString(); feedback.clearError() }
     })
     feedback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     DayApprovalSummary(feedback)
-    val selection = ready.firstOrNull { it.date.toString() == pending && it.day != null }
+    val selection = ready.firstOrNull { !pausedNow && it.date !in paused && it.date.toString() == pending && it.day != null }
     selection?.let { row ->
         AlertDialog(
             onDismissRequest = { pending = null },
@@ -51,10 +52,10 @@ internal fun WeeklyDiaryCoverageCard(viewModel: DietaViewModel) {
 
 @Composable
 internal fun WeeklyDiaryCoverage(rows: List<DiaryCoverageRow>, onReview: (LocalDate) -> Unit) =
-    WeeklyDiaryCoverage(rows, emptySet(), onReview)
+    WeeklyDiaryCoverage(rows, emptySet(), false, onReview)
 
 @Composable
-private fun WeeklyDiaryCoverage(rows: List<DiaryCoverageRow>, paused: Set<LocalDate>, onReview: (LocalDate) -> Unit) {
+internal fun WeeklyDiaryCoverage(rows: List<DiaryCoverageRow>, paused: Set<LocalDate>, approvalPaused: Boolean, onReview: (LocalDate) -> Unit) {
     var showDays by rememberSaveable { mutableStateOf(false) }
     if (rows.isEmpty()) return
     val format = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
@@ -67,7 +68,8 @@ private fun WeeklyDiaryCoverage(rows: List<DiaryCoverageRow>, paused: Set<LocalD
             Text("${dateLabel(rows.first().date)} – ${dateLabel(rows.last().date)} • bez dzisiejszego dnia",
                 style = MaterialTheme.typography.bodySmall)
             if (eligible < rows.size) Text("Dni przerwy nie są brakami w dzienniku.", style = MaterialTheme.typography.bodySmall)
-            Text("Licznik odświeża się po zatwierdzeniu. Aby odświeżyć wnioski AI, przygotuj analizę ponownie.",
+            Text(if (approvalPaused) "Przerwa od diety • nie musisz zatwierdzać dni."
+                else "Licznik odświeża się po zatwierdzeniu. Aby odświeżyć wnioski AI, przygotuj analizę ponownie.",
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { showDays = !showDays }) {
                 Text(if (showDays) "Ukryj daty" else "Sprawdź, które dni się liczą")
@@ -84,7 +86,7 @@ private fun WeeklyDiaryCoverage(rows: List<DiaryCoverageRow>, paused: Set<LocalD
                     DiaryCoverageStatus.PENDING -> "Posiłki zapisane, dzień niezatwierdzony"
                     DiaryCoverageStatus.NO_MEALS -> "Brak zapisanych zjedzonych posiłków"
                 }, style = MaterialTheme.typography.bodyMedium)
-                if (row.status == DiaryCoverageStatus.CHANGED || row.status == DiaryCoverageStatus.PENDING) {
+                if (!approvalPaused && (row.status == DiaryCoverageStatus.CHANGED || row.status == DiaryCoverageStatus.PENDING)) {
                     TextButton(onClick = { onReview(row.date) }) {
                         Text("Zatwierdź ${dateLabel(row.date)}")
                     }

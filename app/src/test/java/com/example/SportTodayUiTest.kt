@@ -8,7 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.ui.components.SportTodayDashboard
 import com.example.ui.theme.MojaDietaAiTheme
-import com.example.viewmodel.PlannedExercise
+import com.example.viewmodel.*
 import com.example.viewmodel.SportPlan
 import com.example.viewmodel.SportsData
 import java.time.LocalDate
@@ -132,6 +132,42 @@ class SportTodayUiTest {
         compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
         compose.onNodeWithText("Do dziś").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(today, selected.value) }
+    }
+
+    @Test fun completedLegsCardLinksExactWatchRecordWithExplicitChoice() {
+        val day = LocalDate.parse("2026-12-04")
+        val start = day.atTime(17, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val plan = SportPlan(day.toString(), "LEGS — dom", false,
+            listOf(PlannedExercise("Przysiad", 3, 10)), sessionId = "legs")
+        val local = WorkoutSession("leg-log", day.toString(), plan.title, start.minusSeconds(300).toEpochMilli(),
+            listOf(WorkoutEntry("Przysiad", 1, 10, 20.0, true)), ended = start.plusSeconds(2400).toEpochMilli(),
+            plannedSessionId = plan.sessionId)
+        val watch = SportSession("watch-legs", "Trening siłowy", start.toString(),
+            start.plusSeconds(2200).toString(), "Health Connect",
+            activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING)
+        val state = androidx.compose.runtime.mutableStateOf(SportsData(plans = listOf(plan), history = listOf(watch)))
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SportTodayDashboard(day, state.value, listOf(local), null, {}, {}, {}, {},
+                        onLinkActivity = { target, record ->
+                            state.value = PlannedActivityMatching.applyLink(target, record, state.value, listOf(local))
+                        })
+                }
+            }
+        }
+        compose.onNodeWithText("Sesje z planu: 1 / 1").assertExists()
+        compose.onNodeWithTag("sport_plan_watch_link_legs").performScrollTo().performClick()
+        compose.onNodeWithTag("sport_plan_watch_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("sport_plan_watch_option_watch-legs_workout:leg-log").performClick()
+        compose.onNodeWithTag("sport_plan_watch_confirm").performClick()
+        compose.onNodeWithTag("sport_plan_watch_linked_legs").assertExists()
+        compose.onNodeWithTag("sport_plan_watch_link_legs").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(mapOf(local.id to watch.id), state.value.linkedWorkouts)
+            assertEquals(listOf(watch), state.value.history)
+            assertEquals(20.0, local.entries.single().kg, 0.001)
+        }
     }
 
 }

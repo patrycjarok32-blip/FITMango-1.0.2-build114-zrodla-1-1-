@@ -197,4 +197,10 @@ class SportsFeaturesTest {
         assertEquals(30000L, com.example.viewmodel.WorkoutSessionStore.activeDurationMillis(finished))
     }
 
+    @Test fun directWatchWorkoutLinksRoundTripWithExistingPlanLinks() {
+        val data = SportsData(linkedActivities = mapOf("plan" to "watch-plan"),
+            linkedWorkouts = mapOf("saved-legs" to "watch-legs"))
+        assertEquals(data, SportsSupport.decode(SportsSupport.encode(data)))
+        assertTrue(SportsSupport.decode("{}").linkedWorkouts.isEmpty())
+    }
 }

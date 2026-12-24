@@ -29,10 +29,11 @@ data class DeficitCheck(
 object DeficitMonitorSupport {
     fun evaluate(days: List<HabitDay>, confirmations: List<EnergyConfirmation>,
         points: List<WeightPoint>, today: LocalDate, window: Int = 28,
-        sessions: List<SportSession> = emptyList()): DeficitCheck {
+        sessions: List<SportSession> = emptyList(), analysisFloor: LocalDate? = null): DeficitCheck {
         require(window in 14..90)
         val end = today.minusDays(1)
-        val start = end.minusDays(window.toLong() - 1)
+        val start = maxOf(end.minusDays(window.toLong() - 1), analysisFloor ?: LocalDate.MIN)
+        val eligible = java.time.temporal.ChronoUnit.DAYS.between(start, today).toInt().coerceAtLeast(0)
         val approved = days.filter { day ->
             val date = runCatching { LocalDate.parse(day.date) }.getOrNull()
             date != null && date in start..end && day.meals.isNotEmpty() &&
@@ -45,12 +46,12 @@ object DeficitMonitorSupport {
         }.distinctBy { it.date }.sortedBy { it.date }
         val first = weights.filter { LocalDate.parse(it.date) in start..start.plusDays(6) }
         val last = weights.filter { LocalDate.parse(it.date) in end.minusDays(6)..end }
-        val comparable = window >= 21 && first.size >= 4 && last.size >= 4 &&
+        val comparable = eligible >= 21 && first.size >= 4 && last.size >= 4 &&
             first.last().date < last.first().date
         val a = first.takeIf { comparable }?.map { it.kg }?.average()
         val b = last.takeIf { comparable }?.map { it.kg }?.average()
         val delta = if (a != null && b != null) b - a else null
-        val sufficientFood = approved.size >= (window * 0.8).toInt()
+        val sufficientFood = eligible > 0 && approved.size >= (eligible * 0.8).toInt()
         val weightStatus = when {
             delta == null -> "Trend wagi: niewystarczające dane"
             delta < -0.2 -> "Trend wagi: spadkowy"
@@ -58,7 +59,7 @@ object DeficitMonitorSupport {
             else -> "Trend wagi: stabilny"
         }
         val foodStatus = if (sufficientFood) "Dziennik: wystarczająco kompletny"
-            else "Dziennik: niepełny (" + approved.size + "/" + window + " dni)"
+            else "Dziennik: niepełny (" + approved.size + "/" + eligible + " dni)"
         val confidence = if (comparable && sufficientFood) "Wyższa"
             else if (comparable || sufficientFood) "Ograniczona" else "Niska"
         val status = when {
@@ -68,7 +69,7 @@ object DeficitMonitorSupport {
             else -> "Waga stabilna • sprawdź trend i zapisy"
         }
         val observations = mutableListOf<String>()
-        if (!sufficientFood) observations += "Zatwierdzono ${approved.size}/$window dni; brakujących dni nie uznajemy za zero kcal."
+        if (!sufficientFood) observations += "Zatwierdzono ${approved.size}/$eligible dni; brakujących dni nie uznajemy za zero kcal."
         if (!comparable) observations += "Do porównania średnich potrzeba co najmniej 4 ważeń w pierwszym i ostatnim tygodniu 28-dniowej obserwacji."
         val above = goals.count { it.calories > it.targetCalories }
         if (above > 0) observations += "Cel kalorii przekroczono w $above z ${goals.size} zatwierdzonych dni z zapisanym celem."
@@ -92,7 +93,7 @@ object DeficitMonitorSupport {
         val kcal = watch.mapNotNull { it.activeKcal?.takeIf { value -> value.isFinite() && value >= 0 } }
         return DeficitCheck(status, weightStatus, foodStatus, confidence,
             "To ocena trendu, a nie pomiar rzeczywistego wydatku energetycznego. Kalorie zegarka nie są dodawane do limitu.",
-            approved.size, window, mean(approved),
+            approved.size, eligible, mean(approved),
             goals.takeIf { it.isNotEmpty() }?.map { (it.calories - it.targetCalories).toDouble() }?.average(),
             mean(weekend), mean(weekday), a, b, delta, weights.size,
             kcal.takeIf { it.isNotEmpty() }?.average(), watch.size, observations, actions.take(3))

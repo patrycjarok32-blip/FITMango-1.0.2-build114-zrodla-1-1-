@@ -355,6 +355,11 @@ class DietaViewModel internal constructor(
                     healthLastSyncMillis = healthConnect.healthConnectSync.value?.lastSyncTimeMillis
                 )
                 val fullAnalysisRequested = prompt.startsWith("FITMANGO_FULL_ANALYSIS:")
+                val analysisFloor = DietBreak.analysisFloor(dietBreaks.read(), java.time.LocalDate.now(), reductionPhases.read())
+                if (fullAnalysisRequested && analysisFloor?.let { it >= java.time.LocalDate.now() } == true) {
+                    currentList.add(ChatMessage("assistant", "Przerwa od diety lub pierwszy dzień po przerwie: poczekaj na zakończone dni nowego etapu. Nie musisz zatwierdzać dni przerwy."))
+                    return@launch
+                }
                 val analysisContext = if (fullAnalysisRequested) {
                     val profileSnapshot = repository.userProfile.first()
                     val weightSnapshot = repository.allWeightLogs.first()
@@ -370,7 +375,7 @@ class DietaViewModel internal constructor(
                         ScaleMeasurementsSupport.withScaleWeights(weightSnapshot, scaleSnapshot),
                         measurementSnapshot, daysSnapshot, confirmationSnapshot, profileSnapshot,
                         sportsSnapshot, EffectsSupport.read(getApplication<Application>()),
-                        todaySnapshot, 7, EnergyCalculatorSupport.read(getApplication<Application>())
+                        todaySnapshot, 7, EnergyCalculatorSupport.read(getApplication<Application>()), analysisFloor
                     )
                     ProgressAiContext.build(profileSnapshot, daysSnapshot, confirmationSnapshot,
                         sportsSnapshot, energySnapshot, syncSnapshot, reportSnapshot,
@@ -3290,13 +3295,19 @@ class DietaViewModel internal constructor(
                 val snapshotEnergy = healthConnect.weeklyEnergy.energy.value.toList()
                 val snapshotHealth = healthConnect.healthConnectSync.value
                 val today = java.time.LocalDate.now()
+                val analysisFloor = DietBreak.analysisFloor(dietBreaks.read(), today, reductionPhases.read())
+                if (analysisFloor != null && analysisFloor >= today) {
+                    val paused = "Przerwa od diety lub pierwszy dzień po przerwie: zaczekaj na zakończone dni nowego etapu. Nie musisz zatwierdzać dni przerwy."
+                    if (range == 7) _weeklyAiAnalysis.value = paused else _effectsAiResult.value = paused
+                    return@launch
+                }
                 val prompt = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val sports = SportsSupport.read(getApplication<Application>())
                     val scale = ScaleMeasurementsSupport.read(getApplication<Application>())
                     val report = EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(snapshotWeights, scale), snapshotMeasurements, snapshotDays,
                         snapshotConfirmations, snapshotProfile, sports, EffectsSupport.read(getApplication<Application>()),
-                        today, range, EnergyCalculatorSupport.read(getApplication<Application>()))
-                    val from = today.minusDays(if (range == 7) 7L else range - 1L)
+                        today, range, EnergyCalculatorSupport.read(getApplication<Application>()), analysisFloor)
+                    val from = maxOf(today.minusDays(if (range == 7) 7L else range - 1L), analysisFloor ?: java.time.LocalDate.MIN)
                     val until = today.minusDays(1)
                     val control = DietitianControlStore.read(getApplication<Application>())
                     val context = ProgressAiContext.build(snapshotProfile, snapshotDays, snapshotConfirmations, sports, snapshotEnergy,
@@ -3336,12 +3347,13 @@ class DietaViewModel internal constructor(
                 val result = callGemini(prompt.first, systemPrompt = ProgressAiContext.SYSTEM + "\n" + modeInstructions + if (currentControl.includeTraining) "" else "\nUżytkownik wyłączył uwzględnianie sportu: nie wyciągaj wniosków ani zaleceń z aktywności, treningów, snu i regeneracji.")
                 val answer = result.getOrElse { "Nie udało się uzyskać wyjaśnienia AI. Raport lokalny nadal działa. ${it.message.orEmpty()}" }
                 val generated = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-                val heading = if (range == 7) "Raport tygodniowy: ${today.minusDays(7)} – ${today.minusDays(1)}" else "Analiza okresu $range dni"
+                val from = maxOf(today.minusDays(if (range == 7) 7L else range - 1L), analysisFloor ?: java.time.LocalDate.MIN)
+                val heading = if (range == 7) "Raport tygodniowy: $from – ${today.minusDays(1)}" else "Analiza okresu od $from do $today"
                 val text = "$heading\nWygenerowano: $generated\n\n$answer\n\n## Dane szczegółowe (obliczenia lokalne)\n${prompt.second}"
                 val visual = com.example.viewmodel.ConsultationVisuals.snapshot(prompt.first, prompt.third)
                 val display = text + "\n" + com.example.viewmodel.ConsultationVisuals.MARKER + visual
                 if (range == 7) _weeklyAiAnalysis.value = display else _effectsAiResult.value = display
-                if (range == 7) _sportsWeeklyAi.value = WeeklyAiExplanation(today.minusDays(7).toString(), today.minusDays(1).toString(),
+                if (range == 7) _sportsWeeklyAi.value = WeeklyAiExplanation(from.toString(), today.minusDays(1).toString(),
                     answer, text, System.currentTimeMillis(), result.isSuccess, frozenEvidence)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) {
@@ -3393,7 +3405,8 @@ class DietaViewModel internal constructor(
                 val settings = EffectsSupport.read(getApplication<Application>())
                 val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weightLogs.value, ScaleMeasurementsSupport.read(getApplication<Application>())), bodyMeasurements.value, habits.days.value,
-                        healthConnect.weeklyEnergy.confirmations.value, current, SportsSupport.read(getApplication<Application>()), settings, java.time.LocalDate.now(), range, EnergyCalculatorSupport.read(getApplication<Application>()))
+                        healthConnect.weeklyEnergy.confirmations.value, current, SportsSupport.read(getApplication<Application>()), settings, java.time.LocalDate.now(), range, EnergyCalculatorSupport.read(getApplication<Application>()),
+                         DietBreak.analysisFloor(dietBreaks.read(), java.time.LocalDate.now(), reductionPhases.read()))
                 }
                 require(report.proposedDelta == delta && delta in listOf(-100, 100)) { "Dane zmieniły się. Ponownie sprawdź propozycję." }
                 val target = expectedCalories + delta

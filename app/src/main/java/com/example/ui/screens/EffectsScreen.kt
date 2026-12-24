@@ -200,6 +200,11 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     val health by viewModel.healthConnect.healthConnectSync.collectAsStateWithLifecycle()
     val date by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = LocalDate.parse(date)
+    val phases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
+    val analysisFloor = DietBreak.analysisFloor(dietBreaks, today, phases)
+    val dietPaused = dietBreaks.any { today in it }
+    fun inCurrentStage(raw: String) = analysisFloor == null ||
+        (ReductionPhaseSupport.date(raw)?.let { it >= analysisFloor } == true)
     var range by rememberSaveable { mutableIntStateOf(30) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -212,22 +217,22 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     val workouts by sportsViewModel.workouts.collectAsStateWithLifecycle()
     val energySettings by produceState<com.example.viewmodel.EnergyProfileSettings?>(null, revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EnergyCalculatorSupport.read(context) }.getOrNull() } }
     val scaleMeasurements by produceState<List<com.example.viewmodel.ScaleMeasurement>>(emptyList(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ScaleMeasurementsSupport.read(context) }.getOrDefault(emptyList()) } }
-    val report by produceState<EffectsReport?>(null, weights, measurements, days, confirmations, profile, sports, settings, date, range, energySettings, scaleMeasurements) {
+    val report by produceState<EffectsReport?>(null, weights, measurements, days, confirmations, profile, sports, settings, date, range, energySettings, scaleMeasurements, analysisFloor) {
         value = null
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings) }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings, analysisFloor) }
     }
     val recomposition by produceState<RecompositionReport?>(null, profile?.goal, weights, measurements, days,
-        confirmations, sports, settings, today, range, scaleMeasurements) {
+        confirmations, sports, settings, today, range, scaleMeasurements, analysisFloor, dietPaused) {
         value = null
-        if (profile?.goal == "Rekompozycja") value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (profile?.goal == "Rekompozycja" && !dietPaused) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             RecompositionSupport.build(today, range, settings.goalChanged,
-                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings)
+                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings, analysisFloor)
         }
     }
-    val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts) {
+    val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts, analysisFloor) {
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val from = today.minusDays(7).toString()
+            val from = maxOf(today.minusDays(7), analysisFloor ?: LocalDate.MIN).toString()
             val until = today.minusDays(1).toString()
             val approvals = confirmations.associateBy { it.date }
             val confirmed = days.distinctBy { it.date }.count { day ->
@@ -235,7 +240,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                     WeeklyEnergySupport.isFoodConfirmed(day, approvals[day.date])
             }
             val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements)
-            WeeklyGuidanceSupport.build(today, confirmed, points, settings.cycleStarts)
+            WeeklyGuidanceSupport.build(today, confirmed, points, settings.cycleStarts, analysisFloor)
         }
     }
     var low by rememberSaveable { mutableStateOf("") }; var high by rememberSaveable { mutableStateOf("") }
@@ -254,6 +259,10 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = onBack) { Text("Wróć") }
             }
+            if (dietPaused) Text("Przerwa od diety • bez zatwierdzania dni i oceny efektów.",
+                modifier = Modifier.testTag("effects_diet_break"))
+            else if (analysisFloor != null) Text("Bieżące efekty od $analysisFloor. Przerwy i wcześniejsze etapy są dostępne osobno w historii.",
+                style = MaterialTheme.typography.bodySmall)
             SuccessFeedback(feedback, "Zapisano")
             message?.let { Text(it, color = ErrorInk) }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(14, 30, 90).forEach { value -> FilterChip(range == value, { range = value }, label = { Text("$value dni") }) } }
@@ -280,7 +289,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             ReductionPhaseCard(viewModel.reductionPhases, dietBreaks, today, profile,
                 ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, onProfile)
         }
-        profile?.takeIf { it.goal == "Rekompozycja" }?.let { currentProfile ->
+        profile?.takeIf { it.goal == "Rekompozycja" && !dietPaused }?.let { currentProfile ->
             item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
         }
         weeklyGuidance?.let { guidance ->
@@ -298,8 +307,8 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             }
         }
         item {
-            val current = report
-            if (current != null) {
+            val current = report?.takeIf { it.analysisFloor == analysisFloor }
+            if (current != null && !dietPaused) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProgressMetric("Aktualna waga", current.points.lastOrNull()?.kg?.let { n(it, "kg") } ?: "—", Icons.Outlined.MonitorWeight, Modifier.weight(1f))
                     ProgressMetric("Zmiana wagi", if (current.points.size >= 2) n(current.points.last().kg - current.points.first().kg, "kg") else "—", Icons.Outlined.ShowChart, Modifier.weight(1f))
@@ -323,26 +332,28 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         }
         item(key = "weekly_balance_readout") {
             WeeklySummaryCard(viewModel, detailed = true) {
-                PlateauComparisonCard(viewModel, today,
-                    ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements,
-                    days, confirmations, sports, workouts)
+                if (!dietPaused && (analysisFloor == null || analysisFloor <= today.minusDays(28))) {
+                    PlateauComparisonCard(viewModel, today,
+                        ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements,
+                        days, confirmations, sports, workouts, analysisFloor)
+                } else Text("Porównanie trendu będzie dostępne po zebraniu danych po przerwie.", style = MaterialTheme.typography.bodySmall)
             }
         }
         item { CollapsibleMangoCard("Wspólny raport AI • sylwetka, dieta i sport", "effects_ai") {
             Text("Jeden raport obejmuje pomiary sylwetki, daty zdjęć, dietę, treningi i dostępne dane Health Connect. Zdjęcia nie są wysyłane do AI ani oceniane wizualnie. Raport lokalny działa bez AI. Po nowych wpisach wygeneruj analizę ponownie.")
             TextButton(onClick = onProfile) { Text("Ustawienia AI w Profilu") }
             val aiPulse by animateFloatAsState(if (aiBusy && motion) 0.72f else 1f, animationSpec = tween(if (motion) 450 else 0), label = "ai_busy_pulse")
-            Button(enabled = !aiBusy && report != null, onClick = { viewModel.runEffectsAiAnalysis(range) }) {
+            Button(enabled = !aiBusy && report != null && !dietPaused && (analysisFloor == null || analysisFloor < today), onClick = { viewModel.runEffectsAiAnalysis(range) }) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp).graphicsLayer { alpha = aiPulse })
                 Spacer(Modifier.width(8.dp))
                 Text(if (aiBusy) "Przygotowywanie…" else "Wyjaśnij moje efekty")
             }
             if (aiBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             com.example.ui.components.WeeklyDiaryCoverageCard(viewModel)
-            AnimatedVisibility(visible = aiText.isNotBlank(), enter = if (motion) fadeIn(tween(280)) else fadeIn(tween(0)), exit = fadeOut(tween(0))) { com.example.ui.components.DietitianReportContent(aiText) }
+            AnimatedVisibility(visible = !dietPaused && aiText.isNotBlank(), enter = if (motion) fadeIn(tween(280)) else fadeIn(tween(0)), exit = fadeOut(tween(0))) { com.example.ui.components.DietitianReportContent(aiText) }
         } }
         item {
-            val sorted = measurements.filter { it.weightKg.isFinite() && it.weightKg > 0f }
+            val sorted = measurements.filter { !dietPaused && inCurrentStage(it.date) && it.weightKg.isFinite() && it.weightKg > 0f }
                 .sortedBy { it.date }
             val first = sorted.firstOrNull()
             val last = sorted.lastOrNull()
@@ -363,16 +374,16 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                         Text("To porównanie zapisanych pomiarów, nie ocena wyglądu.",
                             style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text("Dodaj co najmniej dwa pomiary, aby porównać postępy.")
+                        Text(if (dietPaused) "Ocena efektów wstrzymana. Pomiary pozostają w historii." else "Dodaj co najmniej dwa pomiary, aby porównać postępy.")
                     }
                 }
             }
         }
-        val r = report
+        val r = report?.takeIf { it.analysisFloor == analysisFloor }
         if (r != null) {
-            item {
-                val check = remember(days, confirmations, r.points, today, sports.history) {
-                    DeficitMonitorSupport.evaluate(days, confirmations, r.points, today, sessions = sports.history)
+            if (!dietPaused) item {
+                val check = remember(days, confirmations, r.points, today, sports.history, analysisFloor) {
+                    DeficitMonitorSupport.evaluate(days, confirmations, r.points, today, sessions = sports.history, analysisFloor = analysisFloor)
                 }
                 var expanded by rememberSaveable { mutableStateOf(false) }
                 var contextRevision by remember { mutableIntStateOf(0) }
@@ -382,7 +393,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 Card(modifier = Modifier.fillMaxWidth().testTag("deficit_monitor"),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Czy mój deficyt działa? • 28 dni", style = MaterialTheme.typography.titleMedium)
+                        Text("Czy mój deficyt działa? • ${check.periodDays} dni", style = MaterialTheme.typography.titleMedium)
                         Text(check.status, style = MaterialTheme.typography.titleLarge)
                         Text(check.weightStatus, style = MaterialTheme.typography.bodyMedium)
                         Text("Wiarygodność: " + check.confidence, style = MaterialTheme.typography.bodySmall)
@@ -404,11 +415,11 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                         val chartSteps = sports.daily.mapNotNull { entry ->
                             val day = runCatching { LocalDate.parse(entry.date) }.getOrNull()
                             val count = entry.steps
-                            if (day != null && day in chartStart..today.minusDays(1) && count != null && count >= 0)
+                            if (day != null && inCurrentStage(day.toString()) && day in chartStart..today.minusDays(1) && count != null && count >= 0)
                                 day to count.toDouble() else null
                         }.distinctBy { it.first }
                         val chartMarks = contextEntries.keys.mapNotNull { key ->
-                            runCatching { LocalDate.parse(key) }.getOrNull()?.takeIf { it in chartStart..today.minusDays(1) }
+                            runCatching { LocalDate.parse(key) }.getOrNull()?.takeIf { inCurrentStage(it.toString()) && it in chartStart..today.minusDays(1) }
                         }
                         val weightColor = MaterialTheme.colorScheme.primary
                         val stepsColor = MaterialTheme.colorScheme.tertiary
@@ -493,7 +504,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                             check.actions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                             val startDate = today.minusDays(28)
                             val activityDays = sports.daily.filter { entry ->
-                                runCatching { LocalDate.parse(entry.date) in startDate..today.minusDays(1) }.getOrDefault(false)
+                                runCatching { inCurrentStage(entry.date) && LocalDate.parse(entry.date) in startDate..today.minusDays(1) }.getOrDefault(false)
                             }
                             val steps = activityDays.mapNotNull { it.steps?.takeIf { value -> value >= 0 } }
                             val sleeps = activityDays.mapNotNull { it.sleepMinutes?.takeIf { value -> value > 0 } }
@@ -534,7 +545,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                                     }, label = { Text(label) })
                             }
                             contextEntries.toSortedMap().filterKeys { date ->
-                                runCatching { LocalDate.parse(date) in startDate..today }.getOrDefault(false)
+                                runCatching { inCurrentStage(date) && LocalDate.parse(date) in startDate..today }.getOrDefault(false)
                             }.forEach { (day, codes) ->
                                 Text(day + ": " + codes.mapNotNull { DeficitContextStore.options()[it] }.joinToString(", "),
                                     style = MaterialTheme.typography.bodySmall)
@@ -547,7 +558,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             }
 
             item { MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Bilans wagi • $range dni", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("Bilans wagi • ${r.periodDays} zakończonych dni", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(12.dp)) {
@@ -610,7 +621,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 Text(r.cycleComparison)
                 Text("Porównanie dni cyklu jest orientacyjne; nie potwierdza owulacji ani faz hormonalnych.", style = MaterialTheme.typography.bodySmall)
             } }
-            item { CollapsibleMangoCard("Inteligentne TDEE i cel", "effects_energy") {
+            if (!dietPaused) item { CollapsibleMangoCard("Inteligentne TDEE i cel", "effects_energy") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Inteligentne TDEE • ostatnie 14 zakończonych dni", style = MaterialTheme.typography.titleMedium)
                 Text(r.calibratedTdee?.let { "Wstępny szacunek: ${it.toInt()} kcal/dzień" } ?: "Za mało wiarygodnych danych do kalibracji.")
@@ -657,7 +668,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         } }
 
     }
-    adjustment?.let { (target, delta) -> AlertDialog(onDismissRequest = { if (!busy) adjustment = null }, title = { Text("Zatwierdzić korektę?") },
+    adjustment?.takeIf { !dietPaused }?.let { (target, delta) -> AlertDialog(onDismissRequest = { if (!busy) adjustment = null }, title = { Text("Zatwierdzić korektę?") },
         text = { Text("Cel: $target → ${target + delta} kcal. Białko i tłuszcze zachowujemy; węglowodany dopasujemy do nowego celu. Kolejna propozycja pojawi się najwcześniej po 21 dniach nowych obserwacji.") },
         confirmButton = { TextButton(enabled = !busy, onClick = { busy = true; viewModel.applyEffectsAdjustment(target, delta, range) { completed(it); if (it == null) adjustment = null } }) { Text("Zatwierdź") } },
         dismissButton = { TextButton(enabled = !busy, onClick = { adjustment = null }) { Text("Odrzuć") } }) }

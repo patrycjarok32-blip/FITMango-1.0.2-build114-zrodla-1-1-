@@ -77,7 +77,8 @@ internal fun ReductionPhaseCard(
                 PhaseMetricRow("Waga", "kg", summary.weight)
                 PhaseMetricRow("Talia", "cm", summary.waist)
                 PhaseMetricRow("Biodra", "cm", summary.hips)
-                Text(if (current.phase != null) "Punkt startowy i późniejsze pomiary z tego etapu."
+                Text(if (current.title in listOf("Diet Break", "Cała historia")) "Tylko historia pomiarów, nie ocena efektów diety. Przerwy nie wchodzą do bieżącej analizy."
+                    else if (current.phase != null) "Punkt startowy i późniejsze pomiary z tego etapu."
                     else "Zmiany z zapisanych pomiarów w tym okresie. Brak danych nie oznacza zera.",
                     style = MaterialTheme.typography.labelSmall)
             }

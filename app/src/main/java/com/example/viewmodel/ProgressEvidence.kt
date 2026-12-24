@@ -13,9 +13,15 @@ object ProgressEvidence {
     fun build(profile: UserProfileEntity?, days: List<HabitDay>, confirmations: List<EnergyConfirmation>,
         energy: List<DailyEnergy>, report: EffectsReport, scale: List<ScaleMeasurement>, from: LocalDate, until: LocalDate, today: LocalDate = LocalDate.now()): ProgressEvidenceResult {
         val cutoff = minOf(until, today.minusDays(1))
+        val floor = report.analysisFloor
+        val startOfAnalysis = maxOf(from, floor ?: LocalDate.MIN)
+        // Previous-period comparisons may look back, but never before the current diet stage.
+        val dietDays = if (floor == null) days else days.filter {
+            runCatching { LocalDate.parse(it.date) >= floor }.getOrDefault(false)
+        }
         fun numeric(v: Double?): Any = v?.takeIf { it.isFinite() } ?: JSONObject.NULL
-        fun inside(d: String) = runCatching { LocalDate.parse(d) in from..cutoff }.getOrDefault(false)
-        val coverage = DiaryCoverageSupport.rows(from, cutoff, days, confirmations)
+        fun inside(d: String) = runCatching { LocalDate.parse(d) in startOfAnalysis..cutoff }.getOrDefault(false)
+        val coverage = DiaryCoverageSupport.rows(startOfAnalysis, cutoff, dietDays, confirmations)
         val length = coverage.size
         val food = coverage.mapNotNull { it.day }
         val approved = coverage.filter { it.status == DiaryCoverageStatus.APPROVED }.mapNotNull { it.day }
@@ -29,13 +35,14 @@ object ProgressEvidence {
         val recordedBalance = pairs.takeIf { it.isNotEmpty() }?.sumOf { it.calories - sources.getValue(it.date).totalKcal!! }
         // Within-week averages are observations, not a kg/week extrapolation or fat/muscle change.
         val weights = report.points.filter { inside(it.date) }.distinctBy { it.date }.sortedBy { it.date }
-        val first = weights.filter { it.date <= from.plusDays(2).toString() }
+        val first = weights.filter { it.date <= startOfAnalysis.plusDays(2).toString() }
         val last = weights.filter { it.date >= cutoff.minusDays(2).toString() }
         val comparable = length >= 7 && first.size >= 2 && last.size >= 2 && first.last().date < last.first().date
         val startMean = first.takeIf { comparable }?.map { it.kg }?.average()
         val endMean = last.takeIf { comparable }?.map { it.kg }?.average()
         val change = if (startMean != null && endMean != null) endMean - startMean else null
         val observation = when {
+            floor != null && floor > today -> "Przerwa od diety. Nie oceniamy efektów ani kompletności dziennika."
             profile?.goal == "Rekompozycja" -> "W rekompozycji masa jest kontekstem; porównaj także obwody, porównywalne serie siłowe i regenerację."
             change == null -> "Za mało pomiarów z początku i końca okresu do porównania średnich."
             profile?.goal == "Redukcja" && change < 0 -> "Średnia masy z końca jest niższa niż z początku — kierunek zgodny z redukcją; to nie dowód utraty tłuszczu."
@@ -43,6 +50,7 @@ object ProgressEvidence {
             else -> "Porównaj średnie masy i cel; jeden krótki okres wymaga dalszej obserwacji."
         }
         val reasons = mutableListOf<String>()
+        if (floor != null) reasons += "Ocena bieżącego etapu od $floor; dni przerwy oraz wcześniejsze etapy nie wchodzą do bieżących obliczeń."
         if (approved.size < length) reasons += "Zatwierdzone zapisy jedzenia obejmują ${approved.size}/$length dni. Nie uzupełniaj pozostałych dni zerami."
         if (estimated > 0) reasons += "Wartości odżywcze z $estimated zatwierdzonych dni mają charakter szacunkowy. Uwzględniono je zgodnie z zatwierdzeniem użytkownika."
         if (unapproved > 0) reasons += "$unapproved zapisanych dni nie ma aktualnego zatwierdzenia."
@@ -88,7 +96,10 @@ object ProgressEvidence {
         if (approved.size < length) nextChecks += "Przez kolejne 7 dni potwierdzaj pełny dziennik każdego zakończonego dnia."
         if (aboveGoal > 0) nextChecks += "Przez 7 dni sprawdzaj odchylenia od celu zapisanego dla każdego dnia, bez automatycznej zmiany kaloryczności."
         if (!comparable) nextChecks += "Zapisuj wagę w porównywalnych warunkach i porównuj średnie, nie pojedyncze odczyty."
-        if (nextChecks.isEmpty()) nextChecks += "Kontynuuj obserwację przez 7–14 dni; porównaj zatwierdzone zapisy i średnie pomiary."
+        if (floor != null && floor > today) {
+            nextChecks.clear()
+            nextChecks += "W czasie przerwy nie musisz zatwierdzać dni ani oceniać efektów."
+        } else if (nextChecks.isEmpty()) nextChecks += "Kontynuuj obserwację przez 7–14 dni; porównaj zatwierdzone zapisy i średnie pomiary."
         facts.put("dlaczego_cel_nieosiagniety", JSONObject()
             .put("charakter", "Hipotezy na podstawie zapisów, nie potwierdzone przyczyny")
             .put("zatwierdzone_dni", approved.size).put("dni_okresu", length)
@@ -99,7 +110,7 @@ object ProgressEvidence {
             .put("mozliwe_przeszkody", JSONArray(goalBarriers))
             .put("co_sprawdzic_w_7_14_dni", JSONArray(nextChecks.take(3)))
             .put("zastrzezenie", "Brak zapisu nie oznacza zera. Nie stawiaj diagnozy, nie przypisuj związku przyczynowego i nie zmieniaj automatycznie celu kalorii."))
-        val nutrition = NutritionWeekSupport.review(profile, days, confirmations, from, cutoff, today)
+        val nutrition = NutritionWeekSupport.review(profile, dietDays, confirmations, startOfAnalysis, cutoff, today)
         facts.put("kompletnosc_zapisu", JSONObject()
             .put("pelne_potwierdzone_dni", approved.size)
             .put("zasada", "Zatwierdzenie użytkownika oznacza pełny zapis jedzenia. Szacunki wartości składników nie cofają kompletności dnia."))
@@ -120,7 +131,7 @@ object ProgressEvidence {
             .put("nieoceniane_bez_pomiaru", JSONArray(listOf("błonnik", "sól", "cukry dodane", "tłuszcze nasycone", "witaminy i minerały", "pory posiłków", "rozkład białka między posiłkami")))
             .put("uwaga", "Gramatura warzyw i owoców dotyczy rozpoznanych wpisów; napoje nie obejmują wody w jedzeniu. Nazwy dań nie wystarczają do oceny składu ani różnorodności składników."))
         facts.put("porownanie_poprzedniego_okresu_jedzenia", JSONObject()
-            .put("od", from.minusDays(nutrition.periodDays.toLong()).toString()).put("do", from.minusDays(1).toString())
+            .put("od", startOfAnalysis.minusDays(nutrition.periodDays.toLong()).toString()).put("do", startOfAnalysis.minusDays(1).toString())
             .put("zatwierdzone_dni", nutrition.previous.size).put("biezace_zatwierdzone_dni", approved.size)
             .put("srednie_kcal", numeric(nutrition.previousMeanCalories)).put("srednie_bialko_g", numeric(nutrition.previousMeanProtein))
             .put("roznica_srednich_kcal", numeric(if (nutrition.meanCalories != null && nutrition.previousMeanCalories != null) nutrition.meanCalories - nutrition.previousMeanCalories else null))
@@ -142,7 +153,7 @@ object ProgressEvidence {
         // Primary evaluation uses the latest two consecutive weigh-in dates.
         // The wider report remains secondary context, not a substitute for this interval.
         val weighIns = report.points.filter { point ->
-            runCatching { LocalDate.parse(point.date) <= cutoff }.getOrDefault(false) &&
+            runCatching { LocalDate.parse(point.date) in startOfAnalysis..cutoff }.getOrDefault(false) &&
                 point.kg.isFinite() && point.kg > 0
         }.distinctBy { it.date }.sortedBy { it.date }
         val previousWeighIn = weighIns.getOrNull(weighIns.size - 2)
@@ -153,7 +164,7 @@ object ProgressEvidence {
             val end = LocalDate.parse(currentWeighIn.date)
             val count = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt()
             // Meals from the day AFTER the first weigh-in through the second weigh-in.
-            val intervalApproved = days.filter { d ->
+            val intervalApproved = dietDays.filter { d ->
                 runCatching { LocalDate.parse(d.date) > start && LocalDate.parse(d.date) <= end }
                     .getOrDefault(false) &&
                     WeeklyEnergySupport.isFoodConfirmed(d, confirmations.find { it.date == d.date })
@@ -181,12 +192,12 @@ object ProgressEvidence {
             val start = LocalDate.parse(previousWeighIn.date)
             val end = LocalDate.parse(currentWeighIn.date)
             val periodDays = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt()
-            val confirmed = days.filter { d ->
+            val confirmed = dietDays.filter { d ->
                 runCatching { LocalDate.parse(d.date) > start && LocalDate.parse(d.date) <= end }.getOrDefault(false) &&
                     WeeklyEnergySupport.isFoodConfirmed(d, confirmations.find { it.date == d.date })
             }.distinctBy { it.date }
             val previousStart = start.minusDays(periodDays.toLong())
-            val previous = days.filter { d ->
+            val previous = dietDays.filter { d ->
                 runCatching { LocalDate.parse(d.date) > previousStart && LocalDate.parse(d.date) <= start }.getOrDefault(false) &&
                     WeeklyEnergySupport.isFoodConfirmed(d, confirmations.find { it.date == d.date })
             }.distinctBy { it.date }
@@ -218,7 +229,7 @@ object ProgressEvidence {
                 val start = LocalDate.parse(previousWeighIn.date)
                 val end = LocalDate.parse(currentWeighIn.date)
                 val lengthDays = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt()
-                val confirmed = days.filter { d ->
+                val confirmed = dietDays.filter { d ->
                     runCatching { LocalDate.parse(d.date) > start && LocalDate.parse(d.date) <= end }.getOrDefault(false) &&
                         WeeklyEnergySupport.isFoodConfirmed(d, confirmations.find { it.date == d.date })
                 }.distinctBy { it.date }

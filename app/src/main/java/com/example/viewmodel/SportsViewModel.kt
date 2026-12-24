@@ -236,18 +236,11 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     /** User-confirmed association. Never writes or duplicates a Health Connect workout. */
     fun linkRecordedActivity(planId: String, activityId: String, onSaved: () -> Unit) = edit({ current ->
         require(planId.isNotBlank() && activityId.isNotBlank())
-        val plan = current.plans.firstOrNull { it.sessionId == planId }
-            ?: error("Nie znaleziono zaplanowanej sesji.")
-        val activity = current.history.firstOrNull { it.id == activityId }
-            ?: error("Nie znaleziono aktywności. Odśwież Health Connect.")
         val workouts = WorkoutSessionStore.read(getApplication<Application>())
-        require(plan in PlannedActivityMatching.linkOptions(activity, current, workouts)) {
-            "Ta aktywność nie pasuje do wolnej sesji z tego samego dnia albo jest już powiązana."
-        }
-        current.copy(linkedActivities = current.linkedActivities + (planId to activityId))
+        PlannedActivityMatching.applyLink(planId, activityId, current, workouts)
     }, onSaved)
     fun unlinkRecordedActivity(planId: String, onSaved: () -> Unit) = edit({ current ->
-        current.copy(linkedActivities = current.linkedActivities - planId)
+        PlannedActivityMatching.unlink(planId, current)
     }, onSaved)
 
     /** Adds another independent planned activity; planning never writes a completed Health Connect record. */

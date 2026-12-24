@@ -9,7 +9,8 @@ data class SportGraphicDay(val date: LocalDate, val minutes: Long?, val sleepMin
     val sessions: List<SportSession>, val energy: Int?, val fatigue: Int?, val future: Boolean = false)
 data class SportsReportNumbers(val from: LocalDate, val until: LocalDate, val approved: Int,
     val meanCalories: Double?, val meanProtein: Double?, val food: List<HabitDay>,
-    val activity: ActivitySummary, val days: List<SportGraphicDay>, val estimatedFood: Boolean)
+    val activity: ActivitySummary, val days: List<SportGraphicDay>, val estimatedFood: Boolean,
+    val dietAnalysisFloor: LocalDate? = null)
 data class WeeklyAiExplanation(val from: String, val until: String, val answer: String, val fullText: String,
     val generatedAt: Long, val available: Boolean, val evidence: String = "")
 data class AiReportCards(val direction: String = "", val food: String = "", val recovery: String = "",
@@ -31,14 +32,15 @@ object SportsGraphicsSupport {
         }
     }
     fun report(data: SportsData, food: List<HabitDay>, confirmations: List<EnergyConfirmation>, today: LocalDate,
-        now: Instant, zone: ZoneId = ZoneId.systemDefault()): SportsReportNumbers {
+        now: Instant, zone: ZoneId = ZoneId.systemDefault(), analysisFloor: LocalDate? = null): SportsReportNumbers {
         val from = today.minusDays(7); val until = today.minusDays(1)
-        val accepted = food.filter { it.date in from.toString()..until.toString() }
+        val dietFrom = maxOf(from, analysisFloor ?: LocalDate.MIN)
+        val accepted = food.filter { it.date in dietFrom.toString()..until.toString() }
             .distinctBy { it.date }.filter { WeeklyEnergySupport.isFoodConfirmed(it, confirmations.find { c -> c.date == it.date }) }.sortedBy { it.date }
         return SportsReportNumbers(from, until, accepted.size,
             accepted.takeIf { it.isNotEmpty() }?.map { it.calories.toDouble() }?.average(),
             accepted.takeIf { it.isNotEmpty() }?.map { it.protein.toDouble() }?.average(), accepted,
-            ActivityRecoverySupport.summary(data, from, until, now, zone), days(data, from, now, zone), accepted.any { !it.nutritionComplete })
+            ActivityRecoverySupport.summary(data, from, until, now, zone), days(data, from, now, zone), accepted.any { !it.nutritionComplete }, analysisFloor)
     }
     fun matching(report: WeeklyAiExplanation?, from: LocalDate, until: LocalDate): WeeklyAiExplanation? =
         report?.takeIf { it.from == from.toString() && it.until == until.toString() }

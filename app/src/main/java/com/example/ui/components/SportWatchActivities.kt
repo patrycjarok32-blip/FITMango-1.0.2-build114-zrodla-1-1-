@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.PlannedActivityMatching
+import com.example.viewmodel.SportPlan
+import com.example.viewmodel.ActivityRecoverySupport
 import com.example.viewmodel.SportSession
 import com.example.viewmodel.SportSessionPresentation
 import com.example.viewmodel.SportsData
@@ -25,13 +27,14 @@ internal fun SportWatchActivities(
     data: SportsData,
     workouts: List<WorkoutSession>,
     busy: Boolean,
+    onUnlink: ((String) -> Unit)? = null,
     onLink: (String, String) -> Unit,
 ) {
     if (records.isEmpty()) return
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
     var newRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var newPlanId by rememberSaveable { mutableStateOf<String?>(null) }
-    val linked = remember(records, data) { records.associate { it.id to PlannedActivityMatching.planForRecord(it, data) } }
+    val linked = remember(records, data, workouts) { records.associate { it.id to PlannedActivityMatching.targetForRecord(it, data, workouts) } }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("sport_recorded_today"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -53,12 +56,15 @@ internal fun SportWatchActivities(
                 SportRecordHeading(record)
                 if (plan != null) {
                     SportPlanConfirmation(record.id, plan.title,
-                        play = newRecordId == record.id && newPlanId == plan.sessionId,
+                        play = newRecordId == record.id && newPlanId == plan.key,
                         onPlayed = {
-                            if (newRecordId == record.id && newPlanId == plan.sessionId) {
+                            if (newRecordId == record.id && newPlanId == plan.key) {
                                 newRecordId = null; newPlanId = null
                             }
                         })
+                    if (onUnlink != null && (data.linkedActivities[plan.key] != null || plan.workoutId?.let { data.linkedWorkouts[it] } != null)) {
+                        TextButton(enabled = !busy, onClick = { onUnlink(plan.key) }) { Text("Cofnij powiązanie") }
+                    }
                 } else {
                     Text("Niepowiązana z planem", style = MaterialTheme.typography.labelMedium)
                     TextButton(enabled = !busy, onClick = { pendingId = record.id },
@@ -87,7 +93,7 @@ internal fun SportWatchLinkDialog(
     onLink: (String, String) -> Unit,
 ) {
     var chosenId by rememberSaveable(pending.id) { mutableStateOf<String?>(null) }
-    val options = remember(pending, data, workouts) { PlannedActivityMatching.linkOptions(pending, data, workouts) }
+    val options = remember(pending, data, workouts) { PlannedActivityMatching.linkTargets(pending, data, workouts) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Połącz z sesją") },
@@ -95,25 +101,96 @@ internal fun SportWatchLinkDialog(
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(SportSessionPresentation.label(pending))
-                if (options.isEmpty()) Text("Brak pasującej, niezaliczonej sesji z tego dnia.")
+                if (options.isEmpty()) Text("Brak pasującej sesji z tego dnia. Sprawdź zapis treningu i datę.")
                 else {
-                    Text("Wskaż trening, który faktycznie został wykonany. Aktywność nie zostanie skopiowana.")
+                    Text("Wskaż trening z planu albo zapisany trening siłowy. Połączenie nie kopiuje aktywności ani serii.")
                     options.forEach { plan ->
-                        FilterChip(selected = chosenId == plan.sessionId, onClick = { chosenId = plan.sessionId },
-                            label = { Text(plan.title) }, modifier = Modifier.testTag("sport_watch_option_${plan.sessionId}"))
+                        FilterChip(selected = chosenId == plan.key, onClick = { chosenId = plan.key },
+                            label = { Column {
+                                Text(plan.title)
+                                if (plan.saved) {
+                                    val time = plan.started?.let { Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) }
+                                    Text("Zapisany trening" + (time?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall)
+                                }
+                            } }, modifier = Modifier.testTag("sport_watch_option_${plan.key}"))
                     }
                 }
             }
         },
         confirmButton = {
             if (options.isNotEmpty()) TextButton(
-                enabled = !busy && options.any { it.sessionId == chosenId },
+                enabled = !busy && options.any { it.key == chosenId },
                 onClick = {
-                    val selected = options.firstOrNull { it.sessionId == chosenId } ?: return@TextButton
-                    onLink(selected.sessionId, pending.id)
+                    val selected = options.firstOrNull { it.key == chosenId } ?: return@TextButton
+                    onLink(selected.key, pending.id)
                     onClose()
                 }, modifier = Modifier.testTag("sport_watch_confirm")) { Text("Potwierdź") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(if (options.isEmpty()) "Zamknij" else "Anuluj") } },
     )
+}
+
+/** From the LEGS/PUSH/PULL card the user can choose the watch session directly. */
+@Composable
+internal fun PlanWatchLinkAction(
+    plan: SportPlan, data: SportsData, workouts: List<WorkoutSession>, busy: Boolean,
+    onLink: (String, String) -> Unit,
+) {
+    val candidates = remember(plan, data, workouts) {
+        PlannedActivityMatching.watchChoices(plan, data, workouts).flatMap { record ->
+            PlannedActivityMatching.linkTargets(record, data, workouts).filter { target ->
+                (target.planId == plan.sessionId && plan.sessionId.isNotBlank()) ||
+                    (target.workoutId != null && PlannedActivityMatching.localStrength(plan, workouts).any { it.id == target.workoutId })
+            }.map { target -> record to target }
+        }
+    }
+    var choosing by rememberSaveable(plan.date, plan.sessionId) { mutableStateOf(false) }
+    var selectedRecord by rememberSaveable(plan.date, plan.sessionId) { mutableStateOf<String?>(null) }
+    var selectedTarget by rememberSaveable(plan.date, plan.sessionId) { mutableStateOf<String?>(null) }
+    val linked = remember(plan, data, workouts) { PlannedActivityMatching.selectedRecord(plan, data, workouts) }
+    if (linked != null && !ActivityRecoverySupport.manual(linked)) {
+        Text("✓ Połączono z zegarkiem", style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.testTag("sport_plan_watch_linked_${plan.sessionId}"))
+    }
+    if (candidates.isEmpty()) return
+    TextButton(enabled = !busy, onClick = { choosing = true; selectedRecord = null; selectedTarget = null },
+        modifier = Modifier.testTag("sport_plan_watch_link_${plan.sessionId}")) {
+        Text("Połącz z zegarkiem")
+    }
+    if (choosing) {
+        AlertDialog(onDismissRequest = { choosing = false },
+            title = { Text("Połącz z: ${plan.title}") },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Wybierz zapis z zegarka odpowiadający temu treningowi. Serii i zapisów nie kopiujemy.")
+                    candidates.forEach { (record, target) ->
+                        FilterChip(selected = selectedRecord == record.id && selectedTarget == target.key,
+                            onClick = { selectedRecord = record.id; selectedTarget = target.key },
+                            label = { Column {
+                                val time = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                                val mins = Duration.between(Instant.parse(record.start), Instant.parse(record.end)).toMinutes()
+                                Text("${SportSessionPresentation.label(record)} · $time · $mins min")
+                                target.started?.let { started ->
+                                    val localTime = Instant.ofEpochMilli(started).atZone(java.time.ZoneId.systemDefault())
+                                        .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                                    Text("Zapisany trening: $localTime", style = MaterialTheme.typography.labelSmall)
+                                }
+                            } },
+                            modifier = Modifier.testTag("sport_plan_watch_option_${record.id}_${target.key}"))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && candidates.any { it.first.id == selectedRecord && it.second.key == selectedTarget },
+                    onClick = {
+                        val chosen = candidates.firstOrNull { it.first.id == selectedRecord && it.second.key == selectedTarget }
+                            ?: return@TextButton
+                        onLink(chosen.second.key, chosen.first.id)
+                        choosing = false
+                    }, modifier = Modifier.testTag("sport_plan_watch_confirm")) { Text("Potwierdź") }
+            },
+            dismissButton = { TextButton(onClick = { choosing = false }) { Text("Anuluj") } })
+    }
 }

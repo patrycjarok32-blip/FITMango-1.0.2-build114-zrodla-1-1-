@@ -1,7 +1,7 @@
 package com.example
 
 import androidx.health.connect.client.records.ExerciseSessionRecord
-import com.example.viewmodel.PlannedActivityMatching
+import com.example.viewmodel.*
 import com.example.viewmodel.SportPlan
 import com.example.viewmodel.SportSession
 import com.example.viewmodel.SportsData
@@ -68,5 +68,59 @@ class WatchPlanLinkMatchingTest {
         assertEquals(strength, PlannedActivityMatching.planForRecord(typed, linked))
         assertNull(PlannedActivityMatching.match(calisthenics, linked))
         assertTrue(PlannedActivityMatching.linkOptions(typed, linked, emptyList()).isEmpty())
+    }
+    @Test fun finishedLegsCanBeLinkedExplicitlyWithoutChangingSetsOrCountingTwice() {
+        val legs = plan("LEGS — dom", "legs").copy(category = "Siłowy", exercises = listOf(PlannedExercise("Przysiad", 3, 10)))
+        val push = plan("PUSH — dom", "push").copy(category = "Siłowy")
+        val run = plan("Bieg", "run")
+        val tomorrow = legs.copy(date = day.plusDays(1).toString(), sessionId = "tomorrow")
+        val saved = WorkoutSession("saved", day.toString(), legs.title, start.minusSeconds(1200).toEpochMilli(),
+            listOf(WorkoutEntry("Przysiad", 1, 10, 15.0, true)), ended = start.plusSeconds(1800).toEpochMilli(),
+            plannedSessionId = legs.sessionId)
+        val watch = recording.copy(title = "Trening", activityType = ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING)
+        val baseline = SportsData(plans = listOf(legs, push, run, tomorrow), history = listOf(watch))
+        assertEquals("✓ Wykonany", MangoWorkoutInsights.plannedStatus(legs, baseline, listOf(saved)))
+        val targets = PlannedActivityMatching.linkTargets(watch, baseline, listOf(saved))
+        assertEquals(listOf("workout:saved", "push"), targets.map { it.key })
+        assertTrue(targets.first().saved)
+        assertNull(PlannedActivityMatching.targetForRecord(watch, baseline, listOf(saved)))
+        assertEquals(listOf(watch), PlannedActivityMatching.watchChoices(legs, baseline, listOf(saved)))
+
+        val linked = PlannedActivityMatching.applyLink("workout:saved", watch.id, baseline, listOf(saved))
+        assertEquals(baseline.history, linked.history)
+        assertEquals(baseline.plans, linked.plans)
+        assertEquals(mapOf(saved.id to watch.id), linked.linkedWorkouts)
+        assertEquals(legs.title, PlannedActivityMatching.targetForRecord(watch, linked, listOf(saved))?.title)
+        assertTrue(PlannedActivityMatching.linkTargets(watch, linked, listOf(saved)).isEmpty())
+        val rows = CompletedSportFacts.rows(linked, listOf(saved), day, day, ZoneId.systemDefault(), start.plusSeconds(7200))
+        assertEquals(listOf(CompletedSportKind.STRENGTH), rows.map { it.kind })
+        assertEquals(15.0, saved.entries.single().kg, 0.001)
+        assertTrue(PlannedActivityMatching.unlink("workout:saved", linked).linkedWorkouts.isEmpty())
+    }
+
+    @Test fun standaloneSavedStrengthAndRepeatedSameNamedWorkoutsCanBeChosenByExactId() {
+        val watch = recording.copy(title = "LEGS", activityType = ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT)
+        val entry = WorkoutEntry("Przysiad", 1, 10, 15.0, true)
+        val local = WorkoutSession("one", day.toString(), "LEGS", start.minusSeconds(1200).toEpochMilli(),
+            listOf(entry), ended = start.plusSeconds(1800).toEpochMilli())
+        val other = local.copy(id = "two", started = start.minusSeconds(5400).toEpochMilli(),
+            ended = start.minusSeconds(3600).toEpochMilli())
+        val tomorrow = local.copy(id = "tomorrow", date = day.plusDays(1).toString())
+        val active = local.copy(id = "unfinished", ended = 0)
+        val duplicate = watch.copy(id = "watch-copy")
+        val data = SportsData(history = listOf(watch, duplicate))
+        val workouts = listOf(local, other, tomorrow, active)
+        assertEquals(listOf("workout:one", "workout:two"),
+            PlannedActivityMatching.linkTargets(watch, data, workouts).map { it.key })
+        val linked = PlannedActivityMatching.applyLink("workout:one", watch.id, data, workouts)
+        assertEquals(mapOf(local.id to watch.id), linked.linkedWorkouts)
+        assertEquals(local.id, PlannedActivityMatching.targetForRecord(duplicate, linked, workouts)?.workoutId)
+        assertTrue(PlannedActivityMatching.linkTargets(duplicate, linked, workouts).isEmpty())
+        val rows = CompletedSportFacts.rows(linked, listOf(local, other), day, day, ZoneId.systemDefault(), start.plusSeconds(7200))
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { it.kind == CompletedSportKind.STRENGTH })
+        assertTrue(PlannedActivityMatching.unlink("workout:one", linked).linkedWorkouts.isEmpty())
+        val bike = watch.copy(activityType = ExerciseSessionRecord.EXERCISE_TYPE_BIKING)
+        assertTrue(PlannedActivityMatching.linkTargets(bike, data.copy(history = listOf(bike)), workouts).isEmpty())
     }
 }

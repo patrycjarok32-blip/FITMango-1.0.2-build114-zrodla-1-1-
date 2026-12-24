@@ -30,9 +30,9 @@ internal object PlateauTrendSupport {
     private data class Fit(val slope: Double, val center: Double, val meanError: Double, val medianError: Double)
     private data class Candidate(val before: Period, val after: Period, val error: Double)
 
-    fun analyze(weights: List<WeightLogEntity>, today: LocalDate): Result {
+    fun analyze(weights: List<WeightLogEntity>, today: LocalDate, analysisFloor: LocalDate? = null): Result {
         val end = today.toEpochDay()
-        val start = end - BEFORE_DAYS - MAX_AFTER_DAYS + 1
+        val start = maxOf(end - BEFORE_DAYS - MAX_AFTER_DAYS + 1, analysisFloor?.toEpochDay() ?: Long.MIN_VALUE)
         val points = weights.asSequence()
             .filter { it.weightKg.isFinite() && it.weightKg > 0f }
             .mapNotNull { weight ->
@@ -54,6 +54,7 @@ internal object PlateauTrendSupport {
         for (afterDays in MIN_AFTER_DAYS..MAX_AFTER_DAYS) {
             val split = end - afterDays + 1
             val beforeStart = split - BEFORE_DAYS
+            if (beforeStart < start) continue
             val before = points.filter { it.day in beforeStart until split }
             val after = points.filter { it.day >= split }
             if (!covers(before, beforeStart, split - 1) || !covers(after, split, end)) continue
