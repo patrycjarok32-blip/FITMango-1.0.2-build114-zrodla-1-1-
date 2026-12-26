@@ -10,6 +10,7 @@ android {
 
   defaultConfig {
     applicationId = "com.example"
+    manifestPlaceholders["fitmangoLabel"] = "FITMango"
     minSdk = 26
     targetSdk = 36
     // CI assigns a monotonically increasing version only for the signed update track.
@@ -32,6 +33,9 @@ android {
 
   buildTypes {
     release {
+      // A new, permanent identity: can coexist with the legacy debug install.
+      applicationIdSuffix = ".fitmango"
+      manifestPlaceholders["fitmangoLabel"] = "FITMango Stały"
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -1,19 +1,20 @@
 # Aktualizacje FITMango na Androidzie
 
-**FITMango-signed-release-APK** z **FITMango Android CI** jest jedyną paczką przeznaczoną do aktualizacji istniejącej instalacji. **FITMango-debug-APK** to paczka testowa; jej klucz może się różnić między uruchomieniami CI. Nie odinstalowuj obecnej aplikacji, jeśli Android odrzuci instalację.
+**FITMango-stable-signed-APK** z **FITMango Android CI** to stała, podpisana wersja ("FITMango Stały", pakiet `com.example.fitmango`). Starsza wersja testowa `com.example` pozostaje odrębną aplikacją. Paczka `FITMango-debug-APK` nie jest aktualizacją wersji stałej ani starych losowo podpisanych APK.
 
-## Jednorazowe przygotowanie
+## Pierwsza instalacja i bezpieczne przeniesienie
 
-1. Znajdź oryginalny APK odpowiadający wersji zainstalowanej na telefonie i klucz prywatny, którym został podpisany. Klucz upload do sklepu może się różnić od podpisu aplikacji ze sklepu. Sam publiczny odcisk nie pozwala odzyskać klucza.
-2. Lokalnie odczytaj publiczne informacje z oryginalnego APK:
-   - `apksigner verify --print-certs stary.apk` → **Signer #1 certificate SHA-256 digest**.
-   - `aapt dump badging stary.apk` → **versionCode** w wierszu package.
-   - Potwierdź, że plik odpowiada faktycznie zainstalowanej aplikacji (pakiet com.example). Jeżeli nie masz takiego pliku lub klucza, nie zgaduj.
-3. W repozytorium **Settings → Secrets and variables → Actions → Variables** ustaw `FITMANGO_SIGNING_CERT_SHA256` i `FITMANGO_INSTALLED_VERSION_CODE` na zweryfikowane wartości. Numer bazowy zachowuj stabilnie; nie zmniejszaj go.
-4. W **Secrets** skonfiguruj oryginalny `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_ALIAS` i `KEY_PASSWORD`. Zachowaj kopię klucza poza repozytorium. Nigdy nie przesyłaj klucza ani haseł przez czat ani nie umieszczaj ich w kodzie.
+1. W starej aplikacji wykonaj świeżą szyfrowaną kopię do wybranego folderu i zachowaj ją oraz hasło prywatnie.
+2. Zainstaluj **FITMango-stable-signed-APK** obok starej aplikacji. Nie usuwaj, nie czyść danych i nie zastępuj starej.
+3. W **FITMango Stały** wybierz Profil → Ustawienia → Kopia zapasowa → Przywróć z pliku. Wybierz kopię, wpisz hasło, sprawdź podgląd i potwierdź.
+4. Sprawdź posiłki, przepisy, zdjęcia, pomiary, treningi, zapisane serie, plan wideo i klucze AI zawarte w kopii. Połącz ponownie Health Connect w Profilu. Zmiana pakietu oznacza nowe uprawnienia. Przenieś się do nowej aplikacji dopiero po sprawdzeniu danych. Pozostaw starą jako zabezpieczenie; nie odinstalowuj jej, by dokonać aktualizacji.
 
-## Każde wydanie
+## Konfiguracja wydawcy (jednorazowa)
 
-CI kompiluje i testuje debug, oznaczony jednoznacznie jako testowy, oraz pokazuje jego publiczny odcisk i versionCode. Podpisane wydanie jest możliwe wyłącznie z pełną konfiguracją, po testach i po sprawdzeniu rzeczywistego podpisu, nazwy pakietu i rosnącego versionCode. W przypadku braku konfiguracji push pozostawia tylko debug, a ręczne uruchomienie podpisywania zgłasza błąd. Nieprawidłowy odcisk, wersja lub pakiet blokują publikację podpisanego APK.
+Stały, prywatny klucz podpisu musi pozostać niezmieniony. Nie umieszczaj klucza, haseł ani ich kodowania w repozytorium, artefaktach publicznych czy rozmowach. W zabezpieczonych GitHub Actions Secrets ustaw **FITMANGO_STABLE_KEYSTORE_BASE64**, **FITMANGO_STABLE_STORE_PASSWORD**, **FITMANGO_STABLE_KEY_ALIAS**, **FITMANGO_STABLE_KEY_PASSWORD**. Zachowaj prywatną kopię odzyskiwania klucza niezależnie od repozytorium. Nie generuj kolejnego klucza przy każdym wydaniu.
 
-Przed pierwszą aktualizacją wykonaj i sprawdź zaszyfrowaną kopię zapasową. Otwórz wyłącznie podpisane APK bez odinstalowywania. Android powinien zaoferować **Aktualizuj**. Po aktualizacji sprawdź dane i historię. CI nie dowodzi, że telefon ma oczekiwany podpis, ani nie zastępuje weryfikacji kopii.
+W Actions Variables zapisz publiczny SHA-256 certyfikatu jako **FITMANGO_STABLE_CERT_SHA256** i bazę **FITMANGO_STABLE_VERSION_FLOOR** (10000 dla nowego pakietu). Numer wydania to stała baza plus rosnący numer uruchomienia workflow. Nie zmieniaj bazy w dół i nie publikuj starych, ponownie uruchomionych buildów jako nowych wersji. Klucz dla poprzedniego pakietu nie jest potrzebny do pierwszej równoległej instalacji.
+
+CI weryfikuje rzeczywisty podpis APK, dokładny pakiet, versionCode oraz odróżnia debug od wydania stałego. Brak konfiguracji lub niezgodny certyfikat blokuje publikację stabilnego APK. Nie podpisujemy APK kluczem debug. Zapisywane są wyłącznie publiczny odcisk i numer w podsumowaniu.
+
+Każdą następną wersję instaluj przez **Aktualizuj** (ten sam pakiet i certyfikat, nowszy versionCode), bez odinstalowywania. Jeśli instalator zgłosi konflikt, wybierz Anuluj. Weryfikacja CI nie zastępuje sprawdzenia instalacji i danych na fizycznym telefonie.

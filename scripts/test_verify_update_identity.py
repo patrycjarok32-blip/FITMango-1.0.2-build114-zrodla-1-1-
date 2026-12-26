@@ -1,5 +1,5 @@
 import unittest
-from verify_update_identity import parse_identity, verify_update
+from verify_update_identity import STABLE_PACKAGE, parse_identity, verify_update
 
 CERT = "a1" * 32
 SIGNATURE = f"Signer #1 certificate SHA-256 digest: {CERT}\nSigner #1 certificate SHA-1 digest: 1234\n"
@@ -27,3 +27,19 @@ class UpdateIdentityTest(unittest.TestCase):
                                    ("", BADGING)):
             with self.assertRaises(ValueError):
                 parse_identity(signature, badging)
+
+    def test_stable_track_has_a_distinct_and_pinned_package(self):
+        stable_badging = BADGING.replace("com.example", STABLE_PACKAGE)
+        self.assertEqual(verify_update(SIGNATURE, stable_badging, CERT, 10832, 10000, STABLE_PACKAGE),
+                         (STABLE_PACKAGE, 10832, CERT))
+        with self.assertRaises(ValueError):
+            verify_update(SIGNATURE, BADGING, CERT, 10832, 10000, STABLE_PACKAGE)
+        with self.assertRaises(ValueError):
+            parse_identity(SIGNATURE, stable_badging)
+
+    def test_stable_track_rejects_different_key_and_non_increasing_version(self):
+        stable_badging = BADGING.replace("com.example", STABLE_PACKAGE)
+        with self.assertRaises(ValueError):
+            verify_update(SIGNATURE, stable_badging, "b2" * 32, 10832, 10000, STABLE_PACKAGE)
+        with self.assertRaises(ValueError):
+            verify_update(SIGNATURE, stable_badging, CERT, 10832, 10832, STABLE_PACKAGE)

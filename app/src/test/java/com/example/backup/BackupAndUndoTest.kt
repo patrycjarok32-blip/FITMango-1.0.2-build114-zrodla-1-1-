@@ -47,6 +47,41 @@ class BackupAndUndoTest {
         dao.insertCreatineLog(CreatineLogEntity(date = "2026-10-08"))
         dao.saveHealthConnectSync(HealthConnectSyncEntity(isConnected = true, stepsToday = 8450))
     }
+    @Test fun encryptedMigrationIntoFreshDatabasePreservesSourceAndRestoresIndependentData() = runBlocking {
+        seed()
+        val originalDao = database.dietaDao()
+        val image = File(directory, "legacy-photo.jpg").apply { writeBytes(byteArrayOf(9, 7, 5)) }
+        originalDao.updateRecipe(recipe.copy(imageUrl = Uri.fromFile(image).toString()))
+        val original = database.backupDao().snapshot()
+        val source = BackupService(context, database)
+        val backup = File(directory, "migration.zip")
+        val password = "test-migration-passphrase"
+        source.export(Uri.fromFile(backup), password)
+        val freshDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            assertTrue(freshDb.backupDao().snapshot().recipes.isEmpty())
+            val destination = BackupService(context, freshDb)
+            val prepared = destination.prepare(Uri.fromFile(backup), password)
+            try {
+                assertTrue(prepared.passwordAuthenticated)
+                destination.restore(prepared)
+            } finally { prepared.dispose() }
+            val migrated = freshDb.backupDao().snapshot()
+            assertEquals(original.meals, migrated.meals)
+            assertEquals(original.ingredients, migrated.ingredients)
+            assertEquals(original.profiles, migrated.profiles)
+            assertEquals(original.measurements, migrated.measurements)
+            assertEquals(original.weights, migrated.weights)
+            assertEquals(original.beverages, migrated.beverages)
+            assertEquals(original.creatine, migrated.creatine)
+            assertFalse(migrated.health.single().isConnected)
+            assertArrayEquals(image.readBytes(), File(Uri.parse(migrated.recipes.single().imageUrl).path!!).readBytes())
+            assertNotEquals(original.recipes.single().imageUrl, migrated.recipes.single().imageUrl)
+            assertEquals(original, database.backupDao().snapshot())
+            assertTrue(backup.exists())
+        } finally { freshDb.close() }
+    }
+
     @Test fun backupRoundTripPreservesDataAndLocalFilesButNotCredentials() = runBlocking {
         seed()
         val image = File(directory, "photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
