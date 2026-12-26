@@ -36,10 +36,12 @@ fun WorkoutOverviewCard(
         HorizontalDivider()
         Text("📊 Statystyki i rekordy", style = MaterialTheme.typography.titleLarge)
         Text("Zapisane sesje siłowe: ${sessions.count { it.ended > 0 }}")
-        Text("Odhaczone treningi wideo: ${challenges.sumOf { c -> c.workouts.count { it.completedAt > 0 } }} · planowany czas ${summary.videoMinutes} min",
-            style = MaterialTheme.typography.bodySmall)
-        Text("Postęp wideo jest osobny; nie doliczamy go do aktywności ani kalorii z zegarka.",
-            style = MaterialTheme.typography.bodySmall)
+        if (challenges.isNotEmpty()) {
+            Text("Odhaczone treningi wideo: ${challenges.sumOf { c -> c.workouts.count { it.completedAt > 0 } }} · planowany czas ${summary.videoMinutes} min",
+                style = MaterialTheme.typography.bodySmall)
+            Text("Postęp wideo jest osobny; nie doliczamy go do aktywności ani kalorii z zegarka.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         Text("Siłowe: ${summary.minutes} min • ${summary.sets} serii • ${"%.1f".format(summary.volumeKg)} kg objętości")
         summary.bestKg.entries.sortedByDescending { it.value }.take(5).forEach { (name, kg) ->
             Text("🏋️ $name: ${"%.1f".format(kg)} kg")

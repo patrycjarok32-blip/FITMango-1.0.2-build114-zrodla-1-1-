@@ -62,43 +62,34 @@ class VideoPlanImportUiTest {
         }
     }
 
-    @Test fun calendarAndTodayShowDatedVideoChecklistWithoutChangingWatchOrStrengthData() {
+    @Test fun calendarAndTodayIgnoreRetiredVideoPlansButKeepHistoryAndStrength() {
         val today = LocalDate.parse("2026-12-26")
         val template = VideoPlanImport.create(VideoPlanImport.parseText(VideoPlanImport.exampleText), "Halloween", 7)
         val started = VideoPlanImport.startCopy(listOf(template), template.id, today.minusDays(5), today.minusDays(5))
-        val scheduled = started.last()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        VideoChallengeStore.write(context, started)
         val selected = mutableStateOf(today)
-        val inPlan = mutableStateOf(started)
         val strength = SportPlan(today.toString(), "PULL", false, listOf(PlannedExercise("Goblet squat", 3, 10)))
         val sport = SportsData(plans = listOf(strength))
-        var toggled: Pair<String, String>? = null
         compose.setContent { MojaDietaAiTheme {
             CompositionLocalProvider(LocalReducedMangoMotion provides true) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    SportTodayDashboard(today, sport, emptyList(), null, {}, {}, {}, {},
-                        videoChallenges = inPlan.value, onToggleVideo = { id, w ->
-                            toggled = id to w
-                            inPlan.value = inPlan.value.map { c -> if (c.id != id) c else c.copy(workouts = c.workouts.map {
-                                if (it.id == w) it.copy(completedAt = 1) else it
-                            }) }
-                        })
-                    SportWeekPanel(today, selected.value, sport, emptyList(), { selected.value = it }, {}, {},
-                        videoChallenges = inPlan.value)
+                    SportTodayDashboard(today, sport, emptyList(), null, {}, {}, {}, {})
+                    SportWeekPanel(today, selected.value, sport, emptyList(), { selected.value = it }, {}, {})
                 }
             }
         } }
-        compose.onAllNodesWithText("Brzuch na stojąco", useUnmergedTree = true).assertCountEquals(2)
-        compose.onAllNodesWithText("Przerażająca tabata", useUnmergedTree = true).assertCountEquals(2)
-        val video = scheduled.workouts.first { it.day == 6 }
-        compose.onAllNodesWithTag("video_plan_complete_${video.id}").onFirst().performScrollTo().performClick()
-        compose.runOnIdle {
-            assertEquals(scheduled.id to video.id, toggled)
-            assertEquals(1, sport.plans.size)
-            assertTrue(sport.history.isEmpty())
-            assertEquals(template, inPlan.value.first())
-        }
-        compose.onNodeWithTag("video_plan_rest_${today.plusDays(1)}", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Brzuch na stojąco", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Przerażająca tabata", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("video_plan_week_$today", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("video_plan_rest_${today.plusDays(1)}", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodesWithText("PULL", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithTag("sport_plan_day_${today.plusDays(1)}").performScrollTo().performClick()
-        compose.onNodeWithText("Halloween: odpoczynek w tym planie").assertExists()
+        compose.onNodeWithText("Brak zaplanowanych treningów").assertExists()
+        compose.runOnIdle {
+            assertEquals(started, VideoChallengeStore.read(context))
+            assertEquals(listOf(strength), sport.plans)
+            assertTrue(sport.history.isEmpty())
+        }
     }
 }
