@@ -4,6 +4,7 @@ import com.example.viewmodel.PlannedExercise
 import com.example.viewmodel.SportPlan
 import com.example.viewmodel.SportSet
 import com.example.viewmodel.SportsData
+import com.example.viewmodel.WorkoutEntry
 import com.example.viewmodel.WorkoutSession
 import com.example.viewmodel.WorkoutSetSupport
 import org.junit.Assert.assertEquals
@@ -26,6 +27,37 @@ class WorkoutSetSupportTest {
         ))
         assertEquals(earlierSameDay, WorkoutSetSupport.lastKnownSet(data, " wiosłowanie ", session))
         assertNull(WorkoutSetSupport.lastKnownSet(data, "Wyciskanie", session))
+    }
+
+    @Test fun lastActualLoadUsesCompletedExactExerciseAndLastSetWhenExportTimestampsTie() {
+        val workout = session.copy(id = "past", date = "2026-12-03", started = 100, ended = 300,
+            entries = listOf(WorkoutEntry("Wiosłowanie", 1, 10, 20.0, true),
+                WorkoutEntry("Wiosłowanie", 2, 9, 24.0, true),
+                WorkoutEntry("Wiosłowanie", 3, 10, 28.0, false),
+                WorkoutEntry("Wiosłowanie sztangą", 1, 10, 30.0, true)))
+        val journal = SportsData(sets = listOf(SportSet("journal", workout.date, "Wiosłowanie", 10, 20.0, 300)))
+        val prior = WorkoutSetSupport.previousActualLoad(journal, listOf(workout, session, workout.copy(id = "future",
+            started = 600, ended = 800)), "Wiosłowanie", session)
+        assertEquals(24.0, requireNotNull(prior).kg, 0.0)
+        assertEquals(9, prior?.reps)
+        assertEquals("past", prior?.workoutId)
+        assertNull(WorkoutSetSupport.previousActualLoad(journal, listOf(workout), "Wiosłowanie hantlami", session))
+        val newer = journal.copy(sets = journal.sets + SportSet("new", session.date, "Wiosłowanie", 8, 25.0, 450))
+        val latest = WorkoutSetSupport.previousActualLoad(newer, listOf(workout), "Wiosłowanie", session)
+        assertEquals(25.0, requireNotNull(latest).kg, 0.0)
+        assertNull(latest?.workoutId)
+    }
+
+    @Test fun activeGoalKeepsExactRoutineRepsAndCurrentExtraSets() {
+        val exact = SportPlan(session.date, session.title, false, listOf(PlannedExercise("Wiosłowanie", 3, 8)), sessionId = "exact")
+        val other = exact.copy(sessionId = "other", exercises = listOf(PlannedExercise("Wiosłowanie", 3, 12)))
+        val active = session.copy(entries = (1..4).map {
+            WorkoutEntry("Wiosłowanie", it, 10, 20.0, it == 1)
+        })
+        val goal = WorkoutSetSupport.activeGoal(SportsData(plans = listOf(other, exact)), active, "Wiosłowanie")
+        assertEquals(4, goal.sets)
+        assertEquals(8, goal.reps)
+        assertEquals(10, WorkoutSetSupport.activeGoal(SportsData(plans = listOf(other)), active, "Wiosłowanie").reps)
     }
 
     @Test fun restUsesExactSessionInsteadOfOtherWorkoutOnSameDay() {

@@ -25,34 +25,63 @@ internal fun RecompositionCard(report: RecompositionReport?, profile: UserProfil
     }
     MangoCard(Modifier.fillMaxWidth().testTag("recomposition_report")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Rekompozycja sylwetki", style = MaterialTheme.typography.titleMedium)
-            Text("Obwody • siła • jedzenie • regeneracja", style = MaterialTheme.typography.labelMedium)
+            Text("Centrum rekompozycji", style = MaterialTheme.typography.titleMedium)
+            Text("Obwody • waga • siła • białko • regeneracja", style = MaterialTheme.typography.labelMedium)
             if (report == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Text("${report.from} – ${report.through}", style = MaterialTheme.typography.labelSmall)
-                Text("Talia: ${measure(report.waist, "cm")}")
-                Text("Biodra: ${measure(report.hips, "cm")}")
-                val a = report.weightStartMean; val b = report.weightEndMean
-                Text(if (a != null && b != null) "Waga: ${n(a)} → ${n(b)} kg (${diff(b-a)} kg) · średnie 7 dni"
-                    else "Waga: ${report.weightDays} dni z pomiarem · za mało do porównania średnich.")
-                val higher = report.lifts.count { it.change.delta > 0 }
-                val unchanged = report.lifts.count { it.change.delta == 0.0 }
-                val lower = report.lifts.count { it.change.delta < 0 }
-                Text(if (report.lifts.isEmpty()) "Siła: potrzebne dwa zapisy tego samego ćwiczenia i liczby powtórzeń."
-                    else "Siła: $higher wyższy ciężar • $unchanged bez zmiany • $lower niższy")
-                Text("Dni z zapisanymi seriami: ${report.strengthDays}")
-                Text("Białko: ${report.meanProtein?.roundToInt()?.let { "$it g średnio" } ?: "brak danych"} / ${profile.targetProtein} g (aktualny cel)")
-                Text("Kalorie: ${report.meanCalories?.roundToInt()?.let { "$it kcal średnio" } ?: "brak danych"} / ${profile.targetCalories} kcal (aktualny cel)")
-                Text("Zatwierdzone dni: ${report.approvedDays} · szacunkowe wartości: ${report.estimatedDays}", style = MaterialTheme.typography.bodySmall)
-                Text("Sen: ${report.sleepHours?.let { "${n(it)} h średnio (${report.sleepDays} dni)" } ?: "brak danych"}")
-                if (report.recoveryDays > 0) Text("Energia: ${n(report.energy!!)}/5 · zmęczenie: ${n(report.fatigue!!)}/5 (${report.recoveryDays} dni)", style = MaterialTheme.typography.bodySmall)
-                Text("Stała waga nie oznacza braku efektów. Te dane nie mierzą przyrostu mięśni ani utraty tłuszczu.", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { details = !details }, modifier = Modifier.testTag("recomposition_details")) { Text(if (details) "Zwiń szczegóły" else "Pokaż porównania siłowe") }
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag("recomposition_overview")
+                ) {
+                    Text(report.overview, modifier = Modifier.padding(10.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+
+                // Concise comparisons first; original observations and coverage on demand.
+                val waist = report.waist.change?.let { "${diff(it)} cm" } ?: measure(report.waist, "cm")
+                val hips = report.hips.change?.let { "${diff(it)} cm" } ?: measure(report.hips, "cm")
+                Column(Modifier.fillMaxWidth().testTag("recomposition_circumferences"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Talia: $waist", style = MaterialTheme.typography.titleSmall)
+                    Text("Biodra: $hips", style = MaterialTheme.typography.bodyMedium)
+                }
+                HorizontalDivider()
+                Text(report.weightChange?.let { "Waga: ${diff(it)} kg · porównanie średnich 7 dni" }
+                    ?: "Waga: ${report.weightDays} dni z pomiarem · brak porównania średnich",
+                    modifier = Modifier.testTag("recomposition_weight"), style = MaterialTheme.typography.bodyMedium)
+                Text(if (report.lifts.isEmpty()) "Siła: brak porównywalnych ciężarów"
+                    else "Siła: ${report.higherLifts} wyższy • ${report.stableLifts} taki sam • ${report.lowerLifts} niższy ciężar",
+                    modifier = Modifier.testTag("recomposition_strength"), style = MaterialTheme.typography.bodyMedium)
+                HorizontalDivider()
+                Text("Białko: ${report.meanProtein?.roundToInt()?.let { "$it g średnio" } ?: "brak danych"} / ${profile.targetProtein} g (aktualny cel)",
+                    modifier = Modifier.testTag("recomposition_protein"), style = MaterialTheme.typography.bodyMedium)
+                if (report.approvedDays > 0) Text("Zatwierdzone dni: ${report.approvedDays}" +
+                    if (report.estimatedDays > 0) " · w tym niepełne/szacunkowe: ${report.estimatedDays}" else "",
+                    style = MaterialTheme.typography.labelSmall)
+                HorizontalDivider()
+                Text("Sen: ${report.sleepHours?.let { "${n(it)} h średnio (${report.sleepDays} dni)" } ?: "brak danych"}",
+                    modifier = Modifier.testTag("recomposition_recovery"), style = MaterialTheme.typography.bodyMedium)
+                Text(if (report.recoveryDays > 0) "Energia: ${n(report.energy!!)}/5 · zmęczenie: ${n(report.fatigue!!)}/5 (${report.recoveryDays} dni)"
+                    else "Samopoczucie: brak zapisów", style = MaterialTheme.typography.bodySmall)
+                Text("To obserwacje z zapisów, nie pomiar mięśni ani tłuszczu.", style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { details = !details }, modifier = Modifier.testTag("recomposition_details")) {
+                    Text(if (details) "Zwiń szczegóły" else "Szczegóły i porównania siłowe")
+                }
                 if (details) {
-                    if (report.lifts.isEmpty()) Text("Brak porównywalnych wpisów.")
+                    Text("Talia: ${measure(report.waist, "cm")} · pomiary: ${report.waist.count}", style = MaterialTheme.typography.bodySmall)
+                    Text("Biodra: ${measure(report.hips, "cm")} · pomiary: ${report.hips.count}", style = MaterialTheme.typography.bodySmall)
+                    val a = report.weightStartMean; val b = report.weightEndMean
+                    Text(if (a != null && b != null) "Średnie wagi: ${n(a)} → ${n(b)} kg · pomiary: ${report.weightDays}"
+                        else "Do porównania potrzebne są co najmniej dwa pomiary z początku i końca okresu.", style = MaterialTheme.typography.bodySmall)
+                    Text("Dni z zapisanymi seriami: ${report.strengthDays}", style = MaterialTheme.typography.bodySmall)
+                    if (report.lifts.isEmpty()) Text("Brak porównywalnych wpisów. Potrzebne są ciężary z dwóch dat, dla tego samego ćwiczenia i tej samej liczby powtórzeń.", style = MaterialTheme.typography.bodySmall)
                     report.lifts.forEach { lift ->
                         Text("${lift.exercise} · ${lift.reps} powt.: ${n(lift.change.previous.value)} → ${n(lift.change.current.value)} kg", style = MaterialTheme.typography.bodySmall)
                     }
+                    Text("Kalorie: ${report.meanCalories?.roundToInt()?.let { "$it kcal średnio" } ?: "brak danych"} / ${profile.targetCalories} kcal (aktualny cel)", style = MaterialTheme.typography.bodySmall)
+                    if (report.approvedDays > 0) Text("Średnia jedzenia dotyczy wyłącznie zatwierdzonych zakończonych dni, nie całego okresu.", style = MaterialTheme.typography.bodySmall)
                     if (report.estimatedSleepDays > 0) Text("Sen: w ${report.estimatedSleepDays} dniach z odczytem szacunkowym.", style = MaterialTheme.typography.bodySmall)
                 }
             }

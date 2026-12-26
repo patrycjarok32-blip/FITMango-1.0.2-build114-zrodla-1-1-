@@ -72,6 +72,8 @@ jobs:
           dir="$RUNNER_TEMP/fitmango-compose-maven"
           bash scripts/prefetch_compose_plugin.sh "$dir"
           echo "FITMANGO_COMPOSE_MAVEN=$dir" >> "$GITHUB_ENV"
+      - name: Test APK update identity guard
+        run: python3 -m unittest discover -s scripts -p test_verify_update_identity.py
       - name: Verify Gradle wrapper
         run: chmod +x gradlew
       - name: Compile debug APK and run unit tests
@@ -98,6 +100,14 @@ jobs:
                   assert count == 1231, (apk, count)
                   print(apk, count)
           PY
+      - name: Label debug APK as test-only
+        run: |
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -type f -print -quit)
+          test -n "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/debug-signature.txt"
+          "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/debug-badging.txt"
+          python3 scripts/verify_update_identity.py --signature "$RUNNER_TEMP/debug-signature.txt" --badging "$RUNNER_TEMP/debug-badging.txt" --test-only >> "$GITHUB_STEP_SUMMARY"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -132,19 +142,35 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.FITMANGO_SIGNING_CERT_SHA256 }}
+          INSTALLED_VERSION_CODE: ${{ vars.FITMANGO_INSTALLED_VERSION_CODE }}
         run: |
           missing=()
           for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!name}" ]; then missing+=("$name"); fi
           done
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then missing+=("FITMANGO_SIGNING_CERT_SHA256 (variable)"); fi
+          if [ -z "$INSTALLED_VERSION_CODE" ]; then missing+=("FITMANGO_INSTALLED_VERSION_CODE (variable)"); fi
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            printf 'Signed update unavailable. Missing repository secrets: %s\n' "${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Signed update unavailable. Missing repository signing configuration: %s\n' "${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 1; fi
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "version_code=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || ! [[ "$INSTALLED_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]; then
+            echo "::error::Configure the exact installed APK certificate and positive versionCode."
+            exit 1
+          fi
+          floor=$((10#$INSTALLED_VERSION_CODE))
+          if [ "$floor" -lt 10000 ]; then floor=10000; fi
+          version_code=$((floor + GITHUB_RUN_NUMBER))
+          if [ "$version_code" -gt 2100000000 ]; then
+            echo "::error::Android versionCode exceeds the supported limit."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.signing.outputs.ready == 'true'
       - name: Set up JDK 21
@@ -190,24 +216,15 @@ jobs:
         if: steps.signing.outputs.ready == 'true'
         env:
           EXPECTED_CERT_SHA256: ${{ vars.FITMANGO_SIGNING_CERT_SHA256 }}
+          INSTALLED_VERSION_CODE: ${{ vars.FITMANGO_INSTALLED_VERSION_CODE }}
           FITMANGO_VERSION_CODE: ${{ steps.signing.outputs.version_code }}
         run: |
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f -print -quit)
           test -n "$APK"
           TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          signature=$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")
-          cert=$(printf '%s\n' "$signature" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          test -n "$cert"
-          if [ -n "$EXPECTED_CERT_SHA256" ]; then
-            expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
-            if [ "$cert" != "$expected" ]; then
-              echo "::error::APK signer does not match the configured FITMango update certificate."
-              exit 1
-            fi
-          fi
-          badging=$("$TOOLS/aapt" dump badging "$APK")
-          grep -F "package: name='com.example' versionCode='$FITMANGO_VERSION_CODE'" <<< "$badging" > /dev/null
-          printf 'Signed FITMango update: versionCode %s, certificate SHA-256 %s\n' "$FITMANGO_VERSION_CODE" "$cert" >> "$GITHUB_STEP_SUMMARY"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/release-signature.txt"
+          "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/release-badging.txt"
+          python3 scripts/verify_update_identity.py --signature "$RUNNER_TEMP/release-signature.txt" --badging "$RUNNER_TEMP/release-badging.txt" --expected-cert "$EXPECTED_CERT_SHA256" --expected-version "$FITMANGO_VERSION_CODE" --installed-version "$INSTALLED_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify offline illustrations in APK
         if: steps.signing.outputs.ready == 'true'
         run: |

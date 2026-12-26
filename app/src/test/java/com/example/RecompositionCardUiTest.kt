@@ -37,9 +37,43 @@ class RecompositionCardUiTest {
             }
         }
         compose.onNodeWithTag("recomposition_report").assertExists()
+        compose.onNodeWithText("Centrum rekompozycji").assertExists()
+        compose.onNodeWithText("Brakuje porównania: talii, średnich wagi, siły.").assertExists()
         compose.onNodeWithText("Talia: Brak danych").assertExists()
         compose.onNodeWithText("Białko: brak danych / 114 g (aktualny cel)").assertExists()
         compose.onNodeWithText("Cele i makro").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(profileOpened) }
     }
+    @Test fun centerShowsCrossSignalOverviewAndFiveIndicatorsBeforeDetails() {
+        val today = LocalDate.parse("2027-01-30")
+        val start = today.minusDays(29)
+        val report = RecompositionReport(start, today, 61.0, 61.0, 6,
+            ReductionMetric(65.0, 64.0, 3), ReductionMetric(92.0, 92.0, 2),
+            listOf(GoalLift("Przysiad", 8, GoalChange(GoalMeasure(start, 10.0), GoalMeasure(today, 12.0)))),
+            5, 1, 1900.0, 110.0, 7.0, 4, 1, 3.0, 2.0, 3, 2)
+        var measurementsOpened = false
+        var sportOpened = false
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    RecompositionCard(report, UserProfileEntity(goal = "Rekompozycja", targetProtein = 114),
+                        {}, { measurementsOpened = true }, { sportOpened = true })
+                }
+            }
+        }
+        compose.onNodeWithText("Przy podobnej średniej wagi talia jest mniejsza", substring = true).assertExists()
+        listOf("recomposition_circumferences", "recomposition_weight", "recomposition_strength",
+            "recomposition_protein", "recomposition_recovery").forEach { compose.onNodeWithTag(it).assertExists() }
+        compose.onNodeWithText("Zatwierdzone dni: 5 · w tym niepełne/szacunkowe: 1").assertExists()
+        compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("recomposition_details").performScrollTo().performClick()
+        compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertExists()
+        compose.onNodeWithText("Kalorie:", substring = true).assertExists()
+        compose.onNodeWithTag("recomposition_details").performScrollTo().performClick()
+        compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Pomiary").performScrollTo().performClick()
+        compose.onNodeWithText("Siła").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(measurementsOpened); assertTrue(sportOpened) }
+    }
+
 }

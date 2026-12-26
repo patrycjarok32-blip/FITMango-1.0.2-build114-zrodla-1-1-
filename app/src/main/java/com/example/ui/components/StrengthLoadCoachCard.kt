@@ -10,23 +10,31 @@ import androidx.compose.ui.unit.dp
 import com.example.viewmodel.PlannedExercise
 import com.example.viewmodel.StrengthLoadProgression
 import com.example.viewmodel.WorkoutSession
+import com.example.viewmodel.WorkoutSetSupport
 import java.time.LocalDate
 
 @Composable
 internal fun StrengthLoadCoachCard(goals: List<PlannedExercise>, workouts: List<WorkoutSession>,
                                    day: LocalDate, before: Long = Long.MAX_VALUE,
-                                   onAskAi: ((String) -> Unit)? = null) {
+                                   onAskAi: ((String) -> Unit)? = null,
+                                   compact: Boolean = false,
+                                   latestActual: WorkoutSetSupport.PreviousLoad? = null) {
     if (goals.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("strength_load_coach_open")) {
-        Text(if (expanded) "Ukryj asystenta progresji" else "Asystent progresji • kiedy zwiększyć ciężar?")
-    }
-    if (!expanded) return
     val goal = goals[selected.coerceIn(0, goals.lastIndex)]
-    val hint = remember(goal, workouts, day, before) {
-        StrengthLoadProgression.evaluate(goal.name, goal.sets, goal.reps, workouts, day, before)
+    val hint = if (compact || expanded) remember(goal, workouts, day, before, latestActual) {
+        StrengthLoadProgression.evaluate(goal.name, goal.sets, goal.reps, workouts, day, before, latestActual)
+    } else null
+    if (compact && hint != null) {
+        Text("Mango Trener: ${hint.quickAdvice}", style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("strength_load_coach_quick"))
     }
+    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("strength_load_coach_open")) {
+        Text(if (expanded) "Ukryj asystenta progresji" else if (compact) "Szczegóły progresji"
+            else "Asystent progresji • kiedy zwiększyć ciężar?")
+    }
+    if (!expanded || hint == null) return
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

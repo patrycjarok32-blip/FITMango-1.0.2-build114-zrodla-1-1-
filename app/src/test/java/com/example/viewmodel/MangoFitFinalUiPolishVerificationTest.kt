@@ -163,6 +163,43 @@ class MangoFitFinalUiPolishVerificationTest {
     }
 
     @Test
+    fun singleDailyTipLivesOnTodayAndOpensRecoveryWithoutDuplicateCoachInTools() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val today = java.time.LocalDate.now().toString()
+        val existing = SportsSupport.read(app)
+        SportsSupport.write(app, existing.copy(recovery = listOf(RecoveryCheck(today, 2, 4))))
+        val viewModel = DietaViewModel(app)
+        composeTestRule.setContent {
+            DashboardScreen(
+                viewModel = viewModel,
+                onNavigateToAiCoach = {},
+                onNavigateToRecipes = {},
+                onNavigateToMealPlan = {},
+                onNavigateToBarcodeScanner = {},
+                onNavigateToMeasurements = {},
+                onNavigateToDocuments = {}
+            )
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule.onAllNodesWithText("Dzisiejsze samopoczucie: rozważ odpoczynek lub lżejszą aktywność.")
+                .fetchSemanticsNodes().size == 1
+        }
+        composeTestRule.onNodeWithTag("mango_daily_coach").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mango_daily_tip_action").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("mango_daily_coach").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("smart_daily_recommendations").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Mango AI").assertExists()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("mango_daily_coach").assertExists()
+        assertEquals(listOf(RecoveryCheck(today, 2, 4)), SportsSupport.read(app).recovery)
+        SportsSupport.write(app, existing)
+    }
+
+    @Test
     @Config(sdk = [36], qualifiers = "w320dp-h900dp")
     fun compactDashboardStacksTilesOnNarrowScreen() {
         val app = ApplicationProvider.getApplicationContext<Application>()

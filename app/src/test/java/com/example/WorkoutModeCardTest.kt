@@ -95,12 +95,56 @@ class WorkoutModeCardTest {
                 }
             }
         }
+        compose.onNodeWithTag("workout_last_load").assertTextEquals("Ostatni ciężar: 20 kg × 9 powt.")
+        compose.onNodeWithTag("strength_load_coach_quick").assertTextEquals("Mango Trener: Rozważ mały wzrost (maks. 21 kg), przy dobrej technice i bez bólu.")
         compose.onNodeWithTag("strength_load_coach_ceiling").assertDoesNotExist()
+        compose.runOnIdle { check(draft == null && writes == 0) }
         compose.onNodeWithTag("strength_load_coach_open").performScrollTo().performClick()
         compose.onNodeWithTag("strength_load_coach_ceiling").assertTextEquals("20 kg → najwyżej 21 kg")
         compose.runOnIdle { check(draft == null && writes == 0) }
         compose.onNodeWithTag("strength_load_coach_ai").performScrollTo().performClick()
         compose.runOnIdle { check(draft?.contains("Floor press") == true && writes == 0) }
+    }
+
+    @Test fun quickCoachUpdatesForNextExerciseBeforeAnySetIsSaved() {
+        val day = "2026-12-20"
+        val first = "Floor press"
+        val second = "Floor press neutral"
+        var session by mutableStateOf(WorkoutSession("current", day, "PUSH", 300,
+            listOf(WorkoutEntry(first, 1, 8, 0.0, false), WorkoutEntry(second, 1, 8, 0.0, false))))
+        val history = (1..2).map { n ->
+            WorkoutSession("past$n", "2026-12-1$n", "PUSH", n * 50L,
+                listOf(WorkoutEntry(first, 1, 8, 20.0, true), WorkoutEntry(second, 1, 7, 12.5, true)),
+                ended = n * 100L, effort = 6)
+        }
+        var writes = 0
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutModeCard(day, null, listOf(session) + history, SportsData(), busy = false,
+                            onStart = {},
+                            onEntry = { _, index, _, _, _, onSaved ->
+                                writes++
+                                session = session.copy(entries = session.entries.mapIndexed { i, row ->
+                                    if (i == index) row.copy(done = true, kg = 20.0) else row
+                                })
+                                onSaved()
+                            },
+                            onFinish = { _, _, _ -> }, onPause = { _, _ -> }, onDiscard = {},
+                            onReplaceExercise = { _, _, _ -> })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("workout_last_load").assertTextEquals("Ostatni ciężar: 20 kg × 8 powt.")
+        compose.onNodeWithTag("strength_load_coach_quick").assertTextEquals("Mango Trener: Ten sam ciężar; rozważ +1 powt. przy dobrej technice.")
+        compose.runOnIdle { check(writes == 0) }
+        compose.onNodeWithTag("workout_save_set").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_last_load").assertTextEquals("Ostatni ciężar: 12,5 kg × 7 powt.")
+        compose.onNodeWithTag("strength_load_coach_quick").assertTextEquals("Mango Trener: Utrzymaj obciążenie — najpierw osiągnij cel powtórzeń.")
+        compose.onNodeWithTag("strength_load_coach_ceiling").assertDoesNotExist()
+        compose.runOnIdle { check(writes == 1 && !session.entries.last().done) }
     }
 
     @Test fun effortCanBeExplicitlySixAndDoesNotCarryToTheNextSession() {

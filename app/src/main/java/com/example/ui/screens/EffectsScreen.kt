@@ -203,6 +203,9 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     val phases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
     val analysisFloor = DietBreak.analysisFloor(dietBreaks, today, phases)
     val dietPaused = dietBreaks.any { today in it }
+    val currentRecompositionPhase = phases.filter { it.start <= today }.maxByOrNull { it.start }
+        ?.takeIf { it.goal == "Rekompozycja" }?.start
+    val recompositionFloor = listOfNotNull(analysisFloor, currentRecompositionPhase).maxOrNull()
     fun inCurrentStage(raw: String) = analysisFloor == null ||
         (ReductionPhaseSupport.date(raw)?.let { it >= analysisFloor } == true)
     var range by rememberSaveable { mutableIntStateOf(30) }
@@ -222,11 +225,11 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { EffectsSupport.analyze(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, profile, sports, settings, today, range, energySettings, analysisFloor) }
     }
     val recomposition by produceState<RecompositionReport?>(null, profile?.goal, weights, measurements, days,
-        confirmations, sports, settings, today, range, scaleMeasurements, analysisFloor, dietPaused) {
+        confirmations, sports, settings, today, range, scaleMeasurements, recompositionFloor, dietPaused) {
         value = null
         if (profile?.goal == "Rekompozycja" && !dietPaused) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             RecompositionSupport.build(today, range, settings.goalChanged,
-                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings, analysisFloor)
+                ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings, recompositionFloor)
         }
     }
     val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts, analysisFloor) {
@@ -285,12 +288,12 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 }
             }
         }
+        profile?.takeIf { it.goal == "Rekompozycja" && !dietPaused }?.let { currentProfile ->
+            item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
+        }
         item(key = "reduction_phase_history") {
             ReductionPhaseCard(viewModel.reductionPhases, dietBreaks, today, profile,
                 ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, onProfile)
-        }
-        profile?.takeIf { it.goal == "Rekompozycja" && !dietPaused }?.let { currentProfile ->
-            item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
         }
         weeklyGuidance?.let { guidance ->
             item {
@@ -308,7 +311,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         }
         item {
             val current = report?.takeIf { it.analysisFloor == analysisFloor }
-            if (current != null && !dietPaused) {
+            if (current != null && !dietPaused && profile?.goal != "Rekompozycja") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProgressMetric("Aktualna waga", current.points.lastOrNull()?.kg?.let { n(it, "kg") } ?: "—", Icons.Outlined.MonitorWeight, Modifier.weight(1f))
                     ProgressMetric("Zmiana wagi", if (current.points.size >= 2) n(current.points.last().kg - current.points.first().kg, "kg") else "—", Icons.Outlined.ShowChart, Modifier.weight(1f))

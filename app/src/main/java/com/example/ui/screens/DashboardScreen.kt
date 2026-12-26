@@ -45,6 +45,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.viewmodel.HomeDashboardLayout
 import com.example.viewmodel.HomeDashboardOption
 import com.example.viewmodel.HomeDashboardPreferences
+import com.example.viewmodel.MangoTodayTipSupport
+import com.example.viewmodel.MangoTipDestination
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -75,6 +77,7 @@ fun DashboardScreen(
     val mangoOnline = com.example.ui.components.rememberMangoOnline()
     val sportsModel: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val sportsData by sportsModel.data.collectAsStateWithLifecycle()
+    val workouts by sportsModel.workouts.collectAsStateWithLifecycle()
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()
     val habitDays by viewModel.habits.days.collectAsStateWithLifecycle()
     val waterTotal by viewModel.waterDrankMl.collectAsStateWithLifecycle()
@@ -113,6 +116,19 @@ fun DashboardScreen(
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val dietBreak = dietBreaks.firstOrNull { today in it }
     val dietPaused = dietBreak != null
+    // Reset a stale projection when any diary input changes; compute ingredient totals off the UI thread.
+    val tipNutritionReady = nutritionSnapshot?.date == currentDate
+    val tipMeals = remember(today, dietPaused, tipNutritionReady, mealPlans, recipes, recipeIngredients) {
+        mutableStateOf<com.example.viewmodel.MangoTipMeals?>(null)
+    }
+    LaunchedEffect(tipMeals) {
+        if (!dietPaused && tipNutritionReady) tipMeals.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            MangoTodayTipSupport.meals(today, mealPlans, recipes, recipeIngredients)
+        }
+    }
+    val dailyTip = remember(today, tipMeals.value, profile, dietPaused, sportsData, workouts) {
+        MangoTodayTipSupport.evaluate(today, tipMeals.value, profile, dietPaused, sportsData, workouts)
+    }
     var showShortcutRepeat by rememberSaveable { mutableStateOf(false) }
     var historyDateRequest by remember { mutableStateOf<String?>(null) }
     var historyOpenRequest by remember { mutableIntStateOf(0) }
@@ -264,7 +280,16 @@ fun DashboardScreen(
                         onRecoveryDetails = { pane = HomePane.HEALTH },
                         onTreeDetails = { pane = HomePane.TREE },
                         layout = homeLayout, colorPhase = mangoPhase, onLayoutChange = ::saveHomeOption,
-                        onSettings = { pane = HomePane.SETTINGS }, onNutritionFix = onNavigateToNutritionFix
+                        onSettings = { pane = HomePane.SETTINGS }, onNutritionFix = onNavigateToNutritionFix,
+                        dailyTip = dailyTip.takeIf { homeLayout[HomeDashboardOption.AI] },
+                        onTipAction = { destination ->
+                            when (destination) {
+                                MangoTipDestination.MEALS -> onNavigateToMealPlan()
+                                MangoTipDestination.NUTRITION_FIX -> onNavigateToNutritionFix()
+                                MangoTipDestination.SPORT -> onNavigateToSport()
+                                MangoTipDestination.RECOVERY -> pane = HomePane.HEALTH
+                            }
+                        }
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { pane = HomePane.PROGRESS }, modifier = Modifier.weight(1f).testTag("home3_progress"),
@@ -302,83 +327,8 @@ fun DashboardScreen(
                     )
                     RecentMealRepeatCard(viewModel, mealPlans, recipes, today, onNavigateToMealPlan,
                         showPicker = showShortcutRepeat, onDismissPicker = { showShortcutRepeat = false })
-                    val smartSuggestions = remember(
-                        targetCalories, consumedCalories, incompleteNutrition,
-                        consumed.protein, targetProtein, waterTotal
-                    ) {
-                        com.example.viewmodel.SmartDailyRecommendations.evaluate(
-                            com.example.viewmodel.SmartDailyInput(
-                                calorieTarget = targetCalories,
-                                consumedCalories = if (incompleteNutrition) null else consumedCalories,
-                                proteinTargetGrams = targetProtein,
-                                consumedProteinGrams = if (incompleteNutrition) null else consumed.protein,
-                                waterConsumedMl = waterTotal,
-                                waterTargetMl = 2000,
-                                nutritionIsPartial = incompleteNutrition
-                            )
-                        )
-                    }
-                    val mangoNextStep = remember(today, sportsData.plans, waterTotal, consumedCalories, targetCalories) {
-                        com.example.viewmodel.MangoDailyTools.nextAction(
-                            today, sportsData.plans, waterTotal,
-                            (targetCalories - consumedCalories).coerceAtLeast(0))
-                    }
-                    if (!dietPaused && homeLayout[HomeDashboardOption.AI]) Card(modifier = Modifier.fillMaxWidth().testTag("mango_daily_coach"),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("🥭 Mango Coach • następny krok",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold)
-                            Text(mangoNextStep, style = MaterialTheme.typography.bodyMedium)
-                            val plannedTraining = sportsData.plans.any {
-                                it.date == today.toString() && !it.rest && it.exercises.isNotEmpty()
-                            }
-                            Text(
-                                com.example.viewmodel.MangoDayAssistant.message(
-                                    consumedCalories, targetCalories, waterTotal, plannedTraining),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = onNavigateToMealPlan) { Text("Jadłospis") }
-                                TextButton(onClick = onNavigateToAiCoach) { Text("Zapytaj Mango") }
-                            }
-                        }
-                    }
-                    if (!dietPaused && smartSuggestions.isNotEmpty()) {
-                        var showSmartSuggestions by rememberSaveable { mutableStateOf(false) }
-                        TextButton(onClick = { showSmartSuggestions = !showSmartSuggestions },
-                            modifier = Modifier.fillMaxWidth().testTag("dashboard_suggestions_toggle")) {
-                            Text(if (showSmartSuggestions) "Ukryj dodatkowe wskazówki Mango ▲"
-                                else "Więcej wskazówek Mango ▼")
-                        }
-                        if (showSmartSuggestions) Card(
-                            modifier = Modifier.fillMaxWidth().testTag("smart_daily_recommendations"),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Inteligentne wskazówki • Mój dzień",
-                                    style = MaterialTheme.typography.titleMedium)
-                                smartSuggestions.take(3).forEach { suggestion ->
-                                    Column {
-                                        Text(suggestion.title, fontWeight = FontWeight.SemiBold)
-                                        Text(suggestion.explanation, style = MaterialTheme.typography.bodySmall)
-                                        if (suggestion.id == "check_nutrition") {
-                                            TextButton(
-                                                onClick = onNavigateToNutritionFix,
-                                                modifier = Modifier.testTag("dashboard_fix_nutrition")
-                                            ) { Text("Uzupełnij lub usuń posiłek →") }
-                                        }
-                                    }
-                                }
-                                if (smartSuggestions.none { it.id == "check_nutrition" }) {
-                                    TextButton(onClick = onNavigateToMealPlan) {
-                                        Text("Otwórz jadłospis")
-                                    }
-                                }
-                            }
-                        }
+                    if (!dietPaused && tipMeals.value?.isComplete == false) {
+                        HomeLink("Uzupełnij dane posiłków", tag = "dashboard_fix_nutrition", onClick = onNavigateToNutritionFix)
                     }
                     TextButton(enabled = !refreshing, onClick = { viewModel.healthConnect.sync(force = true) }) {
                         Text("Odśwież Health Connect")
@@ -905,6 +855,8 @@ private fun Home3Dashboard(
     onSettings: () -> Unit, onNutritionFix: () -> Unit,
     layout: HomeDashboardLayout, colorPhase: MangoDayPhase?,
     onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
+    dailyTip: com.example.viewmodel.MangoTodayTip?,
+    onTipAction: (MangoTipDestination) -> Unit,
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
     var drinkOpen by rememberSaveable(today) { mutableStateOf(false) }
@@ -1043,6 +995,19 @@ private fun Home3Dashboard(
         }
     }
     actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    dailyTip?.let { tip ->
+        Card(Modifier.fillMaxWidth().testTag("mango_daily_coach"),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text("🥭 Mango • wskazówka na dziś", style = MaterialTheme.typography.titleSmall)
+                Text(tip.text, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("mango_daily_tip_text"))
+                TextButton(onClick = { onTipAction(tip.destination) },
+                    modifier = Modifier.testTag("mango_daily_tip_action"),
+                    contentPadding = PaddingValues(horizontal = 4.dp)) { Text(tip.destination.action) }
+            }
+        }
+    }
     if (layout[HomeDashboardOption.NEXT_MEAL]) {
         DashboardNextMealCard(nextMeal, satietyFinishedAt, satietyEstimate, onOpenMealPlan = onMeal)
     }

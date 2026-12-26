@@ -3,6 +3,7 @@ package com.example
 import com.example.viewmodel.StrengthLoadProgression
 import com.example.viewmodel.WorkoutEntry
 import com.example.viewmodel.WorkoutSession
+import com.example.viewmodel.WorkoutSetSupport
 import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,6 +28,32 @@ class StrengthLoadProgressionTest {
         assertEquals(21.0, requireNotNull(result.ceilingKg), 0.001)
         assertNull(hint(session(1), session(2, reps = 8)).ceilingKg)
         assertNull(hint(session(1), session(2, kg = 25.0)).ceilingKg)
+    }
+
+    @Test fun quickAdviceDistinguishesWeightRepProgressionAndHolding() {
+        val increase = hint(session(1), session(2))
+        assertTrue(increase.quickAdvice.contains("maks. 21 kg"))
+        assertTrue(increase.quickAdvice.contains("bez bólu"))
+        val repetitions = hint(session(1, reps = 8), session(2, reps = 8))
+        assertTrue(repetitions.quickAdvice.contains("+1 powt."))
+        assertNull(repetitions.ceilingKg)
+        val maintain = hint(session(1), session(2, effort = 8))
+        assertTrue(maintain.quickAdvice.contains("Utrzymaj"))
+        assertFalse(maintain.quickAdvice.contains("+1"))
+        assertNull(maintain.ceilingKg)
+        val insufficient = hint(session(1))
+        assertTrue(insufficient.quickAdvice.contains("dwa porównywalne"))
+        assertNull(insufficient.ceilingKg)
+    }
+
+    @Test fun aNewerStandaloneSetBlocksAdviceFromOlderWorkoutHistory() {
+        val result = StrengthLoadProgression.evaluate(exercise, 3, 8, listOf(session(1), session(2)), day,
+            latestActual = WorkoutSetSupport.PreviousLoad("2026-12-19", 50, 24.0, 9))
+        assertEquals("Sprawdź najnowszy zapis", result.action)
+        assertNull(result.ceilingKg)
+        assertTrue(result.quickAdvice.contains("Utrzymaj"))
+        assertFalse(result.quickAdvice.contains("+1"))
+        assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, result).contains("Nie proponuj zwiększenia"))
     }
 
     @Test fun latestHardIncompleteOrUnratedSessionBlocksIncreaseWithoutCherryPicking() {

@@ -59,6 +59,9 @@ class RecompositionTest {
         assertEquals(1, report.approvedDays)
         assertEquals(114.0, report.meanProtein!!, .001)
         assertEquals(7.0, report.sleepHours!!, .001)
+        assertEquals(1, report.higherLifts)
+        assertEquals(0, report.lowerLifts)
+        assertTrue(report.overview.contains("Przy podobnej średniej wagi talia jest mniejsza"))
     }
 
     @Test fun noAutomaticCalorieCorrectionEvenWithAStrongIncreasingOrFallingScaleTrend() {
@@ -74,6 +77,7 @@ class RecompositionTest {
         }
         val empty = RecompositionSupport.build(today, 30, today.toString(), emptyList(), emptyList(), emptyList(), emptyList(), SportsData(), EffectsSettings())
         assertNull(empty.weightChange); assertNull(empty.meanProtein); assertNull(empty.sleepHours)
+        assertEquals("Brakuje porównania: talii, średnich wagi, siły.", empty.overview)
     }
 
     @Test fun preservesOldPhaseBackupsAndLabelsNewRecompositionSeparately() {
@@ -87,4 +91,51 @@ class RecompositionTest {
         assertEquals(listOf("Rekompozycja 1", "Diet Break", "Redukcja 1"),
             ReductionPhaseSupport.periods(decoded, breaks, null, today).map { it.title })
     }
+    @Test fun recompositionOverviewNeverTreatsZeroWeightAsStrengthEvidenceOrJoinsAcrossBreak() {
+        val resumed = today.minusDays(15)
+        val before = resumed.minusDays(8)
+        val older = resumed.minusDays(1)
+        val weights = listOf(before, resumed, resumed.plusDays(2), today.minusDays(2), today).map {
+            WeightLogEntity(date = it.toString(), weightKg = if (it == before) 80f else 61f)
+        }
+        val body = listOf(
+            BodyMeasurementEntity(date = older.toString(), weightKg = 80f, waistCm = 80f),
+            BodyMeasurementEntity(date = resumed.toString(), weightKg = 61f, waistCm = 65f),
+            BodyMeasurementEntity(date = today.toString(), weightKg = 61f, waistCm = 64f))
+        val sports = SportsData(sets = listOf(
+            SportSet("p1", before.toString(), "Przysiad", 8, 10.0, 0),
+            SportSet("p2", today.toString(), "Przysiad", 8, 15.0, 0),
+            SportSet("z1", resumed.toString(), "Dead bug", 8, 0.0, 0),
+            SportSet("z2", today.toString(), "Dead bug", 8, 0.0, 0)),
+            daily = listOf(ActivityDay(before.toString(), sleepMinutes = 600L),
+                ActivityDay(today.toString(), sleepMinutes = 420L)))
+        val approved = day(today.minusDays(1))
+        val oldFood = day(older, 50)
+        val floor = DietBreak.analysisFloor(listOf(DietBreak(before.plusDays(1), older)), today)
+        val report = RecompositionSupport.build(today, 30, null, weights, body, listOf(approved, oldFood),
+            listOf(approved, oldFood).map { EnergyConfirmation(it.date, WeeklyEnergySupport.fingerprint(it), 2000.0, "profile") },
+            sports, EffectsSettings(), floor)
+        assertEquals(resumed, report.from)
+        assertEquals(-1.0, report.waist.change!!, .001)
+        assertEquals(0.0, report.weightChange!!, .001)
+        assertTrue(report.lifts.isEmpty())
+        assertEquals("Brakuje porównania: siły.", report.overview)
+        assertEquals(1, report.approvedDays)
+        assertEquals(114.0, report.meanProtein!!, .001)
+        assertEquals(7.0, report.sleepHours!!, .001)
+    }
+
+    @Test fun mixedRecordedStrengthIsNotReportedAsUnqualifiedProgress() {
+        val start = today.minusDays(20)
+        val report = RecompositionReport(start, today, 61.0, 61.0, 4,
+            ReductionMetric(65.0, 64.0, 2), ReductionMetric(92.0, 92.0, 2),
+            listOf(
+                GoalLift("Przysiad", 8, GoalChange(GoalMeasure(start, 10.0), GoalMeasure(today, 12.0))),
+                GoalLift("Wiosło", 8, GoalChange(GoalMeasure(start, 12.0), GoalMeasure(today, 10.0)))),
+            0, 0, null, null, null, 0, 0, null, null, 0, 2)
+        assertEquals(1, report.higherLifts)
+        assertEquals(1, report.lowerLifts)
+        assertTrue(report.overview.contains("w innych spadł"))
+    }
+
 }

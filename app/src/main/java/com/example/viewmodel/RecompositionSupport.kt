@@ -13,6 +13,34 @@ internal data class RecompositionReport(
     val energy: Double?, val fatigue: Double?, val recoveryDays: Int, val strengthDays: Int,
 ) {
     val weightChange: Double? get() = if (weightStartMean != null && weightEndMean != null) weightEndMean - weightStartMean else null
+    val higherLifts: Int get() = lifts.count { it.change.delta > 0 }
+    val stableLifts: Int get() = lifts.count { it.change.delta == 0.0 }
+    val lowerLifts: Int get() = lifts.count { it.change.delta < 0 }
+
+    /** Cross-signal observation only: the weight comparison never determines a verdict. */
+    val overview: String get() {
+        val missing = buildList {
+            if (waist.change == null) add("talii")
+            if (weightChange == null) add("średnich wagi")
+            if (lifts.isEmpty()) add("siły")
+        }
+        if (missing.isNotEmpty()) return "Brakuje porównania: ${missing.joinToString(", ")}."
+        val w = requireNotNull(weightChange)
+        val waistDelta = requireNotNull(waist.change)
+        return when {
+            waistDelta < 0 && higherLifts > 0 && lowerLifts == 0 && kotlin.math.abs(w) <= 0.2 ->
+                "Przy podobnej średniej wagi talia jest mniejsza, a zapisane ciężary w części ćwiczeń wzrosły."
+            waistDelta < 0 && higherLifts > 0 && lowerLifts == 0 ->
+                "Talia jest mniejsza, a zapisane ciężary w części ćwiczeń wzrosły."
+            higherLifts > 0 && lowerLifts > 0 ->
+                "W jednych ćwiczeniach zapisany ciężar wzrósł, w innych spadł. Porównaj to z obwodami."
+            waistDelta < 0 ->
+                "Talia jest mniejsza. Zobacz też porównania ciężarów i średniej wagi."
+            higherLifts > 0 ->
+                "W części ćwiczeń zapisany ciężar wzrósł. Obwody i waga są osobnymi wskaźnikami."
+            else -> "Porównaj obwody, średnie wagi i rzeczywiste zapisy siłowe. Sama waga nie ocenia efektów."
+        }
+    }
 }
 
 /** A factual observation of recorded measures, not a body-fat or muscle-mass calculator.
@@ -43,6 +71,7 @@ internal object RecompositionSupport {
         val sleepValues = sleep.mapNotNull { it.sleepMinutes?.div(60.0) } + manualSleep.mapNotNull { it.sleepHours }
         val recovery = sports.recovery.filter { inside(it.date) && it.energy in 1..5 && it.fatigue in 1..5 }.distinctBy { it.date }
         val strength = GoalReviewSupport.lifts(sports.sets, start, today)
+            .filter { it.change.previous.value > 0.0 && it.change.current.value > 0.0 }
         return RecompositionReport(start, today, first.takeIf { compareWeight }?.map { it.kg }?.average(),
             last.takeIf { compareWeight }?.map { it.kg }?.average(), weight.size, circumferences.waist, circumferences.hips, strength,
             approved.size, approved.count { !it.nutritionComplete },

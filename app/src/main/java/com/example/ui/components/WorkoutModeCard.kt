@@ -218,6 +218,9 @@ fun WorkoutModeCard(
             val latestSet = remember(selected, sports.sets, active.id) {
                 selected?.let { WorkoutSetSupport.lastKnownSet(sports, it, active) }
             }
+            val latestActual = remember(selected, sports.sets, workouts, active.id, active.started, active.date) {
+                selected?.let { WorkoutSetSupport.previousActualLoad(sports, workouts, it, active) }
+            }
             if (!allCompleted) Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,18 +230,22 @@ fun WorkoutModeCard(
                         SportBadge(SportGlyph.STRENGTH, selected = true)
                         Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
-                    Text(latestSet?.let { "Ostatni ciężar: ${it.kg} kg × ${it.reps} powt." }
+                    Text(latestActual?.let { "Ostatni ciężar: ${StrengthLoadProgression.kg(it.kg)} kg × ${it.reps} powt." }
                         ?: "Ostatni ciężar: brak zapisu",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("workout_last_load"))
                     Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}", style = MaterialTheme.typography.labelLarge)
                     if (selected != null) {
-                        val exerciseEntries = active.entries.filter { it.exercise == selected }
-                        val target = exerciseEntries.filter { !it.done }.map { it.reps }.distinct().singleOrNull() ?: 0
+                        val goal = remember(sports.plans, active.entries, active.plannedSessionId, active.date, selected) {
+                            WorkoutSetSupport.activeGoal(sports, active, selected)
+                        }
+                        val activeDay = remember(active.date) {
+                            runCatching { java.time.LocalDate.parse(active.date) }.getOrDefault(progressionDay)
+                        }
                         key(active.id, selected) {
-                            StrengthLoadCoachCard(listOf(PlannedExercise(
-                                name = selected, sets = exerciseEntries.size, reps = target
-                            )), workouts, progressionDay, before = active.started, onAskAi = onAskProgressionAi)
+                            StrengthLoadCoachCard(listOf(goal), workouts, activeDay,
+                                before = active.started, onAskAi = onAskProgressionAi,
+                                compact = true, latestActual = latestActual)
                         }
                     }
                 }

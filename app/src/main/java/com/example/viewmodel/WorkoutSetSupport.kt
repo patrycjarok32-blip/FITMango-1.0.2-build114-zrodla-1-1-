@@ -1,6 +1,42 @@
 package com.example.viewmodel
 
 internal object WorkoutSetSupport {
+    /** A real, completed historical set; workout history wins timestamp ties with journal exports. */
+    data class PreviousLoad(val date: String, val time: Long, val kg: Double, val reps: Int,
+                            val workoutId: String? = null)
+
+    fun previousActualLoad(sports: SportsData, workouts: List<WorkoutSession>, exercise: String,
+                           active: WorkoutSession): PreviousLoad? {
+        val journal = lastKnownSet(sports, exercise, active)?.let {
+            PreviousLoad(it.date, it.time, it.kg, it.reps)
+        }
+        val history = workouts.asSequence()
+            .filter { it.id != active.id && it.ended > 0L && it.ended <= active.started && it.date <= active.date }
+            .mapNotNull { workout ->
+                val last = workout.entries.filter {
+                    it.done && it.exercise.trim().equals(exercise.trim(), ignoreCase = true) &&
+                        it.kg.isFinite() && it.kg in 0.0..2000.0 && it.reps in 1..1000
+                }.maxByOrNull { it.number } ?: return@mapNotNull null
+                PreviousLoad(workout.date, workout.ended, last.kg, last.reps, workout.id)
+            }.maxWithOrNull(compareBy<PreviousLoad> { it.date }.thenBy { it.time })
+        return listOfNotNull(journal, history).maxWithOrNull(
+            compareBy<PreviousLoad> { it.date }.thenBy { it.time }.thenBy { it.workoutId != null })
+    }
+
+    /** Use the active exercise and its actual number of planned sets, including added sets.
+     * A matching saved routine supplies the repetition target; other routines never do. */
+    fun activeGoal(sports: SportsData, active: WorkoutSession, exercise: String): PlannedExercise {
+        val entries = active.entries.filter { it.exercise == exercise }
+        val plan = sports.plans.filter { candidate ->
+            !candidate.rest && candidate.date == active.date &&
+                (if (active.plannedSessionId.isNotBlank()) candidate.sessionId == active.plannedSessionId
+                    else candidate.sessionId.isBlank() && candidate.title == active.title)
+        }.singleOrNull()
+        val original = plan?.exercises?.filter { it.name == exercise }?.singleOrNull()
+        val reps = original?.reps ?: entries.filterNot { it.done }.map { it.reps }.distinct().singleOrNull() ?: 0
+        return PlannedExercise(exercise, entries.size, reps)
+    }
+
     fun lastKnownSet(sports: SportsData, exercise: String, session: WorkoutSession): SportSet? =
         sports.sets.asSequence()
             .filter { it.exercise.trim().equals(exercise.trim(), ignoreCase = true) }
