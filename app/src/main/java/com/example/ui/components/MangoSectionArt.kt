@@ -40,7 +40,7 @@ fun sectionArtwork(id: String): Int = when (id) {
     "ai", "effects_ai", "gemini", "analysis", "motion" -> R.drawable.fit_icon_ai
     "tools", "photos" -> R.drawable.fit_icon_camera
     "day_history", "reminder_settings" -> R.drawable.fit_icon_calendar
-    "challenges" -> R.drawable.fit_clay_medal
+    "challenges", "sport_monthly_postcard" -> R.drawable.fit_clay_medal
     "calculator", "body_photos" -> R.drawable.fit_icon_profile
     "measurements", "renpho" -> R.drawable.fit_icon_measure
     "backup" -> R.drawable.fit_icon_document
@@ -51,7 +51,7 @@ fun sectionArtworkAccent(id: String): Color = when (id) {
     "water" -> WaterAccent
     "tools", "photos" -> MangoCoral
     "produce", "health", "sport" -> MangoMint
-    "effects", "effects_week", "weekly_summary" -> LeafGreen
+    "effects", "effects_week", "weekly_summary", "sport_monthly_postcard" -> LeafGreen
     "effects_quality" -> WaterAccent
     "effects_cycle", "effects_ai" -> MangoLavender
     "effects_energy" -> JuicyOrange

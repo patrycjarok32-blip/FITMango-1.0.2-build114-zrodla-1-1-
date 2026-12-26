@@ -6,6 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EffectsSectionArtworkTest {
+    @Test fun monthlySportPostcardUsesSportMedalNotChefHat() {
+        assertEquals(R.drawable.fit_clay_medal, fitMangoDecorativeResource(sectionArtwork("sport_monthly_postcard")))
+    }
+
     @Test fun progressSectionsUseDifferentCeramicArtworkInsteadOfTheRecipeFallback() {
         val expected = mapOf(
             "effects_ai" to R.drawable.fit_clay_ai,
