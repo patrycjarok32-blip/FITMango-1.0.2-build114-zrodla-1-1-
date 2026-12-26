@@ -65,6 +65,7 @@ fun DashboardScreen(
     onNavigateToProductPhoto: () -> Unit = onNavigateToBarcodeScanner,
     onNavigateToSport: () -> Unit = {},
     onNavigateToEffects: () -> Unit = {},
+    sportsModel: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
     onQuickAddMeal: () -> Unit = onNavigateToMealPlan,
 ) {
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
@@ -75,7 +76,6 @@ fun DashboardScreen(
     val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
     val healthSync by viewModel.healthConnect.healthConnectSync.collectAsStateWithLifecycle()
     val mangoOnline = com.example.ui.components.rememberMangoOnline()
-    val sportsModel: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val sportsData by sportsModel.data.collectAsStateWithLifecycle()
     val workouts by sportsModel.workouts.collectAsStateWithLifecycle()
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()

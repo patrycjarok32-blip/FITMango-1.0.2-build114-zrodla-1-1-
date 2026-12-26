@@ -14,9 +14,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h900dp")
 class PersonalizedTrainingPlannerUiTest {
     @get:Rule val compose = createComposeRule()
 
@@ -34,8 +36,11 @@ class PersonalizedTrainingPlannerUiTest {
             }
         }
         compose.onNodeWithTag("mango_personal_gear_DUMBBELLS").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_personal_gear_DUMBBELLS").assertIsSelected()
         compose.onNodeWithTag("mango_personal_days_2").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_personal_days_2").assertIsSelected()
         compose.onNodeWithTag("mango_personal_minutes_20").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_personal_minutes_20").assertIsSelected()
         compose.onNodeWithTag("mango_personal_preview").performScrollTo().performClick()
         compose.onNodeWithTag("planned_set_add_personal_0_0").performScrollTo().performClick()
         compose.onNodeWithTag("planned_set_count_personal_0_0").assertTextEquals("3")

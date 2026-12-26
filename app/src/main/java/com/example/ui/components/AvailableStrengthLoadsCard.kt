@@ -24,37 +24,32 @@ internal fun AvailableStrengthLoadsCard(exercise: String, loads: List<Double>, b
     }
     if (!open) return
     val parsed = remember(raw) { AvailableStrengthLoads.parse(raw) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) open = false },
-        title = { Text("Dostępne ciężary") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(exercise, style = MaterialTheme.typography.titleSmall)
-                Text("Wpisz tylko ciężary, które rzeczywiście masz, w kg tak jak zapisujesz serię. Oddziel średnikiem lub spacją.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = raw, onValueChange = { raw = it.take(1600) },
-                    enabled = !busy, isError = parsed == null,
-                    label = { Text("Ciężary w kg") },
-                    placeholder = { Text("np. 2,5; 5; 7,5") },
-                    supportingText = { Text(if (parsed == null) "Sprawdź wartości, użyj średnika lub spacji."
-                        else "Pusta lista wyłącza filtrowanie sugestii.") },
-                    modifier = Modifier.fillMaxWidth().testTag("strength_available_loads_input"),
-                )
-                Text("To ustawienie ogranicza sugestie Mango. Nie zmienia planu ani zapisanego ciężaru.",
-                    style = MaterialTheme.typography.bodySmall)
+    // Keep the input inline with the current exercise so it stays editable while the workout timer runs.
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(exercise, style = MaterialTheme.typography.titleSmall)
+            Text("Wpisz tylko ciężary, które rzeczywiście masz, w kg tak jak zapisujesz serię. Oddziel średnikiem lub spacją.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = raw, onValueChange = { raw = it.take(1600) },
+                enabled = !busy, isError = parsed == null,
+                label = { Text("Ciężary w kg") },
+                placeholder = { Text("np. 2,5; 5; 7,5") },
+                supportingText = { Text(if (parsed == null) "Sprawdź wartości, użyj średnika lub spacji."
+                    else "Pusta lista wyłącza filtrowanie sugestii.") },
+                modifier = Modifier.fillMaxWidth().testTag("strength_available_loads_input"),
+            )
+            Text("To ustawienie ogranicza sugestie Mango. Nie zmienia planu ani zapisanego ciężaru.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    if (parsed != null) {
+                        onSave(exercise, parsed) { open = false }
+                    }
+                }, enabled = !busy && parsed != null,
+                    modifier = Modifier.testTag("strength_available_loads_save")) { Text("Zapisz") }
+                TextButton(onClick = { open = false }, enabled = !busy) { Text("Anuluj") }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                if (parsed != null) {
-                    onSave(exercise, parsed) { open = false }
-                }
-            }, enabled = !busy && parsed != null,
-                modifier = Modifier.testTag("strength_available_loads_save")) { Text("Zapisz") }
-        },
-        dismissButton = {
-            TextButton(onClick = { open = false }, enabled = !busy) { Text("Anuluj") }
         }
-    )
+    }
 }

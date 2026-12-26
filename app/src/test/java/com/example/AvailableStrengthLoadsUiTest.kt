@@ -49,8 +49,8 @@ class AvailableStrengthLoadsUiTest {
         }
         compose.onNodeWithTag("strength_load_coach_quick").assertTextContains("21 kg", substring = true)
         compose.onNodeWithTag("strength_available_loads_open").performScrollTo().performClick()
-        compose.onNodeWithTag("strength_available_loads_input").performTextInput("20; 20,5; 21; 25")
-        compose.onNodeWithTag("strength_available_loads_save").performClick()
+        compose.onNodeWithTag("strength_available_loads_input").performScrollTo().performTextInput("20; 20,5; 21; 25")
+        compose.onNodeWithTag("strength_available_loads_save").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("strength_load_coach_quick").assertTextContains("20,5 kg", substring = true)
         compose.runOnIdle {
             assertEquals(listOf(20.0, 20.5, 21.0, 25.0), sports.availableExerciseLoads["wiosło"])

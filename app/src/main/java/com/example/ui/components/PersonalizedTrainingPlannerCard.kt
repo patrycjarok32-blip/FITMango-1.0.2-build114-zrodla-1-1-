@@ -105,17 +105,22 @@ internal fun PersonalizedTrainingPlannerCard(
                 }
             }
             Text("Dni treningowe w tygodniu")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(2, 3, 4, 5, 6).forEach { option ->
-                    FilterChip(selected = days == option, onClick = { days = option; resetPreview() },
-                        enabled = !busy, label = { Text("$option") }, modifier = Modifier.testTag("mango_personal_days_$option"))
+            // Fixed, visible rows avoid nested scrolling and partly clipped numeric controls.
+            listOf(listOf(2, 3, 4), listOf(5, 6)).forEach { options ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { option ->
+                        FilterChip(selected = days == option, onClick = { days = option; resetPreview() },
+                            enabled = !busy, label = { Text("$option") }, modifier = Modifier.testTag("mango_personal_days_$option"))
+                    }
                 }
             }
             Text("Czas jednej sesji")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(20, 30, 45, 60).forEach { option ->
-                    FilterChip(selected = minutes == option, onClick = { minutes = option; resetPreview() },
-                        enabled = !busy, label = { Text("$option min") }, modifier = Modifier.testTag("mango_personal_minutes_$option"))
+            listOf(listOf(20, 30), listOf(45, 60)).forEach { options ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { option ->
+                        FilterChip(selected = minutes == option, onClick = { minutes = option; resetPreview() },
+                            enabled = !busy, label = { Text("$option min") }, modifier = Modifier.testTag("mango_personal_minutes_$option"))
+                    }
                 }
             }
             OutlinedButton(onClick = {

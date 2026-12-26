@@ -2,6 +2,9 @@ package com.example.viewmodel
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -168,6 +171,9 @@ class MangoFitFinalUiPolishVerificationTest {
         val today = java.time.LocalDate.now().toString()
         val existing = SportsSupport.read(app)
         SportsSupport.write(app, existing.copy(recovery = listOf(RecoveryCheck(today, 2, 4))))
+        val sportsModel = SportsViewModel(app)
+        // SportsViewModel loads on IO; wait for the exact persisted check-in before rendering.
+        runBlocking { withTimeout(15_000) { sportsModel.data.first { it.recovery == listOf(RecoveryCheck(today, 2, 4)) } } }
         val viewModel = DietaViewModel(app)
         composeTestRule.setContent {
             DashboardScreen(
@@ -177,14 +183,13 @@ class MangoFitFinalUiPolishVerificationTest {
                 onNavigateToMealPlan = {},
                 onNavigateToBarcodeScanner = {},
                 onNavigateToMeasurements = {},
-                onNavigateToDocuments = {}
+                onNavigateToDocuments = {},
+                sportsModel = sportsModel
             )
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        composeTestRule.waitUntil(timeoutMillis = 10_000) {
-            composeTestRule.onAllNodesWithText("Dzisiejsze samopoczucie: rozważ odpoczynek lub lżejszą aktywność.")
-                .fetchSemanticsNodes().size == 1
-        }
+        composeTestRule.onNodeWithTag("mango_daily_tip_text", useUnmergedTree = true)
+            .performScrollTo().assertTextEquals("Dzisiejsze samopoczucie: rozważ odpoczynek lub lżejszą aktywność.")
         composeTestRule.onNodeWithTag("mango_daily_coach").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("mango_daily_tip_action").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertIsDisplayed()
@@ -261,6 +266,12 @@ class MangoFitFinalUiPolishVerificationTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         composeTestRule.onNodeWithText("Przepisy").assertIsDisplayed()
+        // Recipe filtering is asynchronous, and the card is inside a lazy grid.
+        composeTestRule.waitUntil(timeoutMillis = 15_000) {
+            composeTestRule.onAllNodesWithText("Owsianka mango").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("recipes_list").performScrollToNode(hasTestTag("recipe_card_Owsianka mango"))
+        composeTestRule.onNodeWithTag("recipe_card_Owsianka mango").assertIsDisplayed()
         composeTestRule.onNodeWithText("Owsianka mango").assertIsDisplayed()
     }
 
