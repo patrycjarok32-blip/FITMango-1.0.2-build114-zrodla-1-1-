@@ -95,19 +95,22 @@ fun WorkoutModeCard(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (active == null) {
             if (finishedSession != null) {
-                WorkoutSavedLeaf(finishedSession.id, play = leafPlayedFor != finishedSession.id,
-                    onPlayed = { leafPlayedFor = finishedSession.id })
-                if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
-                    key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts) }
-                }
-                WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
-                    onPlayed = { successPlayedFor = finishedSession.id })
                 var showMap by rememberSaveable(finishedSession.id) { mutableStateOf(false) }
-                OutlinedButton(onClick = { showMap = !showMap }, modifier = Modifier.fillMaxWidth()
-                    .testTag("workout_saved_map_toggle")) {
-                    Text(if (showMap) "Ukryj mapę treningu" else "Pokaż mapę treningu")
-                }
-                if (showMap) WorkoutTrainingMap(finishedSession)
+                WorkoutSmallSuccessCard(finishedSession, workouts, sports, play = successPlayedFor != finishedSession.id,
+                    onPlayed = { successPlayedFor = finishedSession.id },
+                    header = {
+                        WorkoutSavedLeaf(finishedSession.id, play = leafPlayedFor != finishedSession.id,
+                            onPlayed = { leafPlayedFor = finishedSession.id })
+                    }, postActions = {
+                        if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
+                            key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts, embedded = true) }
+                        }
+                        TextButton(onClick = { showMap = !showMap }, modifier = Modifier.fillMaxWidth()
+                            .testTag("workout_saved_map_toggle")) {
+                            Text(if (showMap) "Ukryj mapę treningu" else "Pokaż mapę treningu")
+                        }
+                        if (showMap) WorkoutTrainingMap(finishedSession)
+                    })
             } else {
                 MangoGuide(message = "Gotowa na trening?", event = 0, size = 32.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,7 +122,13 @@ fun WorkoutModeCard(
         var showExtras by rememberSaveable { mutableStateOf(false) }
 
         if (active == null) {
-            if (plan != null && !plan.rest && plan.exercises.isNotEmpty()) {
+            var showStartAgain by rememberSaveable(finishedSession?.id) { mutableStateOf(false) }
+            if (savedHere && plan != null && !plan.rest && plan.exercises.isNotEmpty()) {
+                TextButton(onClick = { showStartAgain = !showStartAgain }, enabled = !busy) {
+                    Text(if (showStartAgain) "Ukryj kolejny trening" else "Rozpocznij kolejny trening")
+                }
+            }
+            if (plan != null && !plan.rest && plan.exercises.isNotEmpty() && (!savedHere || showStartAgain)) {
                 Text("${plan.title} • ${plan.exercises.size} ćwiczeń • ${plan.exercises.sumOf { it.sets }} serii")
                 Button(onClick = { onStart(plan) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("▶ Rozpocznij trening")
@@ -143,12 +152,13 @@ fun WorkoutModeCard(
 
             } else if (!savedHere) Text("Wybierz dzień z zaplanowanymi ćwiczeniami, aby rozpocząć trening.")
             var showLastWorkout by rememberSaveable { mutableStateOf(false) }
-            if (last != null) {
+            // A just-saved session already has one summary above; avoid repeating it below.
+            if (last != null && last.id != finishedSession?.id) {
                 TextButton(onClick = { showLastWorkout = !showLastWorkout }) {
                     Text(if (showLastWorkout) "Ukryj ostatni trening" else "Zobacz ostatni trening: ${last.title}")
                 }
             }
-            if (last != null && showLastWorkout) {
+            if (last != null && last.id != finishedSession?.id && showLastWorkout) {
                 val done = last.entries.filter { it.done }
                 val volume = done.sumOf { it.kg * it.reps }
                 Text("🏆 Ostatni trening: ${last.title}", style = MaterialTheme.typography.titleMedium)

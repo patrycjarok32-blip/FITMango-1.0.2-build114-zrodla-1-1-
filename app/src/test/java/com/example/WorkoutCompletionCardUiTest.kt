@@ -51,9 +51,39 @@ class WorkoutCompletionCardUiTest {
         compose.onNodeWithText("Podsumowanie treningu").assertExists()
         compose.onNodeWithTag("workout_summary_duration").assertTextEquals("Czas aktywny: 1 min 30 s")
         compose.onNodeWithTag("workout_summary_sets").assertTextEquals("Ukończone serie: 2/3 • powtórzenia: 18")
+        compose.onNodeWithTag("workout_summary_volume").assertDoesNotExist()
+        compose.onNodeWithTag("workout_summary_details").performScrollTo().performClick()
         compose.onNodeWithTag("workout_summary_volume").assertTextEquals("Objętość zewnętrzna: 160 kg (ciężar × powt.)")
         compose.onNodeWithTag("workout_summary_records").assertTextEquals("Brak wcześniejszych porównywalnych serii z ciężarem.")
     }
+    @Test fun compactSummaryShowsComparableLoadAndOneConservativeNextStepBeforeDetails() {
+        val exercise = "Wiosłowanie"
+        val earlier = WorkoutSession("old", "2026-12-23", "PULL", 1000L,
+            listOf(WorkoutEntry(exercise, 1, 9, 20.0, true, rir = 2)), ended = 2010L, effort = 5)
+        val saved = earlier.copy(id = "now", date = "2026-12-26", started = 3000L, ended = 4010L,
+            plannedSessionId = "plan")
+        val data = SportsData(plans = listOf(com.example.viewmodel.SportPlan(saved.date, saved.title, false,
+            listOf(com.example.viewmodel.PlannedExercise(exercise, 1, 8)), sessionId = "plan")),
+            availableExerciseLoads = mapOf("wiosłowanie" to listOf(20.0, 20.5, 25.0)))
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutSmallSuccessCard(saved, listOf(saved, earlier), data, play = false, onPlayed = {})
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("workout_summary_next").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("workout_summary_comparison").assertTextEquals(
+            "Wiosłowanie • 9 powt.\nPoprzednio 20 kg (23.12.2026) → dziś 20 kg")
+        compose.onNodeWithTag("workout_summary_next").assertTextEquals(
+            "Wiosłowanie: Rozważ 20,5 kg przy dobrej technice i bez bólu.")
+        compose.onNodeWithTag("workout_summary_volume").assertDoesNotExist()
+        compose.onNodeWithTag("workout_summary_details").performScrollTo().performClick()
+        compose.onNodeWithTag("workout_summary_volume").assertExists()
+    }
+
     @Test fun weeklyReviewExpandsActualGroupSetsAndExternalLoad() {
         val today = LocalDate.parse("2026-12-26")
         val row = SportSet("row", "2026-12-22", "Wiosłowanie hantlami", 8, 20.0, 100L)

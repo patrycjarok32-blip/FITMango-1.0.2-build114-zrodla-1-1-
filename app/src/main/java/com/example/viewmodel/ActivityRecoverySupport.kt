@@ -53,9 +53,15 @@ object ActivityRecoverySupport {
         if (a.id == b.id) return true
         // Two independently logged manual activities must not collapse merely because
         // Health Connect represents both with the generic OTHER_WORKOUT type.
+        val meaningfulTitle = title(a.title).isNotBlank() && title(a.title) == title(b.title) &&
+            !SportSessionPresentation.isGenericTitle(a.title) && !SportSessionPresentation.isGenericTitle(b.title)
         val sameKind = if (manual(a) && manual(b)) title(a.title) == title(b.title)
-            else if (a.activityType != null && b.activityType != null) a.activityType == b.activityType
-            else title(a.title) == title(b.title)
+            else if (a.activityType != null && b.activityType != null) {
+                // Generic OTHER_WORKOUT does not prove that two different named
+                // activities were identical even when timing is similar.
+                a.activityType == b.activityType &&
+                    (SportSessionPresentation.typeKey(a.activityType) !in setOf(null, "OTHER_WORKOUT", "UNKNOWN") || meaningfulTitle)
+            } else meaningfulTitle
         val aStart = Instant.parse(a.start); val aEnd = Instant.parse(a.end)
         val bStart = Instant.parse(b.start); val bEnd = Instant.parse(b.end)
         val overlap = Duration.between(maxOf(aStart, bStart), minOf(aEnd, bEnd)).seconds.coerceAtLeast(0)
@@ -75,8 +81,23 @@ object ActivityRecoverySupport {
         }
         return result
     }
+    private fun mergeHistory(existing: List<SportSession>, imported: List<SportSession>): List<SportSession> {
+        // Keep distinct raw IDs for audit, undo and linked sessions outside the recent
+        // Health Connect read window; duplicate filtering belongs to projections only.
+        val byId = existing.associateBy { it.id }.toMutableMap()
+        imported.filterNot(::manual).forEach { record ->
+            val previous = byId[record.id]
+            byId[record.id] = if (previous != null && previous.start == record.start &&
+                previous.end == record.end && previous.activityType == record.activityType) record.copy(
+                activeKcal = record.activeKcal ?: previous.activeKcal,
+                distanceKm = record.distanceKm ?: previous.distanceKm)
+            else record
+        }
+        require(byId.size <= 50_000) { "Historia aktywności osiągnęła limit. Zachowano dotychczasowe wpisy." }
+        return byId.values.toList()
+    }
     fun mergeImported(current: SportsData, imported: List<SportSession>?, days: List<ActivityDay>?, readAt: Long, note: String): SportsData = current.copy(
-        history = if (imported == null) current.history else unique(current.history.filter { manual(it) } + imported),
+        history = if (imported == null) current.history else mergeHistory(current.history, imported),
         updated = if (imported == null) current.updated else readAt,
         daily = if (days == null) current.daily else (current.daily.filter { old -> days.none { it.date == old.date } } + days)
             .sortedByDescending { it.date }.take(400),

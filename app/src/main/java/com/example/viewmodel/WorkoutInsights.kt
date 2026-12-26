@@ -56,7 +56,7 @@ object WorkoutInsights {
         val last = sports.sets.filter { it.exercise.equals(exercise, true) }
             .maxByOrNull { it.time }
         val previous = last?.kg?.takeIf { it > 0 }
-        val recentTraining = sports.history.count { history ->
+        val recentTraining = ActivityRecoverySupport.unique(sports.history).count { history ->
             runCatching { java.time.Instant.parse(history.start).atZone(ZoneId.systemDefault())
                 .toLocalDate() }.getOrNull()?.let { it in today.minusDays(2)..today } == true
         }

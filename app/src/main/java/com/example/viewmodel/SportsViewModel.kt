@@ -243,11 +243,14 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     val added = w.entries.filter { it.done }.map { e ->
                         SportSet(java.util.UUID.randomUUID().toString(), w.date, e.exercise, e.reps, e.kg, now)
                     }
-                    SportsSupport.write(context, sports.copy(sets = sports.sets + added))
                     val finished = sessions.map { if (it.id == id) WorkoutSessionStore.finish(it, now, effort) else it }
-                    WorkoutSessionStore.write(context, finished)
+                    val withSets = sports.copy(sets = sports.sets + added)
+                    val linked = PlannedActivityMatching.autoLinkSavedWorkouts(withSets, finished,
+                        java.time.Instant.ofEpochMilli(now), eligibleWorkoutIds = setOf(id))
+                    // Commit the completed workout, sets and any matching watch ID together.
+                    WorkoutSessionStore.writeWithSports(context, finished, linked)
                     _workouts.value = finished
-                    _data.value = SportsSupport.read(context)
+                    _data.value = linked
                     runCatching {
                         val challenges = VideoChallengeStore.read(context)
                         val today = java.time.LocalDate.now()
@@ -522,13 +525,20 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     catch (e: Exception) { failures.add(e.message ?: "Odczyt nie powiódł się; zachowano poprzednie dane."); null }
                 val sessions = read { manager.readWorkoutHistory() }
                 val days = read { manager.readActivityDays() }
-                withContext(Dispatchers.IO) { PersonalDataGate.mutex.withLock {
-                    val current = SportsSupport.read(getApplication<Application>())
+                val autoCount = withContext(Dispatchers.IO) { PersonalDataGate.mutex.withLock {
+                    val context = getApplication<Application>()
+                    val current = SportsSupport.read(context)
                     val now = System.currentTimeMillis()
-                    val value = ActivityRecoverySupport.mergeImported(current, sessions, days, now, failures.distinct().joinToString("\n"))
-                    SportsSupport.write(getApplication<Application>(), value); _data.value = value
+                    val merged = ActivityRecoverySupport.mergeImported(current, sessions, days, now, failures.distinct().joinToString("\n"))
+                    val value = if (sessions != null) PlannedActivityMatching.autoLinkSavedWorkouts(merged,
+                        WorkoutSessionStore.read(context), java.time.Instant.ofEpochMilli(now),
+                        freshRecordIds = sessions.map { it.id }.toSet()) else merged
+                    SportsSupport.write(context, value); _data.value = value
+                    value.automaticWorkoutLinks.size - current.automaticWorkoutLinks.size
                 } }
-                _message.value = if (failures.isEmpty()) "Aktywność i sen odświeżone. Brak odczytu nie oznacza braku aktywności." else failures.distinct().joinToString("\n")
+                _message.value = if (autoCount > 0) "Połączono automatycznie: $autoCount. Możesz cofnąć powiązanie na liście aktywności." +
+                    (if (failures.isEmpty()) "" else "\n" + failures.distinct().joinToString("\n"))
+                    else if (failures.isEmpty()) "Aktywność i sen odświeżone. Brak odczytu nie oznacza braku aktywności." else failures.distinct().joinToString("\n")
                 onSaved()
             } catch (_: TimeoutCancellationException) { _message.value = "Odczyt treningów trwał zbyt długo. Zachowano historię; spróbuj ponownie." }
             catch (e: CancellationException) { throw e }

@@ -60,7 +60,9 @@ class ActivityRecoveryTest {
         assertEquals(data.history, failed.history); assertEquals(10L, failed.updated)
         assertEquals(data.daily, failed.daily); assertEquals(10L, failed.healthUpdated)
         val refreshed = ActivityRecoverySupport.mergeImported(data, listOf(session("new")), emptyList(), 100, "")
-        assertEquals(setOf("manual|a", "new"), refreshed.history.map { it.id }.toSet())
+        assertEquals(setOf("old", "manual|a", "new"), refreshed.history.map { it.id }.toSet())
+        assertEquals(2, ActivityRecoverySupport.unique(refreshed.history).size)
+        assertEquals(1, ActivityRecoverySupport.duplicateCount(refreshed.history))
         assertEquals(data.recovery, refreshed.recovery)
         assertEquals(100L, refreshed.updated)
     }
@@ -69,7 +71,30 @@ class ActivityRecoveryTest {
         val imported = session("health|same")
         val merged = ActivityRecoverySupport.mergeImported(
             SportsData(history = listOf(manual)), listOf(imported), null, 100, "")
-        assertEquals(listOf("health|same"), merged.history.map { it.id })
+        assertEquals(setOf("manual|duplicate", "health|same"), merged.history.map { it.id }.toSet())
+        assertEquals(listOf("health|same"), ActivityRecoverySupport.unique(merged.history).map { it.id })
+        assertEquals(1, ActivityRecoverySupport.duplicateCount(merged.history))
+    }
+
+    @Test fun repeatedReadsRetainDistinctRawRecordsAndKnownMetricsByExactId() {
+        val original = session("watch|1")
+        val duplicate = original.copy(id = "watch|copy")
+        val initial = SportsData(history = listOf(original, duplicate))
+        val repeated = ActivityRecoverySupport.mergeImported(initial,
+            listOf(original.copy(activeKcal = null, distanceKm = null)), null, 100, "")
+        assertEquals(initial.history, repeated.history)
+        assertEquals(1, ActivityRecoverySupport.duplicateCount(repeated.history))
+        assertEquals(60L, ActivityRecoverySupport.dayMinutes(repeated, day, zone))
+        assertEquals(150.0, repeated.history.first().activeKcal!!, 0.001)
+        assertEquals(3.0, repeated.history.first().distanceKm!!, 0.001)
+    }
+
+    @Test fun genericTypesWithDifferentTitlesAreNotTreatedAsExactDuplicates() {
+        val generic = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        val first = session("watch|1", type = generic).copy(title = "Siłowy")
+        val second = first.copy(id = "watch|2", title = "Rower")
+        assertFalse(ActivityRecoverySupport.duplicate(first, second))
+        assertEquals(2, ActivityRecoverySupport.unique(listOf(first, second)).size)
     }
 
     @Test fun manualActivityRequiresPastEndAndIsNotAnEstimatedCalorieEntry() {

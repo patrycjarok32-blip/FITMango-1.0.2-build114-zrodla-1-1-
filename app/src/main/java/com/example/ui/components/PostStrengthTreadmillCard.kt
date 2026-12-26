@@ -41,7 +41,8 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
 }
 
 @Composable
-internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>, onDismiss: () -> Unit = {}) {
+internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>,
+    embedded: Boolean = false, onDismiss: () -> Unit = {}) {
     val focus = remember(workout) { treadmillFocus(workout) }
     val films = remember(workout, history) { PostStrengthTreadmillVideo.choicesForSession(workout, history, ::treadmillFocus) }
     var filmIndex by rememberSaveable(workout.id) { mutableIntStateOf(0) }
@@ -52,6 +53,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
         PostStrengthTreadmill.suggestGuided(focus, workout.effort)
     }
     var dismissed by rememberSaveable(workout.id) { mutableStateOf(false) }
+    var details by rememberSaveable(workout.id) { mutableStateOf(!embedded) }
     var showOther by rememberSaveable(workout.id) { mutableStateOf(false) }
     var manualLimit by rememberSaveable(workout.id) { mutableIntStateOf(0) }
     var editingLimit by rememberSaveable(workout.id) { mutableStateOf(false) }
@@ -59,16 +61,30 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
     val plan = ownWalk?.plan ?: if (manualLimit == 0) suggestedPlan
         else suggestedPlan.withInclineLimit(manualLimit)
     if (dismissed) return
-    Card(Modifier.fillMaxWidth().testTag("post_strength_treadmill")) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Marsz na bieżni po siłowym", style = MaterialTheme.typography.titleMedium)
+    val other = TreadmillTimer.session?.takeIf {
+        it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
+    }
+    // Never hide controls for a running or paused walk. Review the recommendation before starting.
+    val expanded = details || ownWalk != null || other != null
+    val content: @Composable () -> Unit = {
+        Column(if (embedded) Modifier else Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (embedded) "Opcjonalne cardio" else "Marsz na bieżni po siłowym",
+                style = MaterialTheme.typography.titleMedium)
             Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
-            Text(if (manualLimit > 0) "Limit nie zwiększa sugestii. Maks. w tym marszu: ${plan.maximumIncline}%." else plan.variant.reason,
-                style = MaterialTheme.typography.bodySmall)
-            val other = TreadmillTimer.session?.takeIf {
-                it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
+            if (embedded && ownWalk == null && other == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { details = !details }, modifier = Modifier.weight(1f).testTag("post_strength_treadmill_details")) {
+                        Text(if (details) "Zwiń cardio" else "Zobacz trening cardio")
+                    }
+                    if (!details) TextButton(onClick = { dismissed = true; onDismiss() }) { Text("Pomiń") }
+                }
+                if (!expanded) Text("Marsz w aplikacji (20 min) lub film z trenerem. Bieżnię ustawiasz ręcznie.",
+                    style = MaterialTheme.typography.bodySmall)
             }
+            if (expanded) {
+                Text(if (manualLimit > 0) "Limit nie zwiększa sugestii. Maks. w tym marszu: ${plan.maximumIncline}%." else plan.variant.reason,
+                    style = MaterialTheme.typography.bodySmall)
             if (other != null) {
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
@@ -106,8 +122,11 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                 }
                 TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true; onDismiss() })
             }
+            }
         }
     }
+    val modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill")
+    if (embedded) Column(modifier) { content() } else Card(modifier) { content() }
     if (showOther) TreadmillTimerDialog { showOther = false }
     if (editingLimit && ownWalk == null) {
         val limits = PostStrengthTreadmill.inclineLimits

@@ -5,6 +5,8 @@ import com.example.ui.components.FitMangoIcon as Icon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material3.*
@@ -126,7 +128,7 @@ fun BackupSettingsCard(viewModel: DietaViewModel) {
                 Text(if (showBackupDetails) "▲ Ukryj szczegóły" else "▼ Szczegóły bezpieczeństwa")
             }
             if (showBackupDetails) {
-                Text("Kopia szyfrowana zawiera klucze Gemini, Pixabay i zdjęcia lokalne. Automatyczna kopia lokalna nie zawiera kluczy. Health Connect wymaga ponownego połączenia.", style = MaterialTheme.typography.bodySmall)
+                Text("Kopia szyfrowana może zawierać zapisane klucze Gemini, Pixabay i Hugging Face oraz zdjęcia lokalne. Ich obecność sprawdzisz w podsumowaniu. Automatyczna kopia lokalna nie zawiera kluczy. Health Connect wymaga ponownego połączenia.", style = MaterialTheme.typography.bodySmall)
                 Text("Nie przywracaj plików 0 KB. W razie błędu zachowaj działającą kopię lokalną.", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -134,10 +136,10 @@ fun BackupSettingsCard(viewModel: DietaViewModel) {
     preview?.let { prepared ->
         AlertDialog(onDismissRequest = { backup.cancelPreview() },
             title = { Text("Przywrócić kopię?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Przepisy: ${prepared.archive.data.recipes.size}; posiłki: ${prepared.archive.data.meals.size}; pomiary: ${prepared.archive.data.measurements.size}.")
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Zawartość sprawdzonej kopii", style = MaterialTheme.typography.titleSmall)
+                Text(prepared.inventory.describe(), modifier = Modifier.testTag("backup_inventory"), style = MaterialTheme.typography.bodySmall)
                 Text("Ta operacja zastąpi obecne dane. Najpierw zapisz własną kopię. Aplikacja zachowa też lokalną kopię sprzed przywrócenia.")
-                if (prepared.archive.missingFiles.isNotEmpty()) Text("W tej kopii brakuje ${prepared.archive.missingFiles.size} plików. Tekst przepisów i dokumentów pozostaje dostępny.")
             } },
             confirmButton = { Button(onClick = { backup.restore() }, enabled = !busy, modifier = Modifier.testTag("backup_confirm_restore")) { Text("Przywróć dane") } },
             dismissButton = { TextButton(onClick = { backup.cancelPreview() }, enabled = !busy) { Text("Anuluj") } })

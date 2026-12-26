@@ -207,10 +207,15 @@ class WorkoutModeCardTest {
         compose.onNodeWithText("Zakończ i zapisz").performClick()
         compose.onNodeWithTag("post_strength_treadmill").assertDoesNotExist()
         compose.runOnIdle { requireNotNull(commit).invoke() }
+        compose.onNodeWithTag("workout_small_success").assertExists()
         compose.onNodeWithTag("post_strength_treadmill").assertExists()
         compose.onNodeWithTag("workout_saved_map_toggle").assertExists()
         compose.runOnIdle { check(session.effort == 0) }
+        compose.onNodeWithText("Zobacz ostatni trening: PULL").assertDoesNotExist()
         compose.onNodeWithText("Spokojny marsz").assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_control").assertDoesNotExist()
+        compose.onNodeWithTag("post_strength_treadmill_video_open").assertDoesNotExist()
+        compose.onNodeWithTag("post_strength_treadmill_details").performScrollTo().performClick()
         compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min · marsz i odpoczynek (Sunny • Brittany)")
@@ -232,6 +237,8 @@ class WorkoutModeCardTest {
         compose.onNodeWithText("Użyj sugestii").performClick()
         compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
+        compose.onNodeWithTag("post_strength_treadmill_details").performScrollTo().performClick()
+        compose.onNodeWithTag("post_strength_treadmill_control").assertDoesNotExist()
         compose.runOnIdle {
             TreadmillTimer.toggle(active.id,
                 com.example.viewmodel.PostStrengthTreadmill.suggest(com.example.viewmodel.PostStrengthTreadmill.Focus.UPPER, 0),

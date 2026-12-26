@@ -21,7 +21,11 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     val linkedActivities: Map<String, String> = emptyMap(),
     val linkedWorkouts: Map<String, String> = emptyMap(),
     val permanentSetCounts: List<PermanentSetCount> = emptyList(),
-    val availableExerciseLoads: Map<String, List<Double>> = emptyMap())
+    val availableExerciseLoads: Map<String, List<Double>> = emptyMap(),
+    // An explicit undo blocks re-linking this target automatically on future refreshes.
+    val declinedAutoLinks: Set<String> = emptySet(),
+    val automaticWorkoutLinks: Set<String> = emptySet(),
+    val declinedWatchRecords: Set<String> = emptySet())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -138,19 +142,113 @@ object PlannedActivityMatching {
         return (plans + standalone).sortedByDescending { it.saved }
     }
 
+    private fun declinedRecords(data: SportsData): List<SportSession> =
+        if (data.declinedWatchRecords.isEmpty()) emptyList() else data.history.filter { it.id in data.declinedWatchRecords }
+
+    private fun declinedRecord(record: SportSession, data: SportsData, declined: List<SportSession>): Boolean =
+        record.id in data.declinedWatchRecords || declined.any { ActivityRecoverySupport.duplicate(it, record) }
+
     internal fun applyLink(targetKey: String, activityId: String, data: SportsData,
         workouts: List<WorkoutSession>): SportsData {
         val activity = data.history.firstOrNull { it.id == activityId }
             ?: error("Nie znaleziono aktywności. Odśwież Health Connect.")
         val target = linkTargets(activity, data, workouts).firstOrNull { it.key == targetKey }
             ?: error("Ta aktywność nie pasuje do sesji z tego samego dnia albo jest już powiązana.")
-        return if (target.workoutId != null) data.copy(linkedWorkouts = data.linkedWorkouts + (target.workoutId to activityId))
-        else data.copy(linkedActivities = data.linkedActivities + (target.key to activityId))
+        val clearedRecords = data.declinedWatchRecords - activityId -
+            declinedRecords(data).filter { ActivityRecoverySupport.duplicate(it, activity) }.map { it.id }.toSet()
+        return if (target.workoutId != null) data.copy(
+            linkedWorkouts = data.linkedWorkouts + (target.workoutId to activityId),
+            declinedAutoLinks = data.declinedAutoLinks - targetKey,
+            declinedWatchRecords = clearedRecords,
+            automaticWorkoutLinks = data.automaticWorkoutLinks - target.workoutId)
+        else data.copy(linkedActivities = data.linkedActivities + (target.key to activityId),
+            declinedAutoLinks = data.declinedAutoLinks - targetKey, declinedWatchRecords = clearedRecords)
     }
 
-    internal fun unlink(targetKey: String, data: SportsData): SportsData =
-        if (targetKey.startsWith(WORKOUT_PREFIX)) data.copy(linkedWorkouts = data.linkedWorkouts - targetKey.removePrefix(WORKOUT_PREFIX))
-        else data.copy(linkedActivities = data.linkedActivities - targetKey)
+    internal fun unlink(targetKey: String, data: SportsData): SportsData {
+        require(targetKey.isNotBlank())
+        if (targetKey.startsWith(WORKOUT_PREFIX)) {
+            val workoutId = targetKey.removePrefix(WORKOUT_PREFIX)
+            val recordId = data.linkedWorkouts[workoutId] ?: error("Nie znaleziono powiązanej sesji.")
+            return data.copy(linkedWorkouts = data.linkedWorkouts - workoutId,
+                automaticWorkoutLinks = data.automaticWorkoutLinks - workoutId,
+                declinedAutoLinks = data.declinedAutoLinks + targetKey,
+                declinedWatchRecords = data.declinedWatchRecords + recordId)
+        }
+        val recordId = data.linkedActivities[targetKey] ?: data.plans.firstOrNull { it.sessionId == targetKey }
+            ?.let { match(it, data)?.id } ?: error("Nie znaleziono powiązanej sesji.")
+        return data.copy(linkedActivities = data.linkedActivities - targetKey,
+            declinedAutoLinks = data.declinedAutoLinks + targetKey, declinedWatchRecords = data.declinedWatchRecords + recordId)
+    }
+
+    /** A watch session can represent a saved strength workout only with explicit exercise
+     * type, same recorded day, close start/end times and a near-complete overlap.
+     * Resolve the whole candidate graph before writing any links: a competing workout
+     * or watch record makes the association ambiguous. Declined links remain manual. */
+    internal fun autoLinkSavedWorkouts(data: SportsData, workouts: List<WorkoutSession>,
+        now: Instant = Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        freshRecordIds: Set<String>? = null, eligibleWorkoutIds: Set<String>? = null): SportsData {
+        val strengthTypes = setOf("STRENGTH_TRAINING", "WEIGHTLIFTING", "CALISTHENICS")
+        // The watch fetch covers the last 30 days. Historical retained records are not
+        // newly auto-linked simply because a backup has been restored.
+        val earliest = now.minus(30, java.time.temporal.ChronoUnit.DAYS)
+        val recent = data.history.filter { record ->
+            !ActivityRecoverySupport.manual(record) && record.source.isNotBlank() &&
+                SportSessionPresentation.typeKey(record.activityType).let { it == null || it in strengthTypes || it in setOf("OTHER_WORKOUT", "UNKNOWN") } &&
+                Instant.parse(record.start) >= earliest && Instant.parse(record.end) <= now
+        }
+        val recorded = ActivityRecoverySupport.unique(recent)
+            .groupBy { Instant.parse(it.start).atZone(zone).toLocalDate().toString() }
+        val fresh = if (freshRecordIds == null) emptyMap() else recent.filter { it.id in freshRecordIds }
+            .groupBy { Instant.parse(it.start).atZone(zone).toLocalDate().toString() }
+        val declined = declinedRecords(data)
+        val finished = workouts.filter { workout ->
+            workout.started > 0 && workout.ended > workout.started && workout.entries.any { it.done } &&
+                Instant.ofEpochMilli(workout.ended) <= now &&
+                workout.date == Instant.ofEpochMilli(workout.started).atZone(zone).toLocalDate().toString()
+        }.distinctBy { it.id }
+        fun intervalsFit(workout: WorkoutSession, record: SportSession): Boolean {
+            val aStart = Instant.ofEpochMilli(workout.started); val aEnd = Instant.ofEpochMilli(workout.ended)
+            val bStart = Instant.parse(record.start); val bEnd = Instant.parse(record.end)
+            val aDuration = java.time.Duration.between(aStart, aEnd).toMillis()
+            val bDuration = java.time.Duration.between(bStart, bEnd).toMillis()
+            // Extremely short or interrupted sessions have insufficient evidence.
+            if (minOf(aDuration, bDuration) < 5 * 60_000L) return false
+            val overlap = java.time.Duration.between(maxOf(aStart, bStart), minOf(aEnd, bEnd)).toMillis()
+            return overlap > 0L && overlap.toDouble() / maxOf(aDuration, bDuration) >= 0.85 &&
+                kotlin.math.abs(java.time.Duration.between(aStart, bStart).toMillis()) <= 5 * 60_000L &&
+                kotlin.math.abs(java.time.Duration.between(aEnd, bEnd).toMillis()) <= 5 * 60_000L
+        }
+        // Include even linked/declined workouts in ambiguity checks so a refresh cannot
+        // steal the same activity for another candidate after the user undoes a match.
+        val pairs = finished.associateWith { workout -> recorded[workout.date].orEmpty().filter { intervalsFit(workout, it) } }
+        val contenders = pairs.values.flatten().groupingBy { it.id }.eachCount()
+        var result = data
+        pairs.forEach { (workout, records) ->
+            if (eligibleWorkoutIds != null && workout.id !in eligibleWorkoutIds) return@forEach
+            val representative = records.singleOrNull() ?: return@forEach
+            if (contenders[representative.id] != 1 ||
+                SportSessionPresentation.typeKey(representative.activityType)?.let { it in strengthTypes } != true ||
+                declinedRecord(representative, result, declined)) return@forEach
+            // A prior read's canonical duplicate can stand for the fresh ID only if
+            // the returned record itself still satisfies the strict interval test.
+            val record = if (freshRecordIds == null || representative.id in freshRecordIds) representative
+                else fresh[workout.date].orEmpty().firstOrNull {
+                    SportSessionPresentation.typeKey(it.activityType)?.let { type -> type in strengthTypes } == true &&
+                        ActivityRecoverySupport.duplicate(representative, it) && intervalsFit(workout, it)
+                } ?: return@forEach
+            val target = workoutTarget(workout)
+            if (declinedRecord(record, result, declined) || target.key in result.declinedAutoLinks ||
+                workout.plannedSessionId in result.declinedAutoLinks || workout.id in result.linkedWorkouts ||
+                workout.plannedSessionId in result.linkedActivities || linkedRecord(record, result)) return@forEach
+            // Use the same eligibility constraints as the manual entry point.
+            if (linkTargets(record, result, workouts).none { it.key == target.key }) return@forEach
+            if (result.linkedWorkouts.size >= 5000) return@forEach
+            result = result.copy(linkedWorkouts = result.linkedWorkouts + (workout.id to record.id),
+                automaticWorkoutLinks = result.automaticWorkoutLinks + workout.id)
+        }
+        return result
+    }
 
     internal fun targetForRecord(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): LinkTarget? {
         val plan = planForRecord(record, data)
@@ -177,8 +275,9 @@ object PlannedActivityMatching {
             }
         }
 
-    private fun candidates(plan: SportPlan, data: SportsData): List<SportSession> =
-        ActivityRecoverySupport.unique(data.history).filter { record ->
+    private fun candidates(plan: SportPlan, data: SportsData): List<SportSession> {
+        val declined = declinedRecords(data)
+        return ActivityRecoverySupport.unique(data.history).filter { record ->
             val start = runCatching { Instant.parse(record.start) }.getOrNull() ?: return@filter false
             val end = runCatching { Instant.parse(record.end) }.getOrNull() ?: return@filter false
             val duration = java.time.Duration.between(start, end).toMinutes()
@@ -189,8 +288,9 @@ object PlannedActivityMatching {
                 record.distanceKm >= plan.targetDistanceKm * 0.8
             day == plan.date && planKind(plan) != null && planKind(plan) == recordKind(record) && duration > 0 &&
                 minutesFit && distanceFit &&
-                !linkedRecord(record, data)
+                !linkedRecord(record, data) && !declinedRecord(record, data, declined)
         }
+    }
 
     /** Only an unambiguous same-sport record can complete a plan automatically.
      * Manual links always take precedence; no Health Connect record is modified.
@@ -200,7 +300,7 @@ object PlannedActivityMatching {
         val explicit = data.linkedActivities[plan.sessionId]
         if (explicit != null) return data.history.firstOrNull { it.id == explicit &&
             Instant.parse(it.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() == plan.date }
-        if (planKind(plan) == null) return null
+        if (plan.sessionId in data.declinedAutoLinks || planKind(plan) == null) return null
         val matches = candidates(plan, data)
         // Identical records without distance, calories or an activity type are
         // insufficient evidence to decide which Health Connect entry completed
@@ -242,6 +342,9 @@ object SportsSupport {
         .put("healthUpdated", data.healthUpdated).put("readNote", data.readNote)
         .put("linkedActivities", JSONObject(data.linkedActivities))
         .put("linkedWorkouts", JSONObject(data.linkedWorkouts))
+        .put("declinedAutoLinks", JSONArray(data.declinedAutoLinks.sorted()))
+        .put("automaticWorkoutLinks", JSONArray(data.automaticWorkoutLinks.sorted()))
+        .put("declinedWatchRecords", JSONArray(data.declinedWatchRecords.sorted()))
         .put("permanentSetCounts", JSONArray().also { a -> data.permanentSetCounts.forEach { rule ->
             a.put(JSONObject().put("title", rule.title).put("names", JSONArray(rule.exerciseNames))
                 .put("reps", JSONArray(rule.repetitions)).put("index", rule.exerciseIndex).put("sets", rule.sets)) } })
@@ -295,7 +398,16 @@ object SportsSupport {
                     require(values.length() <= AvailableStrengthLoads.MAX_LOADS)
                     (0 until values.length()).map { values.getDouble(it) }
                 }
-            } ?: emptyMap())
+            } ?: emptyMap(), json.optJSONArray("declinedAutoLinks")?.let { a ->
+                require(a.length() <= 50_000); (0 until a.length()).map { a.getString(it) }.toSet()
+            } ?: emptySet(), json.optJSONArray("automaticWorkoutLinks")?.let { a ->
+                require(a.length() <= 5000); (0 until a.length()).map { a.getString(it) }.toSet()
+            } ?: emptySet(), json.optJSONArray("declinedWatchRecords")?.let { a ->
+                require(a.length() <= 50_000); (0 until a.length()).map { a.getString(it) }.toSet()
+            } ?: emptySet())
+        require(data.declinedAutoLinks.size <= 50_000 && data.declinedAutoLinks.all { it.length in 1..208 })
+        require(data.declinedWatchRecords.size <= 50_000 && data.declinedWatchRecords.all { it.length in 1..500 })
+        require(data.automaticWorkoutLinks.size <= 5000 && data.automaticWorkoutLinks.all { it in data.linkedWorkouts })
         require(data.availableExerciseLoads.size <= 5000)
         data.availableExerciseLoads.forEach { (name, loads) ->
             require(name.length in 1..120 && name == AvailableStrengthLoads.key(name) && loads.isNotEmpty() &&

@@ -69,8 +69,13 @@ internal fun SportWatchActivities(
                                 newRecordId = null; newPlanId = null
                             }
                         })
-                    if (onUnlink != null && (data.linkedActivities[plan.key] != null || plan.workoutId?.let { data.linkedWorkouts[it] } != null)) {
-                        TextButton(enabled = !busy, onClick = { onUnlink(plan.key) }) { Text("Cofnij powiązanie") }
+                    if (plan.workoutId?.let { it in data.automaticWorkoutLinks } == true || (plan.workoutId == null &&
+                            plan.key.isNotBlank() && data.linkedActivities[plan.key] == null))
+                        Text("Dopasowano automatycznie", style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.testTag("sport_watch_auto_link_${record.id}"))
+                    if (onUnlink != null && plan.key.isNotBlank()) {
+                        TextButton(enabled = !busy, onClick = { onUnlink(plan.key) },
+                            modifier = Modifier.testTag("sport_watch_undo_${record.id}")) { Text("Cofnij powiązanie") }
                     }
                 } else {
                     Text("Niepowiązana z planem", style = MaterialTheme.typography.labelMedium)

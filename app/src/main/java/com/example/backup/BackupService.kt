@@ -50,6 +50,7 @@ class PreparedBackup internal constructor(
     val directory: File,
     internal val passwordAuthenticated: Boolean = false,
 ) {
+    val inventory: BackupInventory = BackupInventory.from(archive, passwordAuthenticated)
     fun dispose() { directory.deleteRecursively() }
 }
 
@@ -64,32 +65,56 @@ class BackupService internal constructor(
     val recoveryFile: File get() = File(context.filesDir, "fitmango-before-restore.zip")
 
     val automaticFile: File get() = File(context.filesDir, "fitmango-automatic.zip")
-    suspend fun saveAutomatic(): Int = withContext(Dispatchers.IO) {
+    suspend fun saveAutomatic(): Int = saveAutomaticWithInventory().missingAssets
+
+    internal suspend fun saveAutomaticWithInventory(): BackupInventory = withContext(Dispatchers.IO) {
         val temp = File(context.filesDir, "fitmango-automatic.tmp")
         try {
-            val missing = temp.outputStream().use { writeArchive(it) }
+            var inventory: BackupInventory? = null
+            temp.outputStream().use { writeArchive(it, onWritten = { result -> inventory = result }) }
             require(temp.renameTo(automaticFile)) { "Nie udało się zachować kopii lokalnej." }
-            missing
+            checkNotNull(inventory)
         } finally { temp.delete() }
     }
-    suspend fun exportAutomatic(uri: Uri) = withContext(Dispatchers.IO) {
+
+    suspend fun exportAutomatic(uri: Uri) { exportAutomaticWithInventory(uri) }
+    internal suspend fun exportAutomaticWithInventory(uri: Uri): BackupInventory = withContext(Dispatchers.IO) {
         require(automaticFile.isFile && automaticFile.length() > 0L) { "Brak prawidłowej kopii automatycznej." }
-        val expected = automaticFile.length()
+        exportKeylessFile(automaticFile, uri)
+    }
+
+    /** Read only the bounded manifest of a previously created ZIP and verify the exported length.
+     * No second unpack of potentially hundreds of MB of photos just to show the inventory. */
+    private fun exportKeylessFile(file: File, uri: Uri): BackupInventory {
+        val inventory = java.util.zip.ZipFile(file).use { zip ->
+            val entry = zip.getEntry("backup.json") ?: error("Brak danych FITMango w kopii.")
+            val manifest = ByteArrayOutputStream()
+            zip.getInputStream(entry).use { copyLimited(it, manifest, MAX_MANIFEST.toLong()) }
+            val archive = adapter.fromJson(manifest.toString("UTF-8")) ?: error("Nieprawidłowe dane kopii.")
+            validate(archive)
+            require(archive.geminiKey.isBlank() && archive.pixabayKey.isBlank() && archive.photoAiKey.isBlank()) {
+                "Kopia bez hasła zawiera niedozwolone klucze. Utwórz nową kopię."
+            }
+            BackupInventory.from(archive, encrypted = false)
+        }
+        val expected = file.length()
         context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
-            automaticFile.inputStream().buffered().use { input ->
+            file.inputStream().buffered().use { input ->
                 val copied = input.copyTo(output, 64 * 1024)
                 require(copied == expected) { "Niepełny eksport kopii lokalnej." }
             }
             output.flush()
         } ?: error("Nie można zapisać pliku.")
         verifyExportedFile(uri, expected, encrypted = false)
+        return inventory
     }
 
     suspend fun export(uri: Uri, password: String): String = withContext(Dispatchers.IO) {
         require(password.length >= 8) { "Hasło kopii musi mieć co najmniej 8 znaków." }
         val temp = File.createTempFile("fitmango-backup-", ".zip", context.cacheDir)
         try {
-            val missing = temp.outputStream().use { writeArchive(it, includeKeys = true) }
+            var inventory: BackupInventory? = null
+            temp.outputStream().use { writeArchive(it, includeKeys = true, onWritten = { result -> inventory = result }) }
             require(temp.length() > 0L) { "Nie udało się przygotować danych kopii." }
             // Encrypt to disk in a stream. Reading a 200+ MB ZIP and its AES-GCM
             // output into RAM can exhaust the Android heap and leave a 0-byte file.
@@ -120,8 +145,8 @@ class BackupService internal constructor(
             } finally {
                 encryptedFile.delete()
             }
-            if (missing == 0) "Kopia zapisana i sprawdzona (${context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1} bajtów). Przechowuj ją w bezpiecznym miejscu."
-            else "Kopia zapisana i sprawdzona (${context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1} bajtów). Niedostępne pliki: $missing. Ich tekst i pozostałe dane zachowano."
+            "Kopia szyfrowana zapisana i sprawdzona. Przechowuj ją w bezpiecznym miejscu.\n" +
+                checkNotNull(inventory).describe()
         } finally { temp.delete() }
     }
 
@@ -162,7 +187,9 @@ class BackupService internal constructor(
     }
 
     // Also used before a restore, so the previous data can be recovered locally.
-    internal suspend fun writeArchive(output: OutputStream, includeKeys: Boolean = false, downloadRemote: Boolean = true): Int {
+    internal suspend fun writeArchive(output: OutputStream, includeKeys: Boolean = false, downloadRemote: Boolean = true,
+        onWritten: ((BackupInventory) -> Unit)? = null): Int {
+        var inventory: BackupInventory? = null
         val data = database.backupDao().snapshot()
         val uris = (data.recipes.map { it.imageUrl } + data.documents.map { it.uriString } +
             data.photos.flatMap { listOf(it.frontUri, it.sideUri, it.backUri) })
@@ -215,7 +242,9 @@ class BackupService internal constructor(
             val json = adapter.toJson(archive).toByteArray(Charsets.UTF_8)
             require(json.size <= MAX_MANIFEST && total + json.size <= MAX_TOTAL) { "Dane przekraczają limit kopii." }
             zip.putNextEntry(ZipEntry("backup.json")); zip.write(json); zip.closeEntry()
+            if (onWritten != null) inventory = BackupInventory.from(archive, encrypted = includeKeys)
         }
+        if (onWritten != null) onWritten(checkNotNull(inventory))
         return missing.size
     }
 
@@ -365,17 +394,18 @@ class BackupService internal constructor(
                     photoSettings(context).restoreTokens(prepared.archive.pixabayKey, prepared.archive.photoAiKey)
                 }
             }
-            "Przywrócono dane, zdjęcia i klucze API zawarte w kopii. Health Connect połącz ponownie w Profilu."
+            "Przywrócono dane z kopii. Lokalna kopia sprzed przywrócenia została zachowana. Health Connect połącz ponownie w Profilu.\n" +
+                prepared.inventory.describe()
         } finally {
             previous.delete()
             if (!committed) target.deleteRecursively()
         }
     }
 
-    suspend fun exportRecovery(uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun exportRecovery(uri: Uri) { exportRecoveryWithInventory(uri) }
+    internal suspend fun exportRecoveryWithInventory(uri: Uri): BackupInventory = withContext(Dispatchers.IO) {
         require(recoveryFile.isFile) { "Brak kopii sprzed przywrócenia." }
-        context.contentResolver.openOutputStream(uri, "wt")?.use { output -> recoveryFile.inputStream().use { it.copyTo(output) } }
-            ?: error("Nie można zapisać pliku.")
+        exportKeylessFile(recoveryFile, uri)
     }
 
     companion object {

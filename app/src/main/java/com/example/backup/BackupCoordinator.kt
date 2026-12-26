@@ -51,11 +51,11 @@ class BackupCoordinator(
                     automaticJob = scope.launch {
                         delay(20_000)
                         while (_busy.value) delay(1000)
-                        operation {
+                        operation(clearMessage = false) {
                             if (status.state.value.automatic) {
                                 val missing = service.saveAutomatic()
                                 status.savedAutomatic()
-                                if (missing > 0) _message.value = "Kopia lokalna zapisana; niedostępne pliki: $missing."
+                                if (missing > 0 && _message.value == null) _message.value = "Kopia lokalna zapisana; niedostępne pliki: $missing."
                             }
                         }
                     }
@@ -64,27 +64,36 @@ class BackupCoordinator(
         }
     }
 
-    private fun operation(block: suspend () -> Unit): Job = scope.launch {
+    private fun operation(clearMessage: Boolean = true, block: suspend () -> Unit): Job = scope.launch {
         if (!mutex.tryLock()) return@launch
-        _busy.value = true; _message.value = null
+        _busy.value = true
+        if (clearMessage) _message.value = null
         try { block() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { _message.value = "Nie udało się wykonać operacji: ${e.message ?: "spróbuj ponownie"}" }
         finally { _stage.value = ""; _busy.value = false; _hasRecovery.value = service.recoveryFile.isFile; mutex.unlock() }
     }
     fun export(uri: Uri, password: String) = operation { _message.value = service.export(uri, password); status.exported() }
-    fun saveAutomaticNow() = operation { service.saveAutomatic(); status.savedAutomatic(); _message.value = "Zapisano kopię na telefonie." }
-    fun saveLocalTo(uri: Uri) = operation {
-        val missing = service.saveAutomatic()
+    fun saveAutomaticNow() = operation {
+        val inventory = service.saveAutomaticWithInventory()
         status.savedAutomatic()
-        service.exportAutomatic(uri)
+        _message.value = "Zapisano kopię na telefonie.\n" + inventory.describe()
+    }
+    fun saveLocalTo(uri: Uri) = operation {
+        service.saveAutomaticWithInventory()
+        status.savedAutomatic()
+        val inventory = service.exportAutomaticWithInventory(uri)
         status.exported()
-        _message.value = "Zapisano kopię w wybranym folderze." + if (missing > 0) " Niedostępne pliki: $missing." else ""
+        _message.value = "Zapisano kopię w wybranym folderze.\n" + inventory.describe()
         _lastLocalExport.value = uri
     }
     private val _lastLocalExport = MutableStateFlow<Uri?>(null)
     val lastLocalExport = _lastLocalExport.asStateFlow()
-    fun exportAutomatic(uri: Uri) = operation { service.exportAutomatic(uri); _message.value = "Zapisano plik kopii automatycznej." }
+    fun exportAutomatic(uri: Uri) = operation {
+        val inventory = service.exportAutomaticWithInventory(uri)
+        status.exported()
+        _message.value = "Zapisano plik kopii automatycznej.\n" + inventory.describe()
+    }
     fun prepareAutomatic() = prepare(Uri.fromFile(service.automaticFile))
     private var preparationJob: Job? = null
     fun cancelPreparation() { preparationJob?.cancel() }
@@ -115,6 +124,7 @@ class BackupCoordinator(
         withContext(Dispatchers.IO) { prepared.dispose() }; _preview.value = null
     }
     fun exportRecovery(uri: Uri) = operation {
-        service.exportRecovery(uri); _message.value = "Zapisano kopię danych sprzed przywrócenia."
+        val inventory = service.exportRecoveryWithInventory(uri)
+        _message.value = "Zapisano kopię danych sprzed przywrócenia.\n" + inventory.describe()
     }
 }
