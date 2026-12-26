@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter
 private val recordTime = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-internal fun SportRecordHeading(record: SportSession, time: String? = null) {
+internal fun SportRecordHeading(record: SportSession, time: String? = null, compact: Boolean = false) {
     val glyph = sportRecordGlyph(record)
     val manual = ActivityRecoverySupport.manual(record)
     val source = when {
@@ -41,7 +41,7 @@ internal fun SportRecordHeading(record: SportSession, time: String? = null) {
     val metrics = SportRecordDisplay.metrics(record)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        SportBadge(glyph, diameter = 38.dp,
+        SportBadge(glyph, diameter = if (compact) 30.dp else 38.dp,
             modifier = Modifier.testTag("sport_record_glyph_${glyph.name}").semantics {
                 contentDescription = sportRecordGlyphLabel(glyph, record)
             })
@@ -52,13 +52,13 @@ internal fun SportRecordHeading(record: SportSession, time: String? = null) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!manual) Icon(Icons.Outlined.Watch, contentDescription = null, modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(source, style = MaterialTheme.typography.labelSmall,
+                Text(if (compact && clock != null) "$source · $clock" else source, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("sport_record_source_${record.id}"))
             }
             val detail = listOfNotNull(clock,
                 record.source.takeIf { !manual && it.isNotBlank() }).joinToString(" · ")
-            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
+            if (!compact && detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

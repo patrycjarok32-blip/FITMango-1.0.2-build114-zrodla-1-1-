@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 class RecipeLighteningCardTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun collapsedMealCardOffersLightenAndProteinForThisPortionOnlyOnTap() {
+    @Test fun expandedMealCardOffersLightenAndProteinForThisPortionOnlyOnTap() {
         val recipe = RecipeEntity(id = 2, title = "Zupa dyniowa", description = "",
             ingredients = "Dynia — 200 g", instructions = "Ugotuj.", calories = 200,
             protein = 5, carbs = 30, fat = 3, category = "Obiad")
@@ -37,6 +37,10 @@ class RecipeLighteningCardTest {
                     detailDispatcher = Dispatchers.Unconfined, onLightenRecipe = { draft = it })
             }
         }
+        assertNull(draft)
+        compose.onNodeWithTag("protein_planned_recipe_123").assertDoesNotExist()
+        compose.onNodeWithTag("lighten_planned_recipe_123").assertDoesNotExist()
+        compose.onNodeWithTag("toggle_meal_details_123").performClick()
         assertNull(draft)
         compose.onNodeWithTag("protein_planned_recipe_123").assertIsDisplayed().performClick()
         compose.runOnIdle {

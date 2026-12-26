@@ -126,7 +126,7 @@ class TrainingWeekMealsUiTest {
         }
     }
 
-    @Test fun todayPlacesTheSatietyCountdownInsideTheNextBreakfastCard() {
+    @Test fun todayKeepsDayClockAndOpensNextMealDetailsOrCompletionDirectly() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dao = AppDatabase.getDatabase(app).dietaDao()
         val date = LocalDate.now().toString()
@@ -152,6 +152,17 @@ class TrainingWeekMealsUiTest {
         compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(category)
         val inlineClock = hasTestTag("meal_satiety_inline_clock") and
             hasAnyAncestor(hasTestTag("planned_meal_card_$upcomingId"))
+        compose.onNode(inlineClock).assertDoesNotExist()
+        compose.onNodeWithTag("meal_satiety_day_clock").assertIsDisplayed()
+        val completedTag = "toggle_eaten_$upcomingId"
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag(completedTag))
+        compose.onNodeWithTag(completedTag).performClick()
+        compose.onNodeWithTag("confirm_eaten_no_time").assertExists()
+        compose.onNodeWithText("Anuluj").performClick()
+        assertFalse(requireNotNull(runBlocking(Dispatchers.IO) { dao.mealById(upcomingId) }).isCompleted)
+        val detailsTag = "toggle_meal_details_$upcomingId"
+        compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag(detailsTag))
+        compose.onNodeWithTag(detailsTag).performClick()
         waitFor(inlineClock)
         compose.onNode(inlineClock).assertExists()
         compose.onNodeWithTag("meal_satiety_day_clock").assertIsDisplayed()

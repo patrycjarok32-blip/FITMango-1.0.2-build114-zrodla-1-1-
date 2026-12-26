@@ -28,9 +28,11 @@ internal fun SportWatchActivities(
     workouts: List<WorkoutSession>,
     busy: Boolean,
     onUnlink: ((String) -> Unit)? = null,
+    compact: Boolean = false,
     onLink: (String, String) -> Unit,
 ) {
     if (records.isEmpty()) return
+    var expanded by rememberSaveable { mutableStateOf(true) }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
     var newRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var newPlanId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -39,22 +41,26 @@ internal fun SportWatchActivities(
         modifier = Modifier.fillMaxWidth().testTag("sport_recorded_today"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             val minutes = records.sumOf {
                 Duration.between(Instant.parse(it.start), Instant.parse(it.end)).toMinutes().coerceAtLeast(0)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SportBadge(SportGlyph.WATCH, diameter = 38.dp, modifier = Modifier.testTag("sport_watch_header_glyph"))
+                SportBadge(SportGlyph.WATCH, diameter = if (compact) 30.dp else 38.dp, modifier = Modifier.testTag("sport_watch_header_glyph"))
                 Column(Modifier.weight(1f)) {
                     Text(if (records.any(ActivityRecoverySupport::manual)) "Aktywności z zegarka i dziennika" else "Aktywności z zegarka",
                         style = MaterialTheme.typography.titleSmall)
                     Text("${records.size} aktywności • $minutes min", style = MaterialTheme.typography.bodyMedium)
                 }
+                if (compact) TextButton(onClick = { expanded = !expanded },
+                    modifier = Modifier.testTag("sport_recorded_toggle")) {
+                    Text(if (expanded) "Zwiń" else "Rozwiń")
+                }
             }
-            records.forEachIndexed { index, record -> key(record.id) {
+            if (!compact || expanded) records.forEachIndexed { index, record -> key(record.id) {
                 val plan = linked[record.id]
                 if (index > 0) HorizontalDivider()
-                SportRecordHeading(record)
+                SportRecordHeading(record, compact = compact)
                 if (plan != null) {
                     SportPlanConfirmation(record.id, plan.title,
                         play = newRecordId == record.id && newPlanId == plan.key,

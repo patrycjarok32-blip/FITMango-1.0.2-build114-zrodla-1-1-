@@ -160,7 +160,7 @@ internal fun HomeShortcutBar(
 }
 
 @Composable
-private fun QuickBeverageForm(onDismiss: () -> Unit, onConfirm: (String, Int) -> Unit) {
+internal fun QuickBeverageForm(onDismiss: () -> Unit, onConfirm: (String, Int) -> Unit) {
     val common = HydrationBeverageTypes.take(4)
     val presets = listOf(150, 250, 500)
     var type by rememberSaveable { mutableStateOf("Woda") }

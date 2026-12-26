@@ -23,7 +23,7 @@ internal enum class HomeDashboardOption(val default: Boolean) {
     GOAL_REVIEW(true),
     PROGRESS(false),
     MASCOT(true),
-    CREATINE(false),
+    CREATINE(true),
     DAY_COLORS(false);
 
     val key: String get() = "home3_layout_v1_" + name.lowercase(java.util.Locale.ROOT)

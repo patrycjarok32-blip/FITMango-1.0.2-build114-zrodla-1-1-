@@ -32,140 +32,125 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     onOpenSession: (String) -> Unit = { onStart() },
     onResume: (WorkoutSession) -> Unit = { onStart() },
     onUnlinkActivity: ((String) -> Unit)? = null,
-    onLinkActivity: (String, String) -> Unit = { _, _ -> }) {
+    onLinkActivity: (String, String) -> Unit = { _, _ -> },
+    onRefresh: (() -> Unit)? = null) {
     val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
     val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
-    val recordedToday = ActivityRecoverySupport.daySessions(data, today)
-    val recordedMinutes = ActivityRecoverySupport.dayMinutes(data, today)
+    val recordedToday = remember(data, today) { ActivityRecoverySupport.daySessions(data, today) }
     val active = summary.activeWorkout
     val next = summary.nextSession
+    val activeRow = active?.let { workout ->
+        summary.sessions.firstOrNull { row ->
+            row.status == TodaySessionStatus.ACTIVE && workout.date == row.plan.date &&
+                (if (workout.plannedSessionId.isNotBlank()) workout.plannedSessionId == row.plan.sessionId
+                else row.plan.sessionId.isBlank() && workout.title == row.plan.title)
+        }
+    }
     val restOnly = summary.isRestDay && summary.sessions.isEmpty() && active == null
-    var showRecorded by rememberSaveable { mutableStateOf(false) }
     val latestStrength = remember(today, workouts) { SportTodaySupport.latestCompletedStrength(today, workouts) }
     var cardioWorkoutId by rememberSaveable(today.toString()) { mutableStateOf<String?>(null) }
-    MangoCard(Modifier.fillMaxWidth().testTag("sport5_today_dashboard")) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))),
-                style = MaterialTheme.typography.titleMedium)
-
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("sport_today_next_session"),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (restOnly) SportRestDayArt()
-                    else Text(when {
-                        active != null -> "Trening w toku"
-                        next != null -> "Następna sesja"
-                        summary.sessions.isNotEmpty() -> "Plan na dziś zaliczony"
-                        summary.isRestDay -> "Dzień regeneracji"
-                        else -> "Brak zaplanowanej sesji"
-                    }, style = MaterialTheme.typography.labelLarge)
-                    if (active != null || next != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val glyph = next?.takeIf { active == null }?.kind?.let(::sportGlyph) ?: SportGlyph.STRENGTH
-                            val clay = sportClayFor(glyph)
-                            if (clay != null) SportClaySticker(clay, size = 36.dp)
-                            else SportBadge(glyph, selected = true, diameter = 36.dp)
-                            Text(active?.title ?: next?.plan?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
-                        }
-                        if (active != null) Text("Zapisano ${active.entries.count { it.done }} / ${active.entries.size} serii", style = MaterialTheme.typography.bodySmall)
-                        else if (next != null) Text(sessionDetails(next), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(
-                        onClick = {
-                            when {
-                                active != null -> onResume(active)
-                                next != null -> onPrimaryPlan(next.plan, next.key)
-                                else -> onPlan()
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().testTag("sport5_start"),
-                    ) {
-                        Text(when {
-                            active != null -> "Wróć do treningu"
-                            next?.plan?.exercises?.isNotEmpty() == true -> "Rozpocznij trening"
-                            next != null -> "Otwórz sesję"
-                            else -> "Zobacz plan"
-                        })
+    Column(Modifier.fillMaxWidth().testTag("sport5_today_dashboard"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MangoCard(Modifier.fillMaxWidth().testTag("sport_today_next_session")) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))),
+                    style = MaterialTheme.typography.titleMedium)
+                if (active != null && activeRow == null) {
+                    // A session from another date or outside the day's plan stays resumable.
+                    Text("Trening w toku · ${active.title}", style = MaterialTheme.typography.titleSmall)
+                    Text("Zapisano ${active.entries.count { it.done }} / ${active.entries.size} serii",
+                        style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { onResume(active) }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().testTag("sport5_start")) {
+                        Text("Wróć do treningu")
                     }
                 }
-            }
-            if (active == null && latestStrength != null) {
-                OutlinedButton(onClick = { cardioWorkoutId = latestStrength.id },
-                    modifier = Modifier.fillMaxWidth().testTag("sport_today_post_strength_cardio")) {
-                    Text("Cardio po siłowym · 20 min")
-                }
-            }
-            SportWatchSyncStatus(data, workouts, busy, onLinkActivity)
-            if (recordedToday.isNotEmpty()) {
-                TextButton(onClick = { showRecorded = !showRecorded }, modifier = Modifier.testTag("sport_recorded_toggle")) {
-                    Text(if (showRecorded) "Ukryj aktywności" else "Aktywności z zegarka / dziennika (${recordedToday.size})")
-                }
-            }
-            if (recordedToday.isNotEmpty() && showRecorded) {
-                SportWatchActivities(recordedToday, data, workouts, busy, onUnlinkActivity, onLinkActivity)
-            }
-            if (!restOnly) Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}",
-                style = MaterialTheme.typography.titleSmall)
-            if (summary.sessions.isNotEmpty()) {
-                val completed by animateFloatAsState(
-                    targetValue = finishedPlans.toFloat() / summary.sessions.size,
-                    animationSpec = tween(if (LocalReducedMangoMotion.current) 0 else 280),
-                    label = "sport sessions completed",
-                )
-                LinearProgressIndicator(progress = { completed },
-                    modifier = Modifier.fillMaxWidth().testTag("sport_today_completion"))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = onRecovery, modifier = Modifier.weight(1f).testTag("sport_today_recovery"),
-                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Regeneracja") }
-            }
-            summary.sessions.forEach { row ->
-                OutlinedCard(onClick = { onOpenSession(row.key) }, enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().testTag("sport_today_session_${row.key}")) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SportBadge(sportGlyph(row.kind), selected = row.status == TodaySessionStatus.ACTIVE, diameter = 30.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(row.plan.title, style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(sessionDetails(row), style = MaterialTheme.typography.bodySmall)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(when (row.status) {
-                                    TodaySessionStatus.COMPLETE -> Icons.Outlined.CheckCircleOutline
-                                    TodaySessionStatus.ACTIVE -> Icons.Outlined.PlayCircleOutline
-                                    TodaySessionStatus.PLANNED -> Icons.Outlined.RadioButtonUnchecked
-                                }, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Text(row.status.label, style = MaterialTheme.typography.labelMedium)
+                if (restOnly) SportRestDayArt()
+                if (summary.sessions.isEmpty()) {
+                    if (!restOnly) Text("Brak zaplanowanej sesji", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onPlan, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().then(if (active == null) Modifier.testTag("sport5_start") else Modifier)) {
+                        Text("Zobacz plan")
+                    }
+                } else {
+                    Text("Sesje z planu: $finishedPlans / ${summary.sessions.size}",
+                        style = MaterialTheme.typography.titleSmall)
+                    val completed by animateFloatAsState(
+                        targetValue = finishedPlans.toFloat() / summary.sessions.size,
+                        animationSpec = tween(if (LocalReducedMangoMotion.current) 0 else 280),
+                        label = "sport sessions completed",
+                    )
+                    LinearProgressIndicator(progress = { completed },
+                        modifier = Modifier.fillMaxWidth().testTag("sport_today_completion"))
+                    summary.sessions.forEach { row ->
+                        val resume = active != null && activeRow?.key == row.key
+                        val start = active == null && next?.key == row.key
+                        OutlinedCard(onClick = { onOpenSession(row.key) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("sport_today_session_${row.key}")) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SportBadge(sportGlyph(row.kind), selected = resume || start, diameter = 32.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(row.plan.title, style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(sessionDetails(row), style = MaterialTheme.typography.bodySmall)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(when (row.status) {
+                                                TodaySessionStatus.COMPLETE -> Icons.Outlined.CheckCircleOutline
+                                                TodaySessionStatus.ACTIVE -> Icons.Outlined.PlayCircleOutline
+                                                TodaySessionStatus.PLANNED -> Icons.Outlined.RadioButtonUnchecked
+                                            }, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Text(row.status.label, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "Szczegóły sesji")
+                                }
+                                if (resume || start) {
+                                    if (resume && active != null) Text(
+                                        "Zapisano ${active.entries.count { it.done }} / ${active.entries.size} serii",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = {
+                                        if (resume && active != null) onResume(active)
+                                        else onPrimaryPlan(row.plan, row.key)
+                                    }, enabled = !busy,
+                                        modifier = Modifier.fillMaxWidth().testTag("sport5_start")) {
+                                        Text(when {
+                                            resume -> "Wróć do treningu"
+                                            row.plan.exercises.isNotEmpty() -> "Rozpocznij trening"
+                                            else -> "Otwórz sesję"
+                                        })
+                                    }
+                                }
                             }
                         }
-                        Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null)
-                    }
-                }
-                PlanWatchLinkAction(row.plan, data, workouts, busy, onLinkActivity)
-            }
-            Text("Kroki: ${resolvedSteps?.toString() ?: "brak odczytu"} • Sesje: $recordedMinutes min",
-                style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onHistory, modifier = Modifier.testTag("sport_today_history")) { Text("Historia treningów") }
-            Text("Ten tydzień", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-                (0..6).forEach { offset ->
-                    val day = monday.plusDays(offset.toLong())
-                    val dayPlans = data.plans.filter { it.date == day.toString() }
-                    OutlinedCard(onClick = { onDay(day) }, modifier = Modifier.weight(1f).testTag("sport7_day_$day")) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(listOf("Pn","Wt","Śr","Cz","Pt","So","Nd")[offset], style = MaterialTheme.typography.labelSmall)
-                            Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
-                            SportCalendarGlyphs(dayPlans)
-                        }
                     }
                 }
             }
-            Text("Dotknij dnia, aby otworzyć plan.", style = MaterialTheme.typography.labelSmall)
         }
+        if (active == null && latestStrength != null) {
+            OutlinedButton(onClick = { cardioWorkoutId = latestStrength.id },
+                modifier = Modifier.fillMaxWidth().testTag("sport_today_post_strength_cardio")) {
+                SportBadge(SportGlyph.TREADMILL, diameter = 26.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Cardio po siłowym · 20 min")
+            }
+        }
+        // The watch card is the sole activity list for today; no duplicate latest
+        // record in the sync status and no per-plan link buttons on this overview.
+        SportWatchSyncStatus(data, workouts, busy, showLatestRecord = false,
+            onRefresh = onRefresh, onLink = onLinkActivity)
+        if (recordedToday.isNotEmpty()) {
+            SportWatchActivities(recordedToday, data, workouts, busy, onUnlinkActivity,
+                compact = true, onLink = onLinkActivity)
+        } else {
+            Text("Brak zapisanych aktywności na ten dzień.", style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("sport_today_no_watch_records"))
+        }
+        // Daily step count is useful here; weekly statistics and history live in Postępy.
+        Text("Kroki: ${resolvedSteps?.toString() ?: "brak odczytu"}",
+            style = MaterialTheme.typography.bodyMedium)
     }
     val cardioWorkout = workouts.firstOrNull { it.id == cardioWorkoutId && it.ended > 0L && it.entries.any { e -> e.done } }
     if (cardioWorkout != null) {

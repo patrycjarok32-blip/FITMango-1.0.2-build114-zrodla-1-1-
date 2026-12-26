@@ -51,13 +51,17 @@ class SportsControlsUiTest {
             }
         }
         compose.onNodeWithTag("sport_watch_sync_status").assertExists()
+        compose.onNodeWithText("Z zegarka", substring = true).assertExists()
         compose.onNodeWithTag("sport_recorded_toggle").performClick()
-        compose.onNodeWithText("Z zegarka").assertExists()
+        compose.onNodeWithText("Z zegarka", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("sport_recorded_toggle").performClick()
+        compose.onNodeWithText("Z zegarka", substring = true).assertExists()
         compose.onNodeWithText("Niepowiązana z planem").assertExists()
         compose.onNodeWithText("Połącz z sesją").assertExists()
         compose.onNodeWithTag("sport_recorded_today").assertExists()
         compose.onNodeWithText("1 aktywności • 48 min").assertExists()
-        compose.onNodeWithText("Sesje z planu: 0 / 0").assertExists()
+        compose.onNodeWithText("Brak zaplanowanej sesji").assertExists()
+        compose.onNodeWithText("Sesje z planu: 0 / 0").assertDoesNotExist()
     }
 
     @Test fun watchLinkRequiresAnExplicitCompatibleSessionChoice() {

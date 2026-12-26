@@ -157,6 +157,11 @@ class NavigationAndMealCollapseTest {
         }
         fun openRecipeAi() {
             val action = "lighten_planned_recipe_" + mealId
+            val details = "toggle_meal_details_" + mealId
+            compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag(details))
+            if (compose.onAllNodesWithTag(action).fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag(details).performClick()
+            }
             compose.onNodeWithTag("meal_plan_lazy_column").performScrollToNode(hasTestTag(action))
             compose.waitUntil(10_000) {
                 compose.onAllNodes(hasTestTag(action) and isEnabled()).fetchSemanticsNodes().isNotEmpty()

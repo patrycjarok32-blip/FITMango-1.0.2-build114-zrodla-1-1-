@@ -78,6 +78,7 @@ fun DashboardScreen(
     val refreshing by viewModel.healthConnect.isSyncing.collectAsStateWithLifecycle()
     val habitDays by viewModel.habits.days.collectAsStateWithLifecycle()
     val waterTotal by viewModel.waterDrankMl.collectAsStateWithLifecycle()
+    val creatineTaken by viewModel.creatineTakenToday.collectAsStateWithLifecycle()
     val sleepReadMessage by viewModel.healthConnect.sleepReadMessage.collectAsStateWithLifecycle()
     val bodyMeasurements by viewModel.bodyMeasurements.collectAsStateWithLifecycle()
 
@@ -256,7 +257,12 @@ fun DashboardScreen(
                         today = MealPlannerSupport.weekDays(today)[today.dayOfWeek.value - 1].displayWithDate,
                         nextMeal = nextMeal, satietyFinishedAt = finishedAt, satietyEstimate = satiety.value,
                         onMeal = onNavigateToMealPlan, onQuickAdd = onQuickAddMeal, onSport = onNavigateToSport,
-                        onAddWater = { viewModel.addBeverage(250) },
+                        activity = activity, creatineTaken = creatineTaken, tree = mangoTreeStage,
+                        onAddDrink = { type, ml, onError -> viewModel.addSpecificBeverage(type, ml, onError) },
+                        onMarkCreatine = { onError -> viewModel.markCreatineTaken(onError) },
+                        onIntakeDetails = { pane = HomePane.INTAKE },
+                        onRecoveryDetails = { pane = HomePane.HEALTH },
+                        onTreeDetails = { pane = HomePane.TREE },
                         layout = homeLayout, colorPhase = mangoPhase, onLayoutChange = ::saveHomeOption,
                         onSettings = { pane = HomePane.SETTINGS }, onNutritionFix = onNavigateToNutritionFix
                     )
@@ -379,9 +385,22 @@ fun DashboardScreen(
                     }
                     com.example.ui.components.ReleaseNotesControl(autoShow = false)
                 }
-                HomePane.PROGRESS, HomePane.DETAILS -> {
+                HomePane.INTAKE -> {
+                    HomePaneHeader("Nawodnienie i kreatyna", onBack = ::returnToToday)
+                    DailyIntakeCard(viewModel)
+                }
+                HomePane.TREE -> {
+                    HomePaneHeader("Drzewko Mango", onBack = ::returnToToday)
+                    MangoTreeCard(mangoTreeStage)
+                }
+                HomePane.PROGRESS, HomePane.DETAILS, HomePane.HEALTH -> {
                     val progress = pane == HomePane.PROGRESS
-                    HomePaneHeader(if (progress) "Postępy" else "Szczegóły dnia", onBack = ::returnToToday)
+                    val healthOnly = pane == HomePane.HEALTH
+                    HomePaneHeader(when {
+                        progress -> "Postępy"
+                        healthOnly -> "Aktywność i regeneracja"
+                        else -> "Szczegóły dnia"
+                    }, onBack = ::returnToToday)
                     if (progress) {
                         HomeLink("Pomiary", onClick = onNavigateToMeasurements)
                         HomeLink("Analiza i raporty", onClick = onNavigateToEffects)
@@ -629,7 +648,11 @@ fun DashboardScreen(
                     val allowed = if (progress) setOf("week", "history", "badges")
                         else setOf("checkin", "sport", "calories", "produce", "health", "water", "suggestions")
                     val visibleSections = sectionOrder.filter { it in allowed && !viewModel.usability.hidden(it) }
-                    val routedSections = if (progress && historyOpenRequest > 0 && "history" !in visibleSections) visibleSections + "history" else visibleSections
+                    val routedSections = when {
+                        healthOnly -> listOf("health")
+                        progress && historyOpenRequest > 0 && "history" !in visibleSections -> visibleSections + "history"
+                        else -> visibleSections
+                    }
                     routedSections.forEach { id ->
                         key(id) {
                             val section = sections[id]
@@ -641,7 +664,7 @@ fun DashboardScreen(
                                     else -> ""
                                 }
                                 if (id == "water") StudioHydrationCards(viewModel) { section() }
-                                else if (id in setOf("produce", "health"))
+                                else if (!healthOnly && id in setOf("produce", "health"))
                                     CompactStartCard(viewModel.usability.cards[id].orEmpty(), summary, id) { section() }
                                 else section()
                             }
@@ -816,12 +839,13 @@ internal fun HomeDashboardVisibilitySettings(
             Text("Widoczne na pulpicie", style = MaterialTheme.typography.titleMedium)
             val options = listOf(
                 HomeDashboardOption.MACROS to "Makroskładniki",
-                HomeDashboardOption.WATER to "Woda",
-                HomeDashboardOption.ACTIVITY to "Aktywność",
+                HomeDashboardOption.WATER to "Nawodnienie",
+                HomeDashboardOption.CREATINE to "Kreatyna",
+                HomeDashboardOption.ACTIVITY to "Aktywność i regeneracja",
                 HomeDashboardOption.NEXT_MEAL to "Następny posiłek",
                 HomeDashboardOption.AI to "Mango AI",
                 HomeDashboardOption.GOAL_REVIEW to "Mój cel",
-                HomeDashboardOption.MASCOT to "Maskotka",
+                HomeDashboardOption.MASCOT to "Drzewko Mango",
             )
             options.forEach { (option, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -841,7 +865,7 @@ internal fun HomeDashboardVisibilitySettings(
     }
 }
 
-private enum class HomePane { TODAY, PROGRESS, DETAILS, TOOLS, SETTINGS }
+private enum class HomePane { TODAY, PROGRESS, DETAILS, TOOLS, SETTINGS, INTAKE, HEALTH, TREE }
 
 @Composable
 private fun HomePaneHeader(title: String, onBack: () -> Unit) {
@@ -872,12 +896,20 @@ private fun Home3Dashboard(
     nutritionPartial: Boolean, dietPaused: Boolean, water: Int, waterGoal: Int,
     trainingNames: List<String>, today: String, nextMeal: com.example.data.MealPlanEntity?,
     satietyFinishedAt: Long?, satietyEstimate: com.example.viewmodel.MealSatietyEstimate?,
-    onMeal: () -> Unit, onQuickAdd: () -> Unit, onSport: () -> Unit, onAddWater: () -> Unit,
+    activity: com.example.viewmodel.CurrentActivity, creatineTaken: Boolean,
+    tree: com.example.viewmodel.MangoTreeStage,
+    onMeal: () -> Unit, onQuickAdd: () -> Unit, onSport: () -> Unit,
+    onAddDrink: (String, Int, (String) -> Unit) -> Unit,
+    onMarkCreatine: ((String) -> Unit) -> Unit,
+    onIntakeDetails: () -> Unit, onRecoveryDetails: () -> Unit, onTreeDetails: () -> Unit,
     onSettings: () -> Unit, onNutritionFix: () -> Unit,
     layout: HomeDashboardLayout, colorPhase: MangoDayPhase?,
     onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
+    var drinkOpen by rememberSaveable(today) { mutableStateOf(false) }
+    var actionError by remember(today) { mutableStateOf<String?>(null) }
+    val reportError: (String) -> Unit = { actionError = it }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Dzisiaj", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -888,68 +920,150 @@ private fun Home3Dashboard(
         }
         TextButton(onClick = onSettings, modifier = Modifier.testTag("home3_customize")) { Text("Dostosuj") }
     }
-    Card(Modifier.fillMaxWidth().testTag("home3_calorie_summary"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Bilans dnia", style = MaterialTheme.typography.titleSmall)
-            if (dietPaused) {
-                Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                LinearProgressIndicator(
-                    progress = { (calories.toFloat() / calorieGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().testTag("home3_calorie_progress"))
-                if (layout[HomeDashboardOption.MACROS]) {
-                    val expanded = layout[HomeDashboardOption.MACRO_DETAILS]
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = if (expanded) Modifier.testTag("home3_macro_breakdown") else Modifier) {
-                        Text(homeMacro("B", protein, proteinGoal, expanded), style = MaterialTheme.typography.bodySmall)
-                        Text(homeMacro("W", carbs, carbsGoal, expanded), style = MaterialTheme.typography.bodySmall)
-                        Text(homeMacro("T", fat, fatGoal, expanded), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (nutritionPartial) {
-                    TextButton(onClick = onNutritionFix, modifier = Modifier.testTag("home3_fix_nutrition")) {
-                        Text("Niepełny bilans · uzupełnij składniki")
-                    }
-                }
-            }
-            if (showWater || (!dietPaused && layout[HomeDashboardOption.MACROS])) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (showWater) Text("Woda: $water / $waterGoal ml", style = MaterialTheme.typography.bodySmall)
-                    if (!dietPaused && layout[HomeDashboardOption.MACROS]) {
-                        val expanded = layout[HomeDashboardOption.MACRO_DETAILS]
-                        TextButton(onClick = { onLayoutChange(HomeDashboardOption.MACRO_DETAILS, !expanded) },
-                            modifier = Modifier.testTag("home3_macro_toggle"),
-                            contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text(if (expanded) "Ukryj cele" else "Cele makro")
-                        }
-                    }
-                }
-            }
-        }
-    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = onQuickAdd, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_meal"),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
             Text("+ Dodaj posiłek", textAlign = TextAlign.Center)
         }
-        if (showWater) OutlinedButton(onClick = onAddWater,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_water"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-            Text("+250 ml wody", textAlign = TextAlign.Center)
+        if (showWater) OutlinedButton(onClick = { actionError = null; drinkOpen = !drinkOpen },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home3_add_drink"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+            Text(if (drinkOpen) "Zamknij napoje" else "+ Dodaj napój", textAlign = TextAlign.Center)
         }
     }
+    if (showWater && drinkOpen) QuickBeverageForm(
+        onDismiss = { drinkOpen = false },
+        onConfirm = { type, ml ->
+            if (drinkOpen) {
+                drinkOpen = false
+                actionError = null
+                onAddDrink(type, ml, reportError)
+            }
+        }
+    )
+    val tiles = listOfNotNull("balance",
+        "water".takeIf { showWater },
+        "activity".takeIf { layout[HomeDashboardOption.ACTIVITY] },
+        "recovery".takeIf { layout[HomeDashboardOption.ACTIVITY] },
+        "creatine".takeIf { layout[HomeDashboardOption.CREATINE] },
+        "tree".takeIf { layout[HomeDashboardOption.MASCOT] })
+    val tileContent: @Composable (String, Modifier) -> Unit = { id, modifier ->
+        when (id) {
+            "balance" -> HomeMetricTile("Bilans dnia", com.example.R.drawable.fit_clay_meal,
+                modifier.testTag("home3_calorie_summary")) {
+                if (dietPaused) {
+                    Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("$calories / $calorieGoal kcal", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(
+                        progress = { (calories.toFloat() / calorieGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().testTag("home3_calorie_progress"))
+                    if (layout[HomeDashboardOption.MACROS]) {
+                        val expanded = layout[HomeDashboardOption.MACRO_DETAILS]
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = if (expanded) Modifier.testTag("home3_macro_breakdown") else Modifier) {
+                            Text(homeMacro("B", protein, proteinGoal, expanded), style = MaterialTheme.typography.bodySmall)
+                            Text(homeMacro("W", carbs, carbsGoal, expanded), style = MaterialTheme.typography.bodySmall)
+                            Text(homeMacro("T", fat, fatGoal, expanded), style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { onLayoutChange(HomeDashboardOption.MACRO_DETAILS, !expanded) },
+                            modifier = Modifier.testTag("home3_macro_toggle").heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(0.dp)) {
+                            Text(if (expanded) "Ukryj cele" else "Cele makro")
+                        }
+                    }
+                    if (nutritionPartial) {
+                        TextButton(onClick = onNutritionFix, modifier = Modifier.testTag("home3_fix_nutrition"),
+                            contentPadding = PaddingValues(0.dp)) {
+                            Text("Niepełny bilans · uzupełnij składniki")
+                        }
+                    }
+                }
+            }
+            "water" -> HomeMetricTile("Nawodnienie", com.example.R.drawable.fit_clay_water,
+                modifier.testTag("home3_water_tile"), onOpen = onIntakeDetails) {
+                Text("$water / $waterGoal ml", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                LinearProgressIndicator(
+                    progress = { (water.toFloat() / waterGoal.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { actionError = null; onAddDrink("Woda", 250, reportError) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("home3_add_water"),
+                    contentPadding = PaddingValues(0.dp)) { Text("+250 ml wody") }
+            }
+            "activity" -> HomeMetricTile("Aktywność", com.example.R.drawable.sport_clay_strength,
+                modifier.testTag("home3_activity_tile"), onOpen = onSport) {
+                val steps = activity.steps?.takeIf { it >= 0 }
+                Text(steps?.let { "${HealthConnectSupport.formatStepsDisplay(it)} kroków" } ?: "Brak danych o krokach",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (trainingNames.isNotEmpty()) {
+                    val first = trainingNames.first().ifBlank { "Zaplanowana sesja" }
+                    val extra = trainingNames.size - 1
+                    Text(if (extra == 0) first else "$first · +$extra",
+                        modifier = Modifier.testTag("home3_today_training"), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("Otwórz trening", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            "recovery" -> HomeMetricTile("Regeneracja", com.example.R.drawable.fit_clay_sleep,
+                modifier.testTag("home3_recovery_tile"), onOpen = onRecoveryDetails) {
+                Text(HealthConnectSupport.formatSleepDurationDisplay(activity.sleepMinutes),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(activity.sleepLabel, style = MaterialTheme.typography.bodySmall)
+            }
+            "creatine" -> HomeMetricTile("Kreatyna", com.example.R.drawable.fit_clay_creatine,
+                modifier.testTag("home3_creatine_tile"), onOpen = onIntakeDetails) {
+                Text(if (creatineTaken) "5 / 5 g ✓" else "0 / 5 g",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (creatineTaken) Text("Zapisano", style = MaterialTheme.typography.bodySmall)
+                else TextButton(onClick = { actionError = null; onMarkCreatine(reportError) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("home3_mark_creatine"),
+                    contentPadding = PaddingValues(0.dp)) { Text("Oznacz jako przyjęte") }
+            }
+            "tree" -> HomeMetricTile("Drzewko Mango", com.example.R.drawable.fit_clay_mango,
+                modifier.testTag("home3_tree_tile"), onOpen = onTreeDetails) {
+                Text("${tree.recordedDays} / ${tree.nextMilestone} dni",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(tree.nextTitle, style = MaterialTheme.typography.bodySmall)
+            }
+            else -> Unit
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("home3_metrics_grid")) {
+        // Keep readable labels and full-size controls before forcing a two-column layout.
+        val columns = if (maxWidth >= 320.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.25f) 2 else 1
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { id -> key(id) { tileContent(id, Modifier.weight(1f)) } }
+                    if (columns == 2 && row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     if (layout[HomeDashboardOption.NEXT_MEAL]) {
         DashboardNextMealCard(nextMeal, satietyFinishedAt, satietyEstimate, onOpenMealPlan = onMeal)
     }
-    if (layout[HomeDashboardOption.ACTIVITY] && trainingNames.isNotEmpty()) {
-        val first = trainingNames.first().ifBlank { "Zaplanowana sesja" }
-        val extra = trainingNames.size - 1
-        HomeLink(if (extra == 0) "Trening: $first" else "Trening: $first · +$extra",
-            tag = "home3_today_training", onClick = onSport)
+}
+
+@Composable
+private fun HomeMetricTile(
+    title: String, art: Int, modifier: Modifier = Modifier, onOpen: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(modifier.heightIn(min = 100.dp).then(
+        if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier
+    ), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FitMangoAssetIcon(art, modifier = Modifier.size(24.dp))
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            }
+            content()
+        }
     }
 }
 

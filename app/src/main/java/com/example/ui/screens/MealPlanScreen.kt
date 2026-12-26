@@ -448,7 +448,7 @@ internal fun MealPlanScreen(
             }
             // The countdown is in the next meal's header; use the queue header only with no next meal.
             val target = if (categoryIndex < 0) 1
-                else 2 + (if (nextSatietyState.value.count > 0) 1 else 0) + categoryIndex
+                else 2 + categoryIndex
             val index = target.coerceAtMost((plannerListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             if (reducedMotion) plannerListState.scrollToItem(index) else plannerListState.animateScrollToItem(index)
         }
@@ -908,18 +908,24 @@ internal fun MealPlanScreen(
                         if (upcomingBreak != null && selectedBreak == null) {
                             com.example.ui.components.DietBreakStatus(upcomingBreak, today)
                         }
-                        TextButton(onClick = { managingBreak = true }, modifier = Modifier.testTag("diet_break_manage")) {
-                            Text(if (upcomingBreak == null) "Zaplanuj przerwę od diety" else "Zarządzaj przerwą od diety")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { managingBreak = true },
+                                modifier = Modifier.weight(1f).testTag("diet_break_manage"),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text(if (upcomingBreak == null) "Zaplanuj przerwę od diety" else "Zarządzaj przerwą od diety",
+                                    fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                            if (onShopping != null) TextButton(onClick = onShopping,
+                                modifier = Modifier.weight(1f).testTag("meal_plan_shopping"),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text("🛒 Lista zakupów", fontSize = 12.sp)
+                            }
                         }
                         if (selectedDate == today && onEffects != null &&
                             com.example.viewmodel.ReductionPhaseSupport.eligibleBreak(reductionPhases, dietBreaks, today) != null) {
                             OutlinedButton(onClick = onEffects, modifier = Modifier.fillMaxWidth().testTag("meal_plan_new_reduction")) {
                                 Text(if (profile?.goal == "Rekompozycja") "Rozpocznij nowy etap rekompozycji" else "Rozpocznij nowy etap redukcji")
-                            }
-                        }
-                        if (onShopping != null) {
-                            OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth().testTag("meal_plan_shopping")) {
-                                Text("🛒 Lista zakupów")
                             }
                         }
                     }
@@ -963,17 +969,6 @@ internal fun MealPlanScreen(
                         }
                     }
                 }
-                if (nextSatietyState.value.count > 0) {
-                    item(key = "next_meal_satiety") {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Sytość kolejnego posiłku", style = MaterialTheme.typography.titleSmall)
-                                Text(nextSatietyMeal?.recipeTitle.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                                MealSatietyHint(nextSatietyState.value)
-                            }
-                        }
-                    }
-                }
                 items(displayedCategories, key = { it.canonicalName }) { categorySpec ->
                     val mealsInCategory = renderedMeals.filter {
                         MealPlannerSupport.matchesMealCategory(it.mealType, categorySpec.canonicalName)
@@ -984,6 +979,7 @@ internal fun MealPlanScreen(
                         meals = mealsInCategory,
                         activeMealIds = remainingMeals.map { it.id }.toSet(),
                         nextMealId = nextSatietyMeal?.id,
+                        nextMealSatiety = nextSatietyState.value,
                         satietyClock = if (clockForToday &&
                             (nextSatietyMeal?.let { MealPlannerSupport.matchesMealCategory(it.mealType, categorySpec.canonicalName) }
                                 ?: (eatenMeals.isEmpty() && categorySpec.canonicalName == "Śniadanie")))
@@ -1706,6 +1702,7 @@ private fun MealCategorySection(
     meals: List<MealPlanEntity>,
     activeMealIds: Set<Long>,
     nextMealId: Long?,
+    nextMealSatiety: SatietySummary,
     satietyClock: (@Composable () -> Unit)?,
     recipes: List<RecipeEntity>,
     recipeIngredients: List<RecipeIngredientEntity>,
@@ -1743,26 +1740,10 @@ private fun MealCategorySection(
             .clip(RoundedCornerShape(20.dp))
             .background(if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) }) LeafGreen.copy(alpha = .07f) else MutedSurface1)
             .border(1.dp, if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) }) LeafGreen.copy(alpha = .55f) else WarmBrown.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-            .padding(10.dp)
+            .padding(6.dp)
             .testTag("meal_category_section_${categorySpec.canonicalName}"),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Timeline marker for each meal slot; completed meals show a green check.
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(24.dp).clip(CircleShape)
-                    .background(if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) }) LeafGreen else LeafGreen.copy(alpha = .13f)),
-                    contentAlignment = Alignment.Center) {
-                    if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) })
-                        Icon(Icons.Outlined.Check, contentDescription = "Posiłek zjedzony", tint = Color.White, modifier = Modifier.size(15.dp))
-                    else Box(Modifier.size(9.dp).clip(CircleShape).background(LeafGreen))
-                }
-                Box(Modifier.width(2.dp).height(12.dp).background(LeafGreen.copy(alpha = .35f)))
-            }
-            if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) })
-                Text("Zjedzone", color = LeafGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1778,26 +1759,28 @@ private fun MealCategorySection(
                         imageVector = mealCategoryIcon(categorySpec.canonicalName),
                         contentDescription = null,
                         tint = mealCategoryColor(categorySpec.canonicalName),
-                        modifier = Modifier.padding(9.dp).size(21.dp)
+                        modifier = Modifier.padding(6.dp).size(18.dp)
                     )
                 }
                 Column(Modifier.weight(1f)) {
                     Text(categorySpec.canonicalName, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         color = mealCategoryColor(categorySpec.canonicalName))
                     Text(categorySpec.timeRange, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!expanded || meals.none { it.id == nextMealId }) satietyClock?.invoke()
+                    if (meals.isNotEmpty() && meals.all { MealPlannerSupport.completedInCurrentWeek(it) }) {
+                        Text("Zjedzone ✓", color = LeafGreen, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
             if (meals.isNotEmpty()) {
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("meal_slot_expand_" + categorySpec.canonicalName)) {
-                    Text(if (expanded) "Zwiń" else "Pokaż (" + meals.size + ")")
+                    Text(if (expanded) "Zwiń" else "Pokaż (" + meals.size + ")", fontSize = 12.sp)
                 }
             }
             Box {
                 TextButton(onClick = { addMenuOpen = true }, modifier = Modifier.testTag("add_to_slot_${categorySpec.canonicalName}")) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Dodaj", color = JuicyOrange)
+                    Text("Dodaj", color = JuicyOrange, fontSize = 12.sp)
                 }
                 DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
                     DropdownMenuItem(text = { Text("Dodaj przepis") }, onClick = { addMenuOpen = false; onAddRecipeToSlot() })
@@ -1848,6 +1831,7 @@ private fun MealCategorySection(
                     interactionsEnabled = meal.id in activeMealIds,
                     isUpcoming = meal.id == nextMealId,
                     satietyClock = if (meal.id == nextMealId) satietyClock else null,
+                    personalSatiety = nextMealSatiety.takeIf { meal.id == nextMealId && it.count > 0 },
                     recipe = matchedRecipe,
                     recipeIngredients = recipeIngredients,
                     timeRange = categorySpec.timeRange,
@@ -1896,6 +1880,7 @@ internal fun PlannedMealDetailCard(
     detailDispatcher: CoroutineDispatcher = Dispatchers.Default,
     onQuickRepairDatabase: ((String, (MealRepairSelection?) -> Unit) -> Unit)? = null,
     satietyClock: (@Composable () -> Unit)? = null,
+    personalSatiety: SatietySummary? = null,
     onLightenRecipe: ((String) -> Unit)? = null,
 ) {
     val statusBusy = if (viewModel != null) meal.id in viewModel.mealStatusBusy.collectAsStateWithLifecycle().value else false
@@ -2202,73 +2187,21 @@ internal fun PlannedMealDetailCard(
         Column(
             modifier = Modifier
                 .background(mealAccent.copy(alpha = .055f))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (isUpcoming) Surface(color = mealCategoryColor(meal.mealType).copy(alpha = .13f), shape = RoundedCornerShape(10.dp)) {
-                Text("Następny", Modifier.padding(horizontal = 10.dp, vertical = 6.dp).testTag("upcoming_meal_${meal.id}"),
-                    color = mealCategoryColor(meal.mealType), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
-            // Top status row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        color = mealAccent.copy(alpha = .14f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        androidx.compose.material3.Icon(
-                            imageVector = mealCategoryIcon(meal.mealType),
-                            contentDescription = null,
-                            tint = mealAccent,
-                            modifier = Modifier.padding(9.dp).size(20.dp)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "${MealPlannerSupport.normalizeMealType(meal.mealType)} • $timeRange",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = mealAccent
-                        )
-                        satietyClock?.invoke()
-                    }
-                }
-                if (MealPlannerSupport.completedInCurrentWeek(meal)) {
-                    Text(
-                        text = "Zjedzone ✓",
-                        color = LeafGreen,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-                dragController?.let { controller ->
-                    IconButton(onClick = onMoveMealClick,
-                        modifier = Modifier.mealDragHandle(controller, meal).testTag("drag_meal_${meal.id}")) {
-                        androidx.compose.material3.Icon(Icons.Default.DragIndicator, "Przytrzymaj i przeciągnij posiłek na dzień kalendarza", tint = GoldAccent)
-                    }
-                }
-            }
-
             // Title + Image + Macros + Serving Stepper
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RecipePhoto(showIllustrationLabel = false,
                     imageUrl = recipe?.imageUrl.orEmpty(),
                     title = meal.recipeTitle,
                     modifier = Modifier
-                        .size(58.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .then(if (photoRecipe != null) Modifier.clickable(
                             enabled = interactionsEnabled, onClickLabel = "Dopasuj zdjęcie potrawy",
                             onClick = { showPhotoPicker = true }
@@ -2276,24 +2209,21 @@ internal fun PlannedMealDetailCard(
                 )
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
+                    if (isUpcoming) Text("Następny", Modifier.testTag("upcoming_meal_${meal.id}"),
+                        color = mealAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Text(
                         text = headerText,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     nutrition?.let { AnimatedMealNutrition(it, "animated_meal_nutrition_${meal.id}") }
                         ?: Text("Przeliczam składniki…", style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.testTag("animated_meal_nutrition_${meal.id}"))
-                    plateEntry?.let {
-                        Text("Zjedzono ${MealPlannerSupport.formatQuantityNumber(it.grams)} g" +
-                            if (it.estimated) " • wartości szacunkowe" else "",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
                 }
             }
 
@@ -2301,12 +2231,93 @@ internal fun PlannedMealDetailCard(
                 RecipePhotoDialog(photoRecipe, viewModel, fromMealPlan = true) { showPhotoPicker = false }
             }
 
+            // Common actions stay visible without expanding nutrition or editing controls.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(enabled = interactionsEnabled, onClick = {
+                    expanded = !expanded
+                    if (!expanded) showNutritionDetails = false
+                }, modifier = Modifier.weight(1f).testTag("toggle_meal_details_${meal.id}"),
+                    contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(if (expanded) "Zwiń" else "Szczegóły", fontSize = 12.sp)
+                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Button(enabled = interactionsEnabled && !statusBusy, onClick = onToggleEatenClick,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    modifier = Modifier.weight(1f).testTag("toggle_eaten_${meal.id}"),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (mealEaten) LeafGreen else JuicyOrange, contentColor = MangoButtonInk)) {
+                    Text(if (statusBusy) "…" else if (mealEaten) "Cofnij" else "Zjedzone", fontSize = 12.sp)
+                }
+                IconButton(enabled = interactionsEnabled, onClick = { quickActionsExpanded = !quickActionsExpanded },
+                    modifier = Modifier.testTag("expand_meal_actions_${meal.id}")) {
+                    Icon(Icons.Default.MoreVert, contentDescription = if (quickActionsExpanded) "Zwiń działania" else "Więcej działań")
+                }
+                dragController?.let { controller ->
+                    IconButton(enabled = interactionsEnabled, onClick = onMoveMealClick,
+                        modifier = Modifier.mealDragHandle(controller, meal).testTag("drag_meal_${meal.id}")) {
+                        Icon(Icons.Default.DragIndicator, "Przytrzymaj i przeciągnij posiłek na dzień kalendarza", tint = GoldAccent)
+                    }
+                }
+            }
+            if (quickActionsExpanded) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onChangeRecipeClick, enabled = interactionsEnabled,
+                    contentPadding = PaddingValues(horizontal = 5.dp),
+                    modifier = Modifier.weight(1f).testTag("quick_change_recipe_${meal.id}")) {
+                    Text("Zmień", fontSize = 12.sp, maxLines = 1)
+                }
+                OutlinedButton(onClick = { showSkipConfirmation = true }, enabled = interactionsEnabled && !mealEaten,
+                    contentPadding = PaddingValues(horizontal = 5.dp),
+                    modifier = Modifier.weight(1f).testTag("skip_meal_${meal.id}")) {
+                    Text("Pomiń", fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (viewModel != null) TextButton(onClick = ::openPlateWeight, enabled = interactionsEnabled,
+                    modifier = Modifier.testTag("quick_weigh_plate_${meal.id}")) { Text("Zważ na talerzu", maxLines = 1) }
+                TextButton(onClick = onViewInstructionsClick, enabled = interactionsEnabled,
+                    modifier = Modifier.testTag("quick_cook_recipe_${meal.id}")) { Text("Przepis") }
+                Box {
+                    TextButton(enabled = interactionsEnabled, onClick = { actionsOpen = true },
+                        modifier = Modifier.testTag("meal_options_${meal.id}")) { Text("Więcej ⋮") }
+                    MangoActionsMenu(expanded = actionsOpen, onDismiss = { actionsOpen = false }) {
+                        DropdownMenuItem(text = { Text("Przepis / gotowanie") }, onClick = { actionsOpen = false; onViewInstructionsClick() }, modifier = Modifier.testTag("view_instructions_${meal.id}"))
+                        if (photoRecipe != null) DropdownMenuItem(
+                            text = { Text("Dopasuj zdjęcie potrawy") },
+                            onClick = { actionsOpen = false; showPhotoPicker = true }
+                        )
+                        if (viewModel != null) {
+                            DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
+                            DropdownMenuItem(text = { Text("Zważ na talerzu") }, onClick = {
+                                actionsOpen = false; openPlateWeight()
+                            }, modifier = Modifier.testTag("enter_meal_grams_${meal.id}"))
+                            if (recipe != null) DropdownMenuItem(text = { Text("Waga gotowego dania") }, onClick = { actionsOpen = false; showCookedWeight = true })
+                            DropdownMenuItem(text = { Text("Kopiuj na inny dzień") }, onClick = { actionsOpen = false; copying = true }, modifier = Modifier.testTag("copy_meal_${meal.id}"))
+                            if (recipe != null) DropdownMenuItem(text = { Text("Gotowanie na kilka dni") }, onClick = { actionsOpen = false; batching = true }, modifier = Modifier.testTag("cooked_batch_${meal.id}"))
+                        }
+                        DropdownMenuItem(text = { Text("Edytuj porcje") }, onClick = { actionsOpen = false; onEditServingsClick() })
+                        DropdownMenuItem(text = { Text("Zmień przepis") }, onClick = { actionsOpen = false; onChangeRecipeClick() }, modifier = Modifier.testTag("change_recipe_${meal.id}"))
+                        DropdownMenuItem(text = { Text("Przenieś") }, onClick = { actionsOpen = false; onMoveMealClick() }, modifier = Modifier.testTag("move_meal_${meal.id}"))
+                        DropdownMenuItem(text = { Text("Usuń posiłek") }, onClick = { actionsOpen = false; onRemoveMealClick() }, modifier = Modifier.testTag("remove_meal_${meal.id}"))
+                    }
+                }
+            }
+            }
+            if (expanded) {
+                satietyClock?.invoke()
+                personalSatiety?.let { MealSatietyHint(it) }
+                    plateEntry?.let {
+                        Text("Zjedzono ${MealPlannerSupport.formatQuantityNumber(it.grams)} g" +
+                            if (it.estimated) " • wartości szacunkowe" else "",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+
             detail?.let { current ->
                 val satiety = estimateMealSatiety(current.nutrition)
-                if (isUpcoming || expanded) {
-                    com.example.ui.components.PlannedMealSatietySummary(satiety, timeRange, meal.completedAtMillis,
-                        completed = meal.isCompleted, modifier = Modifier.padding(vertical = 2.dp))
-                }
+                com.example.ui.components.PlannedMealSatietySummary(satiety, timeRange, meal.completedAtMillis,
+                    completed = meal.isCompleted, modifier = Modifier.padding(vertical = 2.dp))
                 com.example.ui.components.MealGlycemicEstimateLine(current.glycemic,
                     Modifier.padding(vertical = 2.dp), compact = true)
                 TextButton(enabled = interactionsEnabled, onClick = { showNutritionDetails = true },
@@ -2338,7 +2349,7 @@ internal fun PlannedMealDetailCard(
                 }
             }
 
-            if (expanded) detail?.batchWeight?.let { weight ->
+            detail?.batchWeight?.let { weight ->
                 Text("Gotowe danie: ${MealPlannerSupport.formatQuantityNumber(weight * MealPlannerSupport.safeServings(meal.servings))} g w tej porcji", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
             }
             if (nutrition != null && (missingIngredients.isNotEmpty() || nutrition.isPartial)) {
@@ -2350,7 +2361,7 @@ internal fun PlannedMealDetailCard(
                 OutlinedButton(enabled = ingredientActionsEnabled, onClick = { quickRepairSession = projection },
                     modifier = Modifier.fillMaxWidth().testTag("meal_quick_repair_${meal.id}")) { Text("Uzupełnij ten posiłek") }
             }
-            if (expanded && missingIngredients.isNotEmpty()) {
+            if (missingIngredients.isNotEmpty()) {
                 TextButton(onClick = { showMissing = !showMissing; expanded = true }, modifier = Modifier.testTag("repair_nutrition_${meal.id}")) { Text(if (showMissing) "Zwiń brakujące dane" else "Sprawdź składniki (${missingIngredients.size})") }
                 if (showMissing) missingIngredients.forEach { item ->
                     Row(Modifier.fillMaxWidth()) {
@@ -2383,11 +2394,6 @@ internal fun PlannedMealDetailCard(
                     }
                 }
             }
-            TextButton(enabled = interactionsEnabled, onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag("toggle_meal_details_${meal.id}")) {
-                Text(if (expanded) "Ukryj szczegóły" else "Pokaż składniki i szczegóły", color = MaterialTheme.colorScheme.primary)
-                Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
-            }
-            if (expanded) {
             if (viewModel != null) com.example.ui.components.SaveSingleMealSetButton(viewModel, meal)
             // Serving adjustment bar
             Surface(
@@ -2533,66 +2539,7 @@ internal fun PlannedMealDetailCard(
 
             }
 
-            TextButton(onClick = { quickActionsExpanded = !quickActionsExpanded },
-                modifier = Modifier.fillMaxWidth().testTag("expand_meal_actions_${meal.id}"),
-                contentPadding = PaddingValues(vertical = 0.dp, horizontal = 6.dp)) {
-                Text(if (quickActionsExpanded) "Zwiń działania" else "Zmień • Pomiń • Zjedzony", fontSize = 12.sp)
-                Icon(if (quickActionsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-            // Compact Respo-style actions; existing advanced actions remain in the menu.
-            if (quickActionsExpanded) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onChangeRecipeClick, enabled = interactionsEnabled,
-                    contentPadding = PaddingValues(horizontal = 5.dp),
-                    modifier = Modifier.weight(1f).testTag("quick_change_recipe_${meal.id}")) {
-                    Text("Zmień", fontSize = 12.sp, maxLines = 1)
-                }
-                OutlinedButton(onClick = { showSkipConfirmation = true }, enabled = interactionsEnabled && !mealEaten,
-                    contentPadding = PaddingValues(horizontal = 5.dp),
-                    modifier = Modifier.weight(1f).testTag("skip_meal_${meal.id}")) {
-                    Text("Pomiń", fontSize = 12.sp, maxLines = 1)
-                }
-                Button(enabled = interactionsEnabled && !statusBusy, onClick = onToggleEatenClick,
-                    contentPadding = PaddingValues(horizontal = 5.dp),
-                    modifier = Modifier.weight(1.2f).testTag("toggle_eaten_${meal.id}"),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (mealEaten) LeafGreen else JuicyOrange, contentColor = MangoButtonInk)) {
-                    Text(if (statusBusy) "..." else if (mealEaten) "Cofnij ✓" else "Zjedzony ✓",
-                        fontSize = 11.sp, maxLines = 1)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (viewModel != null) TextButton(onClick = ::openPlateWeight, enabled = interactionsEnabled,
-                    modifier = Modifier.testTag("quick_weigh_plate_${meal.id}")) { Text("Zważ na talerzu", maxLines = 1) }
-                TextButton(onClick = onViewInstructionsClick, enabled = interactionsEnabled,
-                    modifier = Modifier.testTag("quick_cook_recipe_${meal.id}")) { Text("Przepis") }
-                Box {
-                    TextButton(enabled = interactionsEnabled, onClick = { actionsOpen = true },
-                        modifier = Modifier.testTag("meal_options_${meal.id}")) { Text("Więcej ⋮") }
-                    MangoActionsMenu(expanded = actionsOpen, onDismiss = { actionsOpen = false }) {
-                        DropdownMenuItem(text = { Text("Przepis / gotowanie") }, onClick = { actionsOpen = false; onViewInstructionsClick() }, modifier = Modifier.testTag("view_instructions_${meal.id}"))
-                        if (photoRecipe != null) DropdownMenuItem(
-                            text = { Text("Dopasuj zdjęcie potrawy") },
-                            onClick = { actionsOpen = false; showPhotoPicker = true }
-                        )
-                        if (viewModel != null) {
-                            DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
-                            DropdownMenuItem(text = { Text("Zważ na talerzu") }, onClick = {
-                                actionsOpen = false; openPlateWeight()
-                            }, modifier = Modifier.testTag("enter_meal_grams_${meal.id}"))
-                            if (recipe != null) DropdownMenuItem(text = { Text("Waga gotowego dania") }, onClick = { actionsOpen = false; showCookedWeight = true })
-                            DropdownMenuItem(text = { Text("Kopiuj na inny dzień") }, onClick = { actionsOpen = false; copying = true }, modifier = Modifier.testTag("copy_meal_${meal.id}"))
-                            if (recipe != null) DropdownMenuItem(text = { Text("Gotowanie na kilka dni") }, onClick = { actionsOpen = false; batching = true }, modifier = Modifier.testTag("cooked_batch_${meal.id}"))
-                        }
-                        DropdownMenuItem(text = { Text("Edytuj porcje") }, onClick = { actionsOpen = false; onEditServingsClick() })
-                        DropdownMenuItem(text = { Text("Zmień przepis") }, onClick = { actionsOpen = false; onChangeRecipeClick() }, modifier = Modifier.testTag("change_recipe_${meal.id}"))
-                        DropdownMenuItem(text = { Text("Przenieś") }, onClick = { actionsOpen = false; onMoveMealClick() }, modifier = Modifier.testTag("move_meal_${meal.id}"))
-                        DropdownMenuItem(text = { Text("Usuń posiłek") }, onClick = { actionsOpen = false; onRemoveMealClick() }, modifier = Modifier.testTag("remove_meal_${meal.id}"))
-                    }
-                }
-            }
-            }
+
         }
     }
     if (copying && viewModel != null) com.example.ui.components.CopyMealButton(viewModel, meal, showButton = false, onClosed = { copying = false })

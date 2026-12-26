@@ -18,13 +18,15 @@ internal fun SportWatchSyncStatus(
     data: SportsData,
     workouts: List<WorkoutSession>,
     busy: Boolean,
+    showLatestRecord: Boolean = true,
+    onRefresh: (() -> Unit)? = null,
     onLink: (String, String) -> Unit,
 ) {
     val sync = remember(data, workouts) { SportWatchSyncSupport.build(data, workouts) }
     val zone = ZoneId.systemDefault()
     val fmt = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm") }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val latest = sync.latest
+    val latest = sync.latest.takeIf { showLatestRecord }
     // A tap is only a request. Play once when the exact association is in the saved data.
     var requestedLink by remember { mutableStateOf<Pair<String, String>?>(null) }
     val match = sync.target
@@ -50,11 +52,16 @@ internal fun SportWatchSyncStatus(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(sync.lastRead?.let { "Health Connect · odczyt ${it.atZone(zone).format(fmt)}" } ?: "Health Connect",
                     style = MaterialTheme.typography.titleSmall)
-                Text(status, style = MaterialTheme.typography.bodySmall)
+                if (showLatestRecord) Text(status, style = MaterialTheme.typography.bodySmall)
+                else if (sync.lastRead == null) Text("Brak czasu ostatniego odczytu", style = MaterialTheme.typography.bodySmall)
                 if (latest != null && match != null) {
                     SportPlanConfirmation(latest.id, match.title, play = playSavedLink,
                         onPlayed = { requestedLink = null })
                 }
+            }
+            if (onRefresh != null) TextButton(enabled = !busy, onClick = onRefresh,
+                modifier = Modifier.testTag("sport_today_watch_refresh")) {
+                Text(if (busy) "Odczyt…" else "Odśwież")
             }
             if (sync.canLink && latest != null) {
                 TextButton(onClick = { pendingId = latest.id }, enabled = !busy,

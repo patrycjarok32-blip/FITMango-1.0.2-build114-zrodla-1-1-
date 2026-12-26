@@ -118,6 +118,36 @@ class MangoFitFinalUiPolishVerificationTest {
         composeTestRule.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home3_add_meal").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home3_add_water").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_metrics_grid").assertExists()
+        composeTestRule.onNodeWithTag("home3_activity_tile").assertExists()
+        composeTestRule.onNodeWithTag("home3_recovery_tile").assertExists()
+        composeTestRule.onNodeWithTag("home3_creatine_tile").assertExists()
+        composeTestRule.onNodeWithTag("home3_tree_tile").assertExists()
+        val balanceBounds = composeTestRule.onNodeWithTag("home3_calorie_summary").fetchSemanticsNode().boundsInRoot
+        val hydrationBounds = composeTestRule.onNodeWithTag("home3_water_tile").fetchSemanticsNode().boundsInRoot
+        assertTrue(hydrationBounds.left > balanceBounds.left)
+        assertEquals(balanceBounds.top, hydrationBounds.top, 1f)
+        composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("premium6_mango_tree").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("home3_add_drink").performClick()
+        composeTestRule.onNodeWithTag("home_shortcut_drink_form").assertExists()
+        composeTestRule.onNodeWithText("Kawa").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Anuluj").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home_shortcut_drink_form").assertDoesNotExist()
+
+        // Each tile has a direct path to the original complete details without duplicating them on Today.
+        composeTestRule.onNodeWithTag("home3_water_tile").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("add_custom_drink").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_metrics_grid").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_recovery_tile").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("home3_tree_tile").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("premium6_mango_tree").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
+
         composeTestRule.onNodeWithTag("home3_more_actions").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("home_shortcut_MEASUREMENT").performScrollTo().performClick()
         composeTestRule.runOnIdle { assertEquals(1, measurementOpens) }
@@ -130,6 +160,31 @@ class MangoFitFinalUiPolishVerificationTest {
         composeTestRule.onNodeWithTag("home3_add_meal").assertDoesNotExist()
         composeTestRule.onNodeWithTag("home3_back_to_new").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("home3_calorie_summary").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w320dp-h900dp")
+    fun compactDashboardStacksTilesOnNarrowScreen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = DietaViewModel(app)
+        composeTestRule.setContent {
+            DashboardScreen(
+                viewModel = viewModel,
+                onNavigateToAiCoach = {},
+                onNavigateToRecipes = {},
+                onNavigateToMealPlan = {},
+                onNavigateToBarcodeScanner = {},
+                onNavigateToMeasurements = {},
+                onNavigateToDocuments = {}
+            )
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val balance = composeTestRule.onNodeWithTag("home3_calorie_summary").fetchSemanticsNode().boundsInRoot
+        val hydration = composeTestRule.onNodeWithTag("home3_water_tile").fetchSemanticsNode().boundsInRoot
+        assertEquals(balance.left, hydration.left, 1f)
+        assertTrue(hydration.top > balance.top)
+        composeTestRule.onNodeWithTag("home3_add_water").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home3_tree_tile").performScrollTo().assertIsDisplayed()
     }
 
     @Test

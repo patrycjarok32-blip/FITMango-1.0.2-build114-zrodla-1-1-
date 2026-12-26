@@ -45,9 +45,9 @@ class SportTodayUiTest {
         compose.onAllNodesWithTag("sport5_start").assertCountEquals(1)
         compose.onNodeWithTag("sport7_add").assertDoesNotExist()
         compose.onNodeWithText("Dodaj sesję", substring = true).assertDoesNotExist()
-        listOf("STRENGTH", "RUN", "MOBILITY").forEach { glyph ->
-            compose.onNodeWithTag("sport_day_glyph_$glyph", useUnmergedTree = true).assertExists()
-        }
+        compose.onAllNodesWithText("PULL", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Ten tydzień").assertDoesNotExist()
+        compose.onNodeWithText("Historia treningów").assertDoesNotExist()
         compose.onNodeWithTag("sport_today_completion").assertExists()
         compose.onNodeWithText("Rozpocznij trening").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(pull to "pull", primary) }
@@ -121,6 +121,9 @@ class SportTodayUiTest {
             }
         } }
         compose.onNodeWithText("PUSH").assertExists()
+        listOf("STRENGTH", "RUN", "MOBILITY").forEach { glyph ->
+            compose.onNodeWithTag("sport_day_glyph_$glyph", useUnmergedTree = true).assertExists()
+        }
         compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
         compose.onNodeWithTag("sport_plan_day_$nextDay").performClick()
         compose.onNodeWithText("PUSH").assertDoesNotExist()
@@ -187,12 +190,12 @@ class SportTodayUiTest {
             }
         }
         compose.onNodeWithText("Sesje z planu: 1 / 1").assertExists()
-        compose.onNodeWithTag("sport_plan_watch_link_legs").performScrollTo().performClick()
-        compose.onNodeWithTag("sport_plan_watch_confirm").assertIsNotEnabled()
-        compose.onNodeWithTag("sport_plan_watch_option_watch-legs_workout:leg-log").performClick()
-        compose.onNodeWithTag("sport_plan_watch_confirm").performClick()
-        compose.onNodeWithTag("sport_plan_watch_linked_legs").assertExists()
-        compose.onNodeWithTag("sport_plan_watch_link_legs").assertDoesNotExist()
+        compose.onNodeWithTag("sport_watch_link_watch-legs").performScrollTo().performClick()
+        compose.onNodeWithTag("sport_watch_confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("sport_watch_option_workout:leg-log").performClick()
+        compose.onNodeWithTag("sport_watch_confirm").performClick()
+        compose.onNodeWithTag("sport_watch_linked_watch-legs").assertExists()
+        compose.onNodeWithTag("sport_watch_link_watch-legs").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(mapOf(local.id to watch.id), state.value.linkedWorkouts)
             assertEquals(listOf(watch), state.value.history)
@@ -200,4 +203,58 @@ class SportTodayUiTest {
         }
     }
 
+
+    @Test fun todayShowsPlanCardioAndWatchRecordsTogetherWithoutDuplicatingLastSyncRecord() {
+        val day = LocalDate.parse("2026-12-26")
+        val started = day.atTime(14, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val plan = SportPlan(day.toString(), "PULL", false,
+            listOf(PlannedExercise("Wiosłowanie", 3, 10)), sessionId = "pull")
+        val workout = WorkoutSession("pull-log", day.toString(), plan.title, started.toEpochMilli(),
+            listOf(WorkoutEntry("Wiosłowanie", 1, 10, 15.0, true)),
+            ended = started.plusSeconds(2400).toEpochMilli(), effort = 3, plannedSessionId = "pull")
+        val watch = SportSession("row", "Wioślarz", started.plusSeconds(2600).toString(),
+            started.plusSeconds(3200).toString(), "Health Connect",
+            activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE)
+        val data = SportsData(plans = listOf(plan), history = listOf(watch),
+            updated = started.plusSeconds(3400).toEpochMilli())
+        var refreshed = false
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SportTodayDashboard(day, data, listOf(workout), 5500L, {}, {}, {}, {},
+                    onRefresh = { refreshed = true })
+            }
+        } }
+        compose.onNodeWithTag("sport_today_session_pull").assertExists()
+        compose.onNodeWithTag("sport_today_post_strength_cardio").assertExists()
+        compose.onNodeWithTag("sport_recorded_today").assertExists()
+        compose.onNodeWithTag("sport_record_glyph_ROWING", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Wioślarz", substring = true, useUnmergedTree = true)
+            .assertCountEquals(1)
+        compose.onNodeWithTag("sport_sync_link").assertDoesNotExist()
+        compose.onNodeWithText("Historia treningów").assertDoesNotExist()
+        compose.onNodeWithText("Ten tydzień").assertDoesNotExist()
+        compose.onNodeWithTag("sport_today_watch_refresh").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(true, refreshed); assertEquals(listOf(watch), data.history) }
+    }
+
+    @Test fun activeWorkoutFromPreviousDayCanResumeWithoutStartingTodaysPlan() {
+        val today = LocalDate.parse("2026-12-26")
+        val active = WorkoutSession("active", today.minusDays(1).toString(), "PULL", 10,
+            listOf(WorkoutEntry("Wiosłowanie", 1, 10, 15.0, true)), plannedSessionId = "yesterday")
+        val plan = SportPlan(today.toString(), "LEGS", false,
+            listOf(PlannedExercise("Przysiad", 3, 10)), sessionId = "legs")
+        var resumed: WorkoutSession? = null
+        var started = false
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SportTodayDashboard(today, SportsData(plans = listOf(plan)), listOf(active), null, {}, {}, {}, {},
+                    onResume = { resumed = it }, onPrimaryPlan = { _, _ -> started = true })
+            }
+        } }
+        compose.onNodeWithText("Trening w toku · PULL").assertExists()
+        compose.onNodeWithTag("sport_today_session_legs").assertExists()
+        compose.onNodeWithText("Rozpocznij trening").assertDoesNotExist()
+        compose.onNodeWithText("Wróć do treningu").performClick()
+        compose.runOnIdle { assertEquals(active, resumed); assertEquals(false, started) }
+    }
 }

@@ -144,7 +144,7 @@ class MealSatietyTest {
         assertEquals(listOf(explicit), context.withSavedQuantities(listOf(explicit), source, half, listOf(exact)))
     }
 
-    @Test fun nonUpcomingUnexpandedMealStillShowsItsGlycemicEstimate() {
+    @Test fun collapsedMealHidesGlycemicEstimateAndSatietyUntilDetailsOpen() {
         val planned = meal.copy(isCompleted = false)
         val imported = recipe.copy(source = "PDF", ingredients = "50 g płatków owsianych", carbs = 29)
         compose.setContent {
@@ -158,9 +158,13 @@ class MealSatietyTest {
                 )
             }
         }
+        compose.onNodeWithTag("meal_glycemic_context").assertDoesNotExist()
+        compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
+        compose.onNodeWithTag("toggle_meal_details_${meal.id}").performClick()
         compose.onNodeWithTag("meal_glycemic_context").assertExists()
         compose.onNodeWithText("IG: ok. 55").assertExists()
-        compose.onNodeWithTag("automatic_meal_satiety").assertDoesNotExist()
+        compose.onNodeWithTag("toggle_meal_details_${meal.id}").performClick()
+        compose.onNodeWithTag("meal_glycemic_context").assertDoesNotExist()
     }
 
     @Test fun nutrientExplanationsOpenSeparatelyEvenWhenIngredientsAreExpanded() {
@@ -182,8 +186,9 @@ class MealSatietyTest {
                 }
             }
         }
-        compose.onNodeWithTag("meal_glycemic_context").assertExists()
+        compose.onNodeWithTag("meal_glycemic_context").assertDoesNotExist()
         compose.onNodeWithTag("toggle_meal_details_${meal.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("meal_glycemic_context").assertExists()
         compose.onNodeWithText("IG nie wyznacza czasu sytości.").assertDoesNotExist()
         compose.onNodeWithText("Dla tej porcji:", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Pełne dane kalorii i makro").assertDoesNotExist()

@@ -41,6 +41,10 @@ class DailyConvenienceUiTest {
             PlannedMealDetailCard(meal, recipe, emptyList(), "12:00", {}, {}, {}, {}, {}, {},
                 { moved = true }, {}, { eaten = true }, detailDispatcher = Dispatchers.Unconfined)
         } }
+        compose.onNodeWithTag("toggle_eaten_728").assertIsDisplayed()
+        compose.onNodeWithTag("animated_meal_nutrition_728").assertIsDisplayed()
+        compose.onNodeWithTag("decrease_servings_728").assertDoesNotExist()
+        compose.onNodeWithTag("quick_change_recipe_728").assertDoesNotExist()
         compose.onNodeWithTag("expand_meal_actions_728").performClick()
         compose.onNodeWithTag("toggle_eaten_728").assertIsDisplayed()
         compose.onNodeWithTag("move_meal_728").assertDoesNotExist()
