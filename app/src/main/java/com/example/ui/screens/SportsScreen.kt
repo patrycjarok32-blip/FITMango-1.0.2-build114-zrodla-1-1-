@@ -16,7 +16,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -26,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.*
@@ -70,7 +68,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         selectedSessionKey = key
     }
     var selectedCalendarDate by rememberSaveable { mutableStateOf(today.toString()) }
-    var showAddActivity by rememberSaveable { mutableStateOf(false) }
+    var showPlanSessionForm by rememberSaveable { mutableStateOf(false) }
     var showTrainingProfile by rememberSaveable { mutableStateOf(false) }
     var showProgramLibrary by rememberSaveable { mutableStateOf(false) }
     var showExtendedProgress by rememberSaveable { mutableStateOf(false) }
@@ -110,7 +108,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     var editGoal by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableIntStateOf(0) }
     var permissionError by remember { mutableStateOf<String?>(null) }
-    var add by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showDuplicates by rememberSaveable { mutableStateOf(false) }
     fun saved() { feedback++; viewModel.usability.changed() }
@@ -211,6 +208,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 activitySection = if (key == "session") "training" else key
                 if (key == "training" || key == "session") trainingPage = if (key == "session") "session" else "plan"
                 showExtras = false
+                showPlanSessionForm = false
                 showReport = false
             }
         }
@@ -243,9 +241,15 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan") item {
             SportWeekPanel(today, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
-                data, workouts, onSelectDay = { selectedCalendarDate = it.toString() },
-                onOpenDay = { workoutDate = it.toString(); trainingPage = "session" },
-                onAddDay = { workoutDate = it.toString(); showAddActivity = true; trainingPage = "session" })
+                data, workouts, onSelectDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = false },
+                onOpenDay = { workoutDate = it.toString(); showPlanSessionForm = false; trainingPage = "session" },
+                onAddDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = true })
+            if (showPlanSessionForm) SportPlanSessionForm(selectedCalendarDate, busy,
+                onClose = { showPlanSessionForm = false }) { day, title, category, mins, km, description ->
+                sports.addPlannedActivity(day, title, category, mins, km, description) {
+                    saved(); showPlanSessionForm = false
+                }
+            }
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
@@ -330,7 +334,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         if (activitySection == "today") item {
             SportTodayDashboard(today, data, workouts, current.steps,
                 onStart = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString() },
-                onAdd = { activitySection = "training"; trainingPage = "session"; workoutDate = today.toString(); showAddActivity = true },
                 onDay = { day -> selectedCalendarDate = day.toString(); workoutDate = day.toString(); activitySection = "training"; trainingPage = "plan" },
                 onPlan = { activitySection = "training"; trainingPage = "plan" },
                 onRecovery = { activitySection = "recovery" },
@@ -373,7 +376,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Trening • ${workoutDate}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { showAddActivity = true }) { Text("＋ Dodaj sesję") }
             }
             TextButton(onClick = { trainingPage = "plan"; selectedCalendarDate = workoutDate }) { Text("← Wróć do kalendarza") }
         }
@@ -666,66 +668,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     val dayPlans = data.plans.filter { it.date == workoutDate && !it.rest }
                     Text("Plan dnia: ${dayPlans.size} sesji. Wybierz sesję poniżej, aby ją edytować, rozpocząć lub przenieść.",
                         style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { showAddActivity = !showAddActivity }) {
-                        Text(if (showAddActivity) "Zamknij" else "＋ Dodaj kolejną aktywność")
-                    }
-                    if (showAddActivity) {
-                        var extraCategory by rememberSaveable(workoutDate) { mutableStateOf("Cardio") }
-                        var extraTitle by rememberSaveable(workoutDate) { mutableStateOf("Long Run") }
-                        var extraMinutes by rememberSaveable(workoutDate) { mutableStateOf("60") }
-                        var extraDistance by rememberSaveable(workoutDate) { mutableStateOf("9") }
-                        var extraDescription by rememberSaveable(workoutDate) { mutableStateOf("") }
-                        Text("Rodzaj aktywności", style = MaterialTheme.typography.titleSmall)
-                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(listOf("Siłowy", "Cardio", "Wzmacnianie", "Mobilność i stretching", "Inna aktywność")) { kind ->
-                                FilterChip(selected = extraCategory == kind, onClick = { extraCategory = kind },
-                                    label = { Text(kind) })
-                            }
-                        }
-                        Text("Gotowe propozycje", style = MaterialTheme.typography.titleSmall)
-                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(listOf("Long Run", "Easy Run", "Interwały", "HIIT", "Full Body",
-                                "Core", "Stretching", "Mobilność", "PULL", "PUSH", "LEGS")) { name ->
-                                androidx.compose.material3.AssistChip(onClick = {
-                                    extraTitle = name
-                                    extraCategory = when (name) {
-                                        "Long Run", "Easy Run", "Interwały", "HIIT" -> "Cardio"
-                                        "Stretching", "Mobilność" -> "Mobilność i stretching"
-                                        "Core", "Full Body" -> "Wzmacnianie"
-                                        else -> "Siłowy"
-                                    }
-                                    extraMinutes = when (name) {
-                                        "Long Run" -> "60"
-                                        "Stretching", "Mobilność" -> "20"
-                                        else -> "30"
-                                    }
-                                    extraDistance = when (name) {
-                                        "Long Run" -> "9"
-                                        "Easy Run" -> "4"
-                                        else -> ""
-                                    }
-                                }, label = { Text(name) })
-                            }
-                        }
-                        OutlinedTextField(value = extraTitle, onValueChange = { extraTitle = it.take(120) },
-                            label = { Text("Nazwa sesji") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = extraMinutes, onValueChange = { extraMinutes = it },
-                            label = { Text("Czas (minuty)") }, modifier = Modifier.fillMaxWidth())
-                        if (extraCategory == "Cardio") {
-                            OutlinedTextField(value = extraDistance, onValueChange = { extraDistance = it },
-                                label = { Text("Dystans (km, opcjonalnie)") }, modifier = Modifier.fillMaxWidth())
-                        }
-                        OutlinedTextField(value = extraDescription, onValueChange = { extraDescription = it.take(1000) },
-                            label = { Text("Opis (opcjonalnie)") }, modifier = Modifier.fillMaxWidth())
-                        val mins = extraMinutes.toIntOrNull()
-                        val km = if (extraCategory == "Cardio") extraDistance.replace(',', '.').toDoubleOrNull() else null
-                        val validExtra = extraTitle.isNotBlank() && (mins == null && extraMinutes.isBlank() || mins != null && mins in 1..1440) &&
-                            (extraCategory != "Cardio" || extraDistance.isBlank() || km != null && km.isFinite() && km > 0 && km <= 1000)
-                        Button(enabled = validExtra && !busy, onClick = {
-                            sports.addPlannedActivity(workoutDate, extraTitle, extraCategory,
-                                mins, km, extraDescription) { saved(); showAddActivity = false }
-                        }) { Text("Zapisz dodatkową sesję") }
-                    }
                     val chosenSessionKey = selectedSessionKey.takeIf { selectedSessionDate == workoutDate }.orEmpty()
                     val healthDaySessions = ActivityRecoverySupport.daySessions(
                         data, LocalDate.parse(workoutDate))
@@ -1129,7 +1071,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
             }
         } } }
-        if (activitySection == "history") item { Button(onClick = { add = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("sport_add_activity")) { Text("➕  Dodaj wykonaną aktywność") } }
         if (activitySection == "recovery") item {
             Text("🌙  Regeneracja i samopoczucie", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold, color = LeafGreen)
@@ -1162,9 +1103,11 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     Text("${sessionsToday.size} aktywności • ${totalMinutes} minut", style = MaterialTheme.typography.bodyMedium)
                     if (sessionsToday.isEmpty()) Text("Brak zapisanych aktywności na ten dzień.")
                     sessionsToday.forEach { session ->
-                        val mins = java.time.Duration.between(Instant.parse(session.start), Instant.parse(session.end)).toMinutes()
-                        Text("${sportActivityIcon(session.title)} ${session.title} • ${mins} min • Health Connect / dziennik",
-                            style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SportBadge(sportRecordGlyph(session), diameter = 28.dp)
+                            Text(listOf(SportSessionPresentation.label(session), SportRecordDisplay.metrics(session)).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     Text("Health Connect i wpisy ręczne są pokazywane razem, bez powtórzeń.",
                         style = MaterialTheme.typography.labelSmall)
@@ -1181,13 +1124,12 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             if (ActivityRecoverySupport.manual(session)) TextButton(enabled = !busy, onClick = { sports.removeActivity(session.id, ::saved) }) { Text("Usuń ręczne powtórzenie") }
         }
         if (activitySection == "history" && showHistory) {
-            if (visible.isEmpty()) item { Text("Brak zapisanych treningów z ostatnich 30 dni. Możesz dodać aktywność ręcznie lub odświeżyć Health Connect.") }
+            if (visible.isEmpty()) item { Text("Brak zapisanych treningów z ostatnich 30 dni. Sprawdź synchronizację Health Connect.") }
             items(visible, key = { it.id }) { session ->
                 MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                     SportRecordHeading(session, time = sportTime(Instant.parse(session.start).toEpochMilli()))
                     if (ActivityRecoverySupport.manual(session)) {
                         Row {
-                            TextButton(enabled = !busy, onClick = { sports.copyActivity(session.id, today.toString(), ::saved) }) { Text("Kopiuj na dziś") }
                             TextButton(enabled = !busy, onClick = { sports.removeActivity(session.id, ::saved) }) { Text("Usuń wpis ręczny") }
                         }
                     }
@@ -1196,9 +1138,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         }
     }
-    if (add) AddActivitySheet(today, busy, message, onDismiss = { add = false }, onSave = { d, t, m, title, type ->
-        sports.addActivity(d, t, m, title, type) { saved(); add = false }
-    })
 }
 
 @Composable
@@ -1206,37 +1145,6 @@ fun SportsHistoryControls(busy: Boolean, onPermissions: () -> Unit, onRefresh: (
     Row {
         TextButton(enabled = !busy, onClick = onPermissions, modifier = Modifier.testTag("sport_permissions")) { Text("Połącz / uprawnienia") }
         TextButton(enabled = !busy, onClick = onRefresh, modifier = Modifier.testTag("sport_refresh")) { Text(if (busy) "Odczyt…" else "Odśwież") }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddActivitySheet(today: LocalDate, busy: Boolean, message: String?, onDismiss: () -> Unit,
-    onSave: (String, String, Int, String, Int) -> Unit) {
-    val initial = remember { java.time.ZonedDateTime.now().minusMinutes(30).withSecond(0).withNano(0) }
-    var date by rememberSaveable { mutableStateOf(initial.toLocalDate().toString()) }
-    var time by rememberSaveable { mutableStateOf(initial.toLocalTime().toString()) }
-    var minutes by rememberSaveable { mutableStateOf("30") }
-    var kind by rememberSaveable { mutableIntStateOf(0) }
-    val types = listOf("Siłowy" to ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, "Cardio" to ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT, "Wzmacnianie" to ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT, "Mobilność i stretching" to ExerciseSessionRecord.EXERCISE_TYPE_YOGA, "Trening z filmem" to ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT, "Spacer" to ExerciseSessionRecord.EXERCISE_TYPE_WALKING, "Bieganie" to ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
-        "Rower" to ExerciseSessionRecord.EXERCISE_TYPE_BIKING, "Pływanie" to ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
-        "Joga" to ExerciseSessionRecord.EXERCISE_TYPE_YOGA, "Inna aktywność" to ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT)
-    val valid = minutes.toIntOrNull()?.let { it in 1..1440 } == true && runCatching { LocalDate.parse(date) <= today && java.time.LocalTime.parse(time).second == 0 }.getOrDefault(false)
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
-        LazyColumn(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
-            item { Text("Dziennik Treningowy 3.0 • dodaj aktywność", style = MaterialTheme.typography.titleLarge); Text("Możesz zapisać kilka różnych aktywności tego samego dnia. Każda ma osobny czas i typ. Zapis lokalny, bez szacowania kalorii i bez wysyłania do Health Connect.") }
-            item { PlanDateSelector(date, { if (!busy) date = it }, "manual_activity", showDays = false); Text("Data: $date") }
-            item { androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(types.size) { index -> FilterChip(selected = kind == index, enabled = !busy, onClick = { kind = index }, label = { Text(types[index].first) }) }
-            } }
-            item { OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text("Początek HH:mm") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(value = minutes, onValueChange = { minutes = it }, label = { Text("Czas trwania w minutach") }, enabled = !busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()) }
-            message?.let { item { Text(it, color = GoldAccent) } }
-            item { Button(enabled = valid && !busy, onClick = { onSave(date, time, minutes.toInt(), types[kind].first, types[kind].second) },
-                modifier = Modifier.fillMaxWidth().testTag("save_manual_activity")) { Text(if (busy) "Zapisywanie…" else "Zapisz aktywność") } }
-            item { TextButton(enabled = !busy, onClick = onDismiss) { Text("Anuluj") } }
-        }
     }
 }
 
@@ -1314,23 +1222,6 @@ private fun FreshMangoSportSection(emoji: String, title: String, description: St
                     color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
-    }
-}
-
-/** Decorative activity icons only; source workout records and deduplication remain unchanged. */
-private fun sportActivityIcon(title: String): String {
-    val name = title.lowercase(java.util.Locale.ROOT)
-    return when {
-        "siłow" in name || "strength" in name || "weight" in name -> "🏋️"
-        "bieżni" in name || "treadmill" in name -> "🏃"
-        "spacer" in name || "walk" in name -> "🚶"
-        "bieg" in name || "running" in name -> "🏃"
-        "rower" in name || "cycling" in name || "biking" in name -> "🚴"
-        "joga" in name || "yoga" in name -> "🧘"
-        "pływ" in name || "swim" in name -> "🏊"
-        "pilates" in name -> "🤸"
-        "taniec" in name || "dance" in name -> "💃"
-        else -> "💪"
     }
 }
 

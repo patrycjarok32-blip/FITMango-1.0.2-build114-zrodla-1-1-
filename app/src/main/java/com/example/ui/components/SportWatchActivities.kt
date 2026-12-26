@@ -44,9 +44,10 @@ internal fun SportWatchActivities(
                 Duration.between(Instant.parse(it.start), Instant.parse(it.end)).toMinutes().coerceAtLeast(0)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SportClaySticker(SportClayArt.WATCH)
+                SportBadge(SportGlyph.WATCH, diameter = 38.dp, modifier = Modifier.testTag("sport_watch_header_glyph"))
                 Column(Modifier.weight(1f)) {
-                    Text("Aktywności z zegarka i dziennika", style = MaterialTheme.typography.titleSmall)
+                    Text(if (records.any(ActivityRecoverySupport::manual)) "Aktywności z zegarka i dziennika" else "Aktywności z zegarka",
+                        style = MaterialTheme.typography.titleSmall)
                     Text("${records.size} aktywności • $minutes min", style = MaterialTheme.typography.bodyMedium)
                 }
             }

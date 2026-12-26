@@ -43,6 +43,8 @@ class SportTodayUiTest {
             }
         }
         compose.onAllNodesWithTag("sport5_start").assertCountEquals(1)
+        compose.onNodeWithTag("sport7_add").assertDoesNotExist()
+        compose.onNodeWithText("Dodaj sesję", substring = true).assertDoesNotExist()
         listOf("STRENGTH", "RUN", "MOBILITY").forEach { glyph ->
             compose.onNodeWithTag("sport_day_glyph_$glyph", useUnmergedTree = true).assertExists()
         }
@@ -125,13 +127,41 @@ class SportTodayUiTest {
         compose.onNodeWithText("Bieg spokojny").assertExists()
         compose.onNodeWithText("Stretching").assertExists()
         compose.onNodeWithText("Otwórz dzień").performScrollTo().performClick()
-        compose.onNodeWithTag("add_training_day_$nextDay").performScrollTo().performClick()
+        compose.onNodeWithTag("add_training_day_$nextDay").assertTextContains("Zaplanuj sesję").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(nextDay, opened); assertEquals(nextDay, added) }
         compose.onNodeWithTag("sport_week_next").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(nextDay.plusWeeks(1), selected.value) }
         compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
         compose.onNodeWithText("Do dziś").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(today, selected.value) }
+    }
+
+    @Test fun emptyTodayOpensPlanRatherThanManualActivityForm() {
+        val date = LocalDate.parse("2026-12-26")
+        var openedPlan = false
+        compose.setContent { MojaDietaAiTheme {
+            SportTodayDashboard(date, SportsData(), emptyList(), null, {}, { openedPlan = true }, {}, {})
+        } }
+        compose.onNodeWithText("Zobacz plan").assertExists().performClick()
+        compose.onNodeWithTag("sport7_add").assertDoesNotExist()
+        compose.onNodeWithTag("sport_plan_session_form").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(true, openedPlan) }
+    }
+
+    @Test fun planFormSavesOnlyAnExplicitPlannedSessionForTheSelectedDate() {
+        val date = "2026-12-28"
+        var saved: List<Any?>? = null
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.example.ui.components.SportPlanSessionForm(date, false, {}) { d, title, category, minutes, km, description ->
+                    saved = listOf(d, title, category, minutes, km, description)
+                }
+            }
+        } }
+        compose.onNodeWithTag("sport_plan_session_form").assertExists()
+        compose.runOnIdle { assertEquals(null, saved) }
+        compose.onNodeWithTag("sport_plan_session_save").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(date, "Long Run", "Cardio", 60, 9.0, ""), saved) }
     }
 
     @Test fun completedLegsCardLinksExactWatchRecordWithExplicitChoice() {

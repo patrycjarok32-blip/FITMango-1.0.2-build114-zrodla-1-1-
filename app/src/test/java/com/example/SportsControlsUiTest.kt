@@ -123,6 +123,31 @@ class SportsControlsUiTest {
         compose.runOnIdle { org.junit.Assert.assertEquals(listOf(record), data.value.history) }
     }
 
+    @Test fun watchCardUsesRowerStrengthAndTreadmillIconsWithoutManualLogging() {
+        val start = java.time.Instant.parse("2026-12-26T14:00:00Z")
+        val base = com.example.viewmodel.SportSession("row", "Wioślarz",
+            start.toString(), start.plusSeconds(600).toString(), "Health Connect",
+            activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE)
+        val records = listOf(base,
+            base.copy(id = "strength", title = "Trening siłowy",
+                activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING),
+            base.copy(id = "belt", title = "Bieg na bieżni",
+                activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL))
+        val data = com.example.viewmodel.SportsData(history = records)
+        compose.setContent { MojaDietaAiTheme {
+            com.example.ui.components.SportWatchActivities(records, data, emptyList(), false) { _, _ -> }
+        } }
+        compose.onNodeWithText("Aktywności z zegarka").assertExists()
+        compose.onNodeWithTag("sport_watch_header_glyph", useUnmergedTree = true).assertExists()
+        listOf("ROWING", "STRENGTH", "TREADMILL").forEach { glyph ->
+            compose.onNodeWithTag("sport_record_glyph_$glyph", useUnmergedTree = true).assertExists()
+        }
+        compose.onNodeWithTag("sport_record_glyph_CARDIO", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Dodaj wykonaną aktywność").assertDoesNotExist()
+        compose.onNodeWithTag("sport_watch_link_row").assertExists()
+        compose.runOnIdle { org.junit.Assert.assertEquals(records, data.history) }
+    }
+
     @get:Rule val compose = createComposeRule()
     @Test fun activityGoalAndTimerActionsRemainVisibleWithoutAnimationLoops() {
         ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("FITMangoRestTimer", 0).edit().clear().commit()

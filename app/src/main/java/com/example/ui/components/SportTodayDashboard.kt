@@ -26,7 +26,7 @@ import java.util.Locale
 fun SportTodayDashboard(today: LocalDate, data: SportsData,
     workouts: List<WorkoutSession>, resolvedSteps: Long?,
     onStart: () -> Unit, onPlan: () -> Unit, onRecovery: () -> Unit, onHistory: () -> Unit,
-    onAdd: () -> Unit = onPlan, onDay: (LocalDate) -> Unit = { onPlan() },
+    onDay: (LocalDate) -> Unit = { onPlan() },
     busy: Boolean = false,
     onPrimaryPlan: (SportPlan, String) -> Unit = { _, _ -> onStart() },
     onOpenSession: (String) -> Unit = { onStart() },
@@ -77,8 +77,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                             when {
                                 active != null -> onResume(active)
                                 next != null -> onPrimaryPlan(next.plan, next.key)
-                                summary.sessions.isNotEmpty() || summary.isRestDay -> onPlan()
-                                else -> onAdd()
+                                else -> onPlan()
                             }
                         },
                         enabled = !busy,
@@ -88,8 +87,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                             active != null -> "Wróć do treningu"
                             next?.plan?.exercises?.isNotEmpty() == true -> "Rozpocznij trening"
                             next != null -> "Otwórz sesję"
-                            summary.sessions.isNotEmpty() || summary.isRestDay -> "Zobacz plan"
-                            else -> "Dodaj sesję"
+                            else -> "Zobacz plan"
                         })
                     }
                 }
@@ -121,11 +119,6 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     modifier = Modifier.fillMaxWidth().testTag("sport_today_completion"))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (active != null || summary.sessions.isNotEmpty() || summary.isRestDay) {
-                    OutlinedButton(onClick = onAdd, enabled = !busy,
-                        modifier = Modifier.weight(1f).testTag("sport7_add"),
-                        contentPadding = PaddingValues(horizontal = 6.dp)) { Text("＋ Dodaj sesję") }
-                }
                 OutlinedButton(onClick = onRecovery, modifier = Modifier.weight(1f).testTag("sport_today_recovery"),
                     contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Regeneracja") }
             }
@@ -278,7 +271,7 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                 OutlinedButton(onClick = { onOpenDay(selectedDay) }, modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Otwórz dzień") }
                 Button(onClick = { onAddDay(selectedDay) }, modifier = Modifier.weight(1f).testTag("add_training_day_${selectedDay}"),
-                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("＋ Dodaj sesję") }
+                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Zaplanuj sesję") }
             }
         }
     }

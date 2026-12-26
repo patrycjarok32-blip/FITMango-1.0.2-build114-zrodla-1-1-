@@ -27,12 +27,12 @@ private val recordTime = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 internal fun SportRecordHeading(record: SportSession, time: String? = null) {
-    val kind = SportRecordDisplay.kind(record)
+    val glyph = sportRecordGlyph(record)
     val manual = ActivityRecoverySupport.manual(record)
     val source = when {
         manual -> "Wpis ręczny"
-        kind == TodaySessionKind.RUN -> "Bieg z zegarka"
-        kind == TodaySessionKind.TREADMILL -> "Bieżnia z zegarka"
+        glyph == SportGlyph.RUN -> "Bieg z zegarka"
+        glyph == SportGlyph.TREADMILL -> "Bieżnia z zegarka"
         else -> "Z zegarka"
     }
     val clock = time ?: runCatching {
@@ -41,9 +41,9 @@ internal fun SportRecordHeading(record: SportSession, time: String? = null) {
     val metrics = SportRecordDisplay.metrics(record)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        SportBadge(sportGlyph(kind), diameter = 38.dp,
-            modifier = Modifier.testTag("sport_record_glyph_${kind.name}").semantics {
-                contentDescription = kind.label
+        SportBadge(glyph, diameter = 38.dp,
+            modifier = Modifier.testTag("sport_record_glyph_${glyph.name}").semantics {
+                contentDescription = sportRecordGlyphLabel(glyph, record)
             })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(SportSessionPresentation.label(record), style = MaterialTheme.typography.titleSmall)
