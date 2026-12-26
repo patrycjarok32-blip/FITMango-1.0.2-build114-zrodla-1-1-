@@ -8,7 +8,8 @@ import java.util.UUID
 data class VideoWorkout(val id: String, val day: Int, val title: String, val minutes: Int,
     val category: String, val url: String, val completedAt: Long = 0)
 data class VideoChallenge(val id: String, val title: String, val days: Int,
-    val workouts: List<VideoWorkout>, val startedOn: String = "")
+    val workouts: List<VideoWorkout>, val startedOn: String = "",
+    val restDays: Set<Int> = emptySet(), val sourceTemplateId: String = "")
 
 object VideoChallengeStore {
     private const val KEY = "video_challenges_v1"
@@ -17,7 +18,8 @@ object VideoChallengeStore {
         challenges.forEach { c ->
             require(c.id.isNotBlank() && c.title.length in 1..120 && c.days in 1..365 &&
                 (c.startedOn.isBlank() || runCatching { java.time.LocalDate.parse(c.startedOn) }.isSuccess) &&
-                c.workouts.size <= 1000)
+                c.workouts.size <= 1000 && c.sourceTemplateId.length <= 200 &&
+                c.restDays.all { it in 1..c.days } && c.workouts.none { it.day in c.restDays })
             require(c.workouts.map { it.id }.distinct().size == c.workouts.size)
             c.workouts.forEach { w ->
                 require(w.id.isNotBlank() && w.day in 1..c.days && w.title.length in 1..120 &&
@@ -43,7 +45,9 @@ object VideoChallengeStore {
                     VideoWorkout(w.getString("id"), w.getInt("day"), w.getString("title"),
                         w.getInt("minutes"), w.optString("category", "Inne"),
                         w.optString("url", ""), w.optLong("completedAt", 0))
-                } }, c.optString("startedOn", ""))
+                } }, c.optString("startedOn", ""),
+                c.optJSONArray("restDays")?.let { days -> (0 until days.length()).map { days.getInt(it) }.toSet() }.orEmpty(),
+                c.optString("sourceTemplateId", ""))
         }.also(::validate)
     }
     fun read(context: Context): List<VideoChallenge> = parse(context.getSharedPreferences("FITMangoUsability", 0).getString(KEY, "[]") ?: "[]")
@@ -53,6 +57,8 @@ object VideoChallengeStore {
         challenges.forEach { c ->
             a.put(JSONObject().put("id", c.id).put("title", c.title).put("days", c.days)
                 .put("startedOn", c.startedOn)
+                .put("restDays", JSONArray(c.restDays.sorted()))
+                .put("sourceTemplateId", c.sourceTemplateId)
                 .put("workouts", JSONArray().also { list -> c.workouts.forEach { w ->
                     list.put(JSONObject().put("id", w.id).put("day", w.day).put("title", w.title)
                         .put("minutes", w.minutes).put("category", w.category)
@@ -81,7 +87,11 @@ object VideoChallengeStore {
                     w.copy(id = UUID.randomUUID().toString(),
                         day = (toWeek - 1) * 7 + (w.day - 1) % 7 + 1, completedAt = 0)
                 }
-                c.copy(workouts = c.workouts.filterNot { (it.day - 1) / 7 + 1 == toWeek } + copied)
+                val copiedRests = c.restDays.filter { (it - 1) / 7 + 1 == fromWeek }.map {
+                    (toWeek - 1) * 7 + (it - 1) % 7 + 1
+                }
+                c.copy(workouts = c.workouts.filterNot { (it.day - 1) / 7 + 1 == toWeek } + copied,
+                    restDays = c.restDays.filterNot { (it - 1) / 7 + 1 == toWeek }.toSet() + copiedRests)
             }
         }
 }

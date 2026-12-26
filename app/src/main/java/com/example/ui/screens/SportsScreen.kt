@@ -276,13 +276,23 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             SportWeekPanel(today, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
                 data, workouts, onSelectDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = false },
                 onOpenDay = { workoutDate = it.toString(); showPlanSessionForm = false; trainingPage = "session" },
-                onAddDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = true })
+                onAddDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = true },
+                videoChallenges = videoChallenges, busy = busy,
+                onToggleVideo = { id, workout -> sports.toggleVideoWorkout(id, workout) { saved() } },
+                onSaveVideoLink = { id, workout, url, done -> sports.setVideoWorkoutLink(id, workout, url) { done(); saved() } })
             if (showPlanSessionForm) SportPlanSessionForm(selectedCalendarDate, busy,
                 onClose = { showPlanSessionForm = false }) { day, title, category, mins, km, description ->
                 sports.addPlannedActivity(day, title, category, mins, km, description) {
                     saved(); showPlanSessionForm = false
                 }
             }
+        }
+        if (activitySection == "training" && trainingPage == "plan") item(key = "video_plan_import") {
+            VideoPlanImportCard(videoChallenges, today, busy,
+                onSave = { template, done -> sports.saveVideoPlanTemplate(template) { done(); saved() } },
+                onStart = { id, date, done -> sports.startVideoPlanCopy(id, date) {
+                    done(); saved(); selectedCalendarDate = date.toString()
+                } })
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
@@ -401,7 +411,10 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 },
                 onUnlinkActivity = { key -> sports.unlinkRecordedActivity(key) { saved() } },
                 onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } },
-                onRefresh = { sports.refresh { viewModel.usability.changed() } })
+                onRefresh = { sports.refresh { viewModel.usability.changed() } },
+                videoChallenges = videoChallenges,
+                onToggleVideo = { id, workout -> sports.toggleVideoWorkout(id, workout) { saved() } },
+                onSaveVideoLink = { id, workout, url, done -> sports.setVideoWorkoutLink(id, workout, url) { done(); saved() } })
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
             FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
@@ -415,6 +428,12 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 if (workoutDate == today.toString()) activitySection = "today"
                 else { trainingPage = "plan"; selectedCalendarDate = workoutDate }
             }) { Text(if (workoutDate == today.toString()) "← Dzisiaj" else "← Wróć do kalendarza") }
+        }
+        if (activitySection == "training" && trainingPage == "session") item(key = "video_plan_selected_session_day") {
+            val selectedDay = runCatching { LocalDate.parse(workoutDate) }.getOrDefault(today)
+            VideoPlanDayCard(videoChallenges, selectedDay, today, busy,
+                onToggle = { id, workout -> sports.toggleVideoWorkout(id, workout) { saved() } },
+                onSaveLink = { id, workout, url, done -> sports.setVideoWorkoutLink(id, workout, url) { done(); saved() } })
         }
         if (activitySection == "history") item {
             Text("Historia aktywności", style = MaterialTheme.typography.titleLarge)

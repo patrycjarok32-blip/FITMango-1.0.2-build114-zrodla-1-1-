@@ -33,7 +33,11 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     onResume: (WorkoutSession) -> Unit = { onStart() },
     onUnlinkActivity: ((String) -> Unit)? = null,
     onLinkActivity: (String, String) -> Unit = { _, _ -> },
-    onRefresh: (() -> Unit)? = null) {
+    onRefresh: (() -> Unit)? = null,
+    videoChallenges: List<VideoChallenge> = emptyList(),
+    onToggleVideo: (String, String) -> Unit = { _, _ -> },
+    onSaveVideoLink: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> }) {
+    val videoDay = remember(today, videoChallenges) { VideoPlanImport.day(videoChallenges, today) }
     val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
     val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
     val recordedToday = remember(data, today) { ActivityRecoverySupport.daySessions(data, today) }
@@ -67,7 +71,9 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
                 if (restOnly) SportRestDayArt()
                 if (summary.sessions.isEmpty()) {
-                    if (!restOnly) Text("Brak zaplanowanej sesji", style = MaterialTheme.typography.bodyMedium)
+                    if (!restOnly) Text(if (videoDay.workouts.isNotEmpty()) "Sesje wideo znajdziesz poniżej" else
+                        if (videoDay.restPlans.isNotEmpty()) "Dziś odpoczynek w planie wideo" else "Brak zaplanowanej sesji",
+                        style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = onPlan, enabled = !busy,
                         modifier = Modifier.fillMaxWidth().then(if (active == null) Modifier.testTag("sport5_start") else Modifier)) {
                         Text("Zobacz plan")
@@ -129,6 +135,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
             }
         }
+        VideoPlanDayCard(videoChallenges, today, today, busy, onToggleVideo, onSaveVideoLink)
         // Optional preparation for the next pending session; never a scheduled/logged activity.
         if (active == null && next != null) SportWarmupGuide(next.plan, busy)
         val lighterWeek = remember(today, data, workouts) { SportRecoveryAssessment.lighterWeek(data, today, workouts) }
@@ -212,9 +219,13 @@ internal fun SportSectionNavigation(selected: String, onSelect: (String) -> Unit
 
 @Composable
 internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: SportsData, workouts: List<WorkoutSession>,
-    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit, onAddDay: (LocalDate) -> Unit) {
+    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit, onAddDay: (LocalDate) -> Unit,
+    videoChallenges: List<VideoChallenge> = emptyList(), busy: Boolean = false,
+    onToggleVideo: (String, String) -> Unit = { _, _ -> },
+    onSaveVideoLink: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> }) {
     val weekStart = selectedDay.minusDays((selectedDay.dayOfWeek.value - 1).toLong())
     val dayPlans = data.plans.filter { it.date == selectedDay.toString() }
+    val selectedVideoDay = remember(selectedDay, videoChallenges) { VideoPlanImport.day(videoChallenges, selectedDay) }
     val recordedActivities = ActivityRecoverySupport.daySessions(data, selectedDay)
     val confirmed = dayPlans.count { PlannedActivityMatching.match(it, data) != null }
     val fmt = DateTimeFormatter.ofPattern("dd.MM")
@@ -244,6 +255,11 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                             Text(listOf("Pn","Wt","Śr","Cz","Pt","So","Nd")[offset], style = MaterialTheme.typography.labelSmall)
                             Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
                             SportCalendarGlyphs(plans)
+                            val video = VideoPlanImport.day(videoChallenges, day)
+                            if (video.workouts.isNotEmpty()) Text("🎬 ${video.workouts.size}",
+                                style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("video_plan_week_$day"))
+                            else if (video.restPlans.isNotEmpty()) Text("🌿",
+                                style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("video_plan_rest_$day"))
                         }
                     }
                 }
@@ -253,7 +269,8 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (selectedDay != today) TextButton(onClick = { onSelectDay(today) }) { Text("Do dziś") }
             }
-            if (dayPlans.isEmpty()) Text("Brak zaplanowanych treningów", style = MaterialTheme.typography.bodyMedium)
+            if (dayPlans.isEmpty() && selectedVideoDay.workouts.isEmpty() && selectedVideoDay.restPlans.isEmpty())
+                Text("Brak zaplanowanych treningów", style = MaterialTheme.typography.bodyMedium)
             dayPlans.forEach { plan ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)), diameter = 24.dp)
@@ -265,6 +282,7 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                     }
                 }
             }
+            VideoPlanDayCard(videoChallenges, selectedDay, today, busy, onToggleVideo, onSaveVideoLink)
             if (recordedActivities.isNotEmpty()) Text("Z dziennika / zegarka: ${recordedActivities.size} • powiązane z planem: $confirmed",
                 style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

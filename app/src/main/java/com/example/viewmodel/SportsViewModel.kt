@@ -52,8 +52,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     val videoChallenges = _videoChallenges.asStateFlow()
     init { loadVideoChallenges() }
     private fun loadVideoChallenges() { viewModelScope.launch(Dispatchers.IO) {
-        runCatching { VideoChallengeStore.read(getApplication<Application>()) }
-            .onSuccess { _videoChallenges.value = it }
+        runCatching { PersonalDataGate.mutex.withLock {
+            _videoChallenges.value = VideoChallengeStore.read(getApplication<Application>())
+        } }
             .onFailure { _message.value = "Nie udało się odczytać wyzwań wideo." }
     } }
     private fun editVideoChallenges(change: (List<VideoChallenge>) -> List<VideoChallenge>, onSaved: () -> Unit = {}, celebrateCompletion: Boolean = false) {
@@ -82,6 +83,18 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             finally { _busy.value = false }
         }
     }
+    internal fun saveVideoPlanTemplate(template: VideoChallenge, done: () -> Unit = {}) =
+        editVideoChallenges({ items -> VideoPlanImport.addTemplate(items, template) }, done)
+    internal fun startVideoPlanCopy(id: String, start: java.time.LocalDate, done: () -> Unit = {}) =
+        editVideoChallenges({ items -> VideoPlanImport.startCopy(items, id, start, java.time.LocalDate.now()) }, done)
+    internal fun setVideoWorkoutLink(challengeId: String, workoutId: String, raw: String, done: () -> Unit = {}) =
+        editVideoChallenges({ items ->
+            val url = VideoPlanImport.canonicalUrl(raw) ?: throw IllegalArgumentException("Podaj prawidłowy link do filmu YouTube.")
+            require(items.any { c -> c.id == challengeId && c.workouts.any { it.id == workoutId } })
+            items.map { c -> if (c.id != challengeId) c else c.copy(workouts = c.workouts.map { w ->
+                if (w.id == workoutId) w.copy(url = url) else w
+            }) }
+        }, done)
     fun addVideoChallenge(title: String, weeks: Int, done: () -> Unit = {}) =
         editVideoChallenges({ VideoChallengeStore.addChallenge(it, title, weeks) }, done)
     fun duplicateVideoChallenge(id: String, done: () -> Unit = {}) =
