@@ -20,7 +20,8 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     val healthUpdated: Long = 0, val readNote: String = "",
     val linkedActivities: Map<String, String> = emptyMap(),
     val linkedWorkouts: Map<String, String> = emptyMap(),
-    val permanentSetCounts: List<PermanentSetCount> = emptyList())
+    val permanentSetCounts: List<PermanentSetCount> = emptyList(),
+    val availableExerciseLoads: Map<String, List<Double>> = emptyMap())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -244,6 +245,9 @@ object SportsSupport {
         .put("permanentSetCounts", JSONArray().also { a -> data.permanentSetCounts.forEach { rule ->
             a.put(JSONObject().put("title", rule.title).put("names", JSONArray(rule.exerciseNames))
                 .put("reps", JSONArray(rule.repetitions)).put("index", rule.exerciseIndex).put("sets", rule.sets)) } })
+        .put("availableExerciseLoads", JSONObject().also { obj -> data.availableExerciseLoads.forEach { (name, loads) ->
+            obj.put(name, JSONArray(loads))
+        } })
         .put("daily", JSONArray().also { a -> data.daily.forEach { d -> a.put(JSONObject().put("date", d.date)
             .put("steps", d.steps ?: JSONObject.NULL).put("sleep", d.sleepMinutes ?: JSONObject.NULL)
             .put("sleepEstimated", d.sleepEstimated).put("sources", d.sources).put("readAt", d.readAt)) } })
@@ -285,7 +289,18 @@ object SportsSupport {
                 val names = rule.getJSONArray("names"); val reps = rule.getJSONArray("reps")
                 PermanentSetCount(rule.getString("title"), (0 until names.length()).map { names.getString(it) },
                     (0 until reps.length()).map { reps.getInt(it) }, rule.getInt("index"), rule.getInt("sets"))
-            })
+            }, json.optJSONObject("availableExerciseLoads")?.let { obj ->
+                obj.keys().asSequence().associateWith { name ->
+                    val values = obj.getJSONArray(name)
+                    require(values.length() <= AvailableStrengthLoads.MAX_LOADS)
+                    (0 until values.length()).map { values.getDouble(it) }
+                }
+            } ?: emptyMap())
+        require(data.availableExerciseLoads.size <= 5000)
+        data.availableExerciseLoads.forEach { (name, loads) ->
+            require(name.length in 1..120 && name == AvailableStrengthLoads.key(name) && loads.isNotEmpty() &&
+                AvailableStrengthLoads.normalize(loads) == loads)
+        }
         require(data.permanentSetCounts.size <= 5000 &&
             data.permanentSetCounts.map { it.copy(sets = 1) }.distinct().size == data.permanentSetCounts.size)
         data.permanentSetCounts.forEach { rule ->

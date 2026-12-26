@@ -53,7 +53,7 @@ internal object WorkoutSmallSuccessSupport {
         }
         if (previous.isEmpty()) return null
 
-        val higherLoad = done.mapNotNull { entry ->
+        val higherLoad = done.filterNot { WorkoutCompletionSupport.timed(it.exercise) }.mapNotNull { entry ->
             val same = previous.filter { it.exercise.equals(entry.exercise.trim(), ignoreCase = true) && it.reps == entry.reps }
             val last = same.maxOfOrNull { it.date } ?: return@mapNotNull null
             val before = same.filter { it.date == last }.maxOf { it.hundredthsKg }

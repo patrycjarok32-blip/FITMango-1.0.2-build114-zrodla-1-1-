@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.*
 import com.example.viewmodel.ActivityRecoverySupport
 import com.example.viewmodel.SportsData
+import com.example.viewmodel.SportRecoveryAssessment
+import com.example.viewmodel.WorkoutSession
 import com.example.viewmodel.SportsSupport
 import java.time.Instant
 import java.time.LocalDate
@@ -26,7 +28,8 @@ import java.time.ZoneId
  * No parallel tracking, new persistence format, or calorie adjustments.
  */
 @Composable
-fun SportWellnessCards(data: SportsData, today: LocalDate) {
+fun SportWellnessCards(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList()) {
+    val lighterWeek = remember(data, today, workouts) { SportRecoveryAssessment.lighterWeek(data, today, workouts) }
     val plannedRest = data.plans.filter { it.rest && it.date >= today.toString() &&
         it.date <= today.plusDays(7).toString() }.sortedBy { it.date }
     val latest = data.recovery.filter { it.date <= today.toString() }
@@ -43,10 +46,15 @@ fun SportWellnessCards(data: SportsData, today: LocalDate) {
             } else {
                 Text("Ostatni wpis: ${latest.date} • energia ${latest.energy}/5 • zmęczenie ${latest.fatigue}/5",
                     style = MaterialTheme.typography.bodySmall)
-                if (latest.date == today.toString() && (latest.energy <= 2 || latest.fatigue >= 4)) {
+                if (lighterWeek == null && latest.date == today.toString() && (latest.energy <= 2 || latest.fatigue >= 4)) {
                     Text("Zgłaszasz niską energię lub duże zmęczenie. Rozważ lżejszą aktywność i odpoczynek.",
                         color = WaterAccent, style = MaterialTheme.typography.bodySmall)
                 }
+            }
+            if (lighterWeek != null) {
+                Text(lighterWeek.evidence, style = MaterialTheme.typography.bodySmall)
+                Text(lighterWeek.advice, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("sport_recovery_lighter_week"))
             }
             Text("To wskazówki oparte na wpisach, nie diagnoza ani automatyczna zmiana planu.",
                 style = MaterialTheme.typography.labelSmall)

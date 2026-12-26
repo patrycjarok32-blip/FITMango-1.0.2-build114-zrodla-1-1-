@@ -5,7 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class WorkoutEntry(val exercise: String, val number: Int, val reps: Int, val kg: Double, val done: Boolean)
+data class WorkoutEntry(val exercise: String, val number: Int, val reps: Int, val kg: Double, val done: Boolean,
+    /** Self-reported repetitions remaining at the end of a completed set; 5 means 5+. */
+    val rir: Int? = null)
 data class WorkoutSession(val id: String, val date: String, val title: String, val started: Long,
     val entries: List<WorkoutEntry>, val ended: Long = 0L, val effort: Int = 0,
     val pausedAt: Long = 0L, val pausedMillis: Long = 0L, val plannedSessionId: String = "")
@@ -19,14 +21,20 @@ object WorkoutSessionStore {
         .put("plannedSessionId", s.plannedSessionId)
         .put("entries", JSONArray().also { a -> s.entries.forEach { e ->
             a.put(JSONObject().put("exercise", e.exercise).put("number", e.number)
-                .put("reps", e.reps).put("kg", e.kg).put("done", e.done))
+                .put("reps", e.reps).put("kg", e.kg).put("done", e.done)
+                .apply { e.rir?.let { put("rir", it) } })
         } })
     private fun decode(o: JSONObject): WorkoutSession {
         val a = o.getJSONArray("entries")
         require(a.length() <= 360)
         val entries = (0 until a.length()).map { i -> a.getJSONObject(i).let { e ->
             WorkoutEntry(e.getString("exercise"), e.getInt("number"), e.getInt("reps"),
-                e.getDouble("kg"), e.getBoolean("done"))
+                e.getDouble("kg"), e.getBoolean("done"),
+                if (e.isNull("rir")) null else {
+                    val reserve = e.get("rir") as? Number ?: throw IllegalArgumentException("Nieprawidłowy RIR.")
+                    require(reserve.toDouble() == reserve.toInt().toDouble() && reserve.toInt() in 0..5)
+                    reserve.toInt()
+                })
         } }
         val s = WorkoutSession(o.getString("id"), o.getString("date"), o.getString("title"),
             o.getLong("started"), entries, o.optLong("ended", 0), o.optInt("effort", 0),
@@ -38,7 +46,8 @@ object WorkoutSessionStore {
             (s.pausedAt == 0L || s.pausedAt >= s.started))
         java.time.LocalDate.parse(s.date)
         entries.forEach { require(it.exercise.length in 1..120 && it.number in 1..12 &&
-            it.reps in 1..1000 && it.kg.isFinite() && it.kg in 0.0..2000.0) }
+            it.reps in 1..1000 && it.kg.isFinite() && it.kg in 0.0..2000.0 &&
+            (it.rir == null || (it.done && it.rir in 0..5))) }
         return s
     }
     /** Time spent exercising, excluding pauses. Existing records default to zero paused time. */
@@ -67,6 +76,7 @@ object WorkoutSessionStore {
     fun write(context: Context, sessions: List<WorkoutSession>) {
         require(sessions.size <= 200 && sessions.count { it.ended == 0L } <= 1)
         val raw = JSONArray().also { a -> sessions.forEach { a.put(encode(it)) } }.toString()
+        validateRaw(raw)
         val prefs = context.getSharedPreferences("FITMangoUsability", 0)
         // Keep a last-known-good snapshot before overwriting workout history.
         // A failed snapshot write must not silently discard the previous data.
@@ -145,7 +155,7 @@ object WorkoutSessionStore {
         require(canAppendSet(session, exercise)) { "Nie można dodać więcej serii do tego ćwiczenia (maks. 12)." }
         val matching = session.entries.filter { it.exercise == exercise }
         val latest = matching.filter { it.done }.maxByOrNull { it.number } ?: matching.maxBy { it.number }
-        return session.copy(entries = session.entries + latest.copy(number = matching.maxOf { it.number } + 1, done = false))
+        return session.copy(entries = session.entries + latest.copy(number = matching.maxOf { it.number } + 1, done = false, rir = null))
     }
 
     fun create(plan: SportPlan, date: String, now: Long = System.currentTimeMillis()): WorkoutSession {

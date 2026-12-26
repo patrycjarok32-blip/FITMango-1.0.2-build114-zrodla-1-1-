@@ -33,7 +33,7 @@ object MangoWorkoutWeeklyReport {
                 }
             }
             return MangoWeekStats(finished.size, entries.size,
-                entries.sumOf { it.kg * it.reps }, records,
+                WorkoutCompletionSupport.volume(entries) ?: 0.0, records,
                 finished.takeIf { it.isNotEmpty() }?.map { it.effort.toDouble() }?.average())
         }
         return MangoWeeklyComparison(stats(start, today),

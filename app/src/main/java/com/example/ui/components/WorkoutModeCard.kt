@@ -38,7 +38,10 @@ fun WorkoutModeCard(
     onDiscard: (String) -> Unit,
     onReplaceExercise: (String, String, String) -> Unit,
     onAskProgressionAi: ((String) -> Unit)? = null,
-    onAppendSet: ((String, String, () -> Unit) -> Unit)? = null
+    onAppendSet: ((String, String, () -> Unit) -> Unit)? = null,
+    onEntryWithRir: ((String, Int, Int, Double, Boolean, Int?, () -> Unit) -> Unit)? = null,
+    onSaveExerciseLoads: ((String, List<Double>, () -> Unit) -> Unit)? = null,
+    onAdjustSession: ((String, String, WorkoutSessionEdit, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val progressionDay = remember(date) { runCatching { java.time.LocalDate.parse(date) }.getOrElse { java.time.LocalDate.now() } }
@@ -122,7 +125,8 @@ fun WorkoutModeCard(
                     Text("▶ Rozpocznij trening")
                 }
                 key(plan.sessionId) {
-                    StrengthLoadCoachCard(plan.exercises, workouts, progressionDay, onAskAi = onAskProgressionAi)
+                    StrengthLoadCoachCard(plan.exercises, workouts, progressionDay, onAskAi = onAskProgressionAi,
+                        availableLoads = sports.availableExerciseLoads)
                 }
                 val expressExercises = remember(plan) {
                     MangoDailyTools.quickWorkout(plan.exercises, 20)
@@ -234,6 +238,8 @@ fun WorkoutModeCard(
                         ?: "Ostatni ciężar: brak zapisu",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.testTag("workout_last_load"))
+                    Text("Ostatni zapas: ${latestActual?.rir?.let { "RIR " + StrengthLoadProgression.rirLabel(it) } ?: "nie oceniono"}",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("workout_last_rir"))
                     Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}", style = MaterialTheme.typography.labelLarge)
                     if (selected != null) {
                         val goal = remember(sports.plans, active.entries, active.plannedSessionId, active.date, selected) {
@@ -245,7 +251,11 @@ fun WorkoutModeCard(
                         key(active.id, selected) {
                             StrengthLoadCoachCard(listOf(goal), workouts, activeDay,
                                 before = active.started, onAskAi = onAskProgressionAi,
-                                compact = true, latestActual = latestActual)
+                                compact = true, latestActual = latestActual,
+                                currentRir = active.entries.filter { it.exercise == selected && it.done }.mapNotNull { it.rir }.minOrNull(),
+                                availableLoads = sports.availableExerciseLoads)
+                            if (onSaveExerciseLoads != null) AvailableStrengthLoadsCard(selected,
+                                AvailableStrengthLoads.forExercise(sports, selected), busy, onSaveExerciseLoads)
                         }
                     }
                 }
@@ -286,14 +296,43 @@ fun WorkoutModeCard(
                     OutlinedTextField(reps, { reps = it }, label = { Text("Powtórzenia") },
                         modifier = Modifier.weight(1f), singleLine = true)
                 }
+                var rir by rememberSaveable(active.id, nextEntry, entry.exercise) { mutableStateOf<Int?>(null) }
+                var chooseRir by remember(active.id, nextEntry, entry.exercise) { mutableStateOf(false) }
+                if (onEntryWithRir != null) {
+                    Box {
+                        TextButton(onClick = { chooseRir = true }, enabled = !busy,
+                            modifier = Modifier.testTag("workout_rir_choice")) {
+                            Text("Zapas powtórzeń (opcjonalnie): ${StrengthLoadProgression.rirLabel(rir)} ▾")
+                        }
+                        DropdownMenu(expanded = chooseRir, onDismissRequest = { chooseRir = false }) {
+                            Text("Ile powtórzeń mogłaś jeszcze bezpiecznie zrobić?",
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall)
+                            (listOf<Int?>(null) + (0..5).map { it }).forEach { value ->
+                                DropdownMenuItem(
+                                    text = { Text(when (value) {
+                                        null -> "Nie oceniaj"
+                                        0 -> "0 — brak zapasu"
+                                        5 -> "5+ powtórzeń w zapasie"
+                                        else -> "$value powt. w zapasie"
+                                    }) },
+                                    onClick = { rir = value; chooseRir = false },
+                                    modifier = Modifier.testTag("workout_rir_${value ?: "unknown"}"),
+                                )
+                            }
+                        }
+                    }
+                }
                 val weight = kg.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
                 val count = reps.toIntOrNull()?.takeIf { it in 1..1000 }
                 Button(onClick = {
                     if (weight != null && count != null) {
-                        onEntry(active.id, nextEntry, count, weight, true) {
+                        val committed: () -> Unit = {
                             committedSetIndex = nextEntry
                             startRest(WorkoutSetSupport.restSeconds(sports, active, entry.exercise))
                         }
+                        if (onEntryWithRir != null) onEntryWithRir(active.id, nextEntry, count, weight, true, rir, committed)
+                        else onEntry(active.id, nextEntry, count, weight, true, committed)
                     }
                 }, enabled = !busy && weight != null && count != null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("workout_save_set")) {
@@ -352,6 +391,29 @@ fun WorkoutModeCard(
             WorkoutSetPlaylist(active.id, active.entries, selected, committedSetIndex,
                 onCommitShown = { committedSetIndex = -1 },
                 onSelect = { exercise -> exerciseIndex = exercises.indexOf(exercise).coerceAtLeast(0) })
+            if (!allCompleted && onAdjustSession != null) {
+                var showAdjustments by rememberSaveable(active.id) { mutableStateOf(false) }
+                TextButton(onClick = { showAdjustments = true }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().testTag("workout_adjust_session")) {
+                    Text("Dostosuj trening")
+                }
+                if (showAdjustments) WorkoutSessionAdjustmentsDialog(active, busy,
+                    onDismiss = { showAdjustments = false },
+                    onAdjust = { name, edit, onCommitted ->
+                        if (!busy && WorkoutSessionAdjustments.canApply(active, name, edit)) {
+                            val preview = WorkoutSessionAdjustments.apply(active, name, edit)
+                            val order = preview.entries.map { it.exercise }.distinct()
+                            val next = selected?.takeIf { current ->
+                                preview.entries.any { it.exercise == current && !it.done }
+                            } ?: preview.entries.firstOrNull { !it.done }?.exercise
+                            onAdjustSession(active.id, name, edit) {
+                                exerciseIndex = order.indexOf(next).coerceAtLeast(0)
+                                committedSetIndex = -1
+                                onCommitted()
+                            }
+                        }
+                    })
+            }
             if (selected != null && !allCompleted) {
                 TextButton(onClick = { showIllustration = !showIllustration }, modifier = Modifier.testTag("workout_illustration_toggle")) {
                     Text(if (showIllustration) "Ukryj ilustrację" else "Pokaż ilustrację ćwiczenia")

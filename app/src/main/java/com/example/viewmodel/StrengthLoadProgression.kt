@@ -8,11 +8,12 @@ internal object StrengthLoadProgression {
     data class Evidence(val day: String, val effort: Int, val sets: List<WorkoutEntry>)
     data class Hint(val action: String, val reason: String, val evidence: List<Evidence>,
                     val currentKg: Double? = null, val ceilingKg: Double? = null,
-                    val quickAdvice: String = action)
+                    val quickAdvice: String = action, val currentRir: Int? = null)
 
     fun evaluate(exercise: String, targetSets: Int, targetReps: Int, workouts: List<WorkoutSession>,
                  day: LocalDate, before: Long = Long.MAX_VALUE,
-                 latestActual: WorkoutSetSupport.PreviousLoad? = null): Hint {
+                 latestActual: WorkoutSetSupport.PreviousLoad? = null,
+                 currentRir: Int? = null): Hint {
         val evidence = workouts.asSequence()
             .filter { it.ended > 0L && it.ended <= before && it.date <= day.toString() }
             .sortedByDescending { it.ended }
@@ -24,11 +25,17 @@ internal object StrengthLoadProgression {
 
         fun hint(action: String, reason: String, currentKg: Double? = null, ceilingKg: Double? = null,
                  quickAdvice: String = action) =
-            Hint(action, reason, evidence, currentKg, ceilingKg, quickAdvice)
+            Hint(action, reason, evidence, currentKg, ceilingKg, quickAdvice, currentRir)
 
+        if (currentRir != null && currentRir in 0..1)
+            return hint("Nie zwiększaj ciężaru ani powtórzeń", "W dzisiejszej serii zgłoszono mały zapas ($currentRir RIR). Nie próbuj serii do upadku; odpocznij i dostosuj wysiłek.",
+                latestActual?.kg, quickAdvice = "Mały zapas w tej sesji — nie zwiększaj ciężaru ani powtórzeń.")
         if (targetSets !in 1..12 || targetReps !in 1..30)
             return hint("Brak porównywalnego celu", "Potrzebuję stałej liczby serii i powtórzeń z planu.",
                 quickAdvice = "Trzymaj się planu — brak porównywalnego celu.")
+        if (evidence.isEmpty() && latestActual == null)
+            return hint("Dobierz komfortowy ciężar", "Brak zapisów tego ćwiczenia. Zacznij od znanego, lekkiego obciążenia lub masy własnej, które pozwalają kontrolować ruch. Nie testuj maksymalnego ciężaru.",
+                quickAdvice = "Pierwsze ćwiczenie: wybierz komfortowy ciężar, bez testu maksimum.")
         if (evidence.size < 2 || evidence[0].day == evidence[1].day ||
             evidence.any { it.day < day.minusWeeks(8).toString() })
             return hint("Zbierz dwa porównywalne treningi", "Zapisz serie tego ćwiczenia w dwa różne dni w ostatnich 8 tygodniach.",
@@ -49,6 +56,9 @@ internal object StrengthLoadProgression {
         val weight = weights.distinct().singleOrNull()?.takeIf { it > 0.0 }
             ?: return hint("Porównaj serie przy tym samym ciężarze", "Dwie ostatnie sesje mają różne obciążenia. Nie proponuję podwyżki.",
                 quickAdvice = "Bez podwyżki — porównaj serie przy tym samym ciężarze.")
+        if (evidence.any { sample -> sample.sets.any { set -> set.done && set.rir?.let { it in 0..1 } == true } })
+            return hint("Zostań przy obecnym ciężarze", "W jednej z dwóch sesji zapisano mały zapas powtórzeń (0–1). Nie zwiększaj ciężaru ani liczby powtórzeń na siłę.", weight,
+                quickAdvice = "Utrzymaj obciążenie — poprzednio mały zapas powtórzeń.")
         if (evidence.any { it.effort in 8..10 })
             return hint("Zostań przy obecnym ciężarze", "Co najmniej jeden z dwóch treningów miał wysiłek 8/10 lub wyższy.", weight,
                 quickAdvice = "Utrzymaj obciążenie — poprzednio wysoki wysiłek.")
@@ -70,6 +80,12 @@ internal object StrengthLoadProgression {
             quickAdvice = "Rozważ mały wzrost (maks. ${kg(ceiling)} kg), przy dobrej technice i bez bólu.")
     }
 
+    fun rirLabel(value: Int?): String = when (value) {
+        null -> "nie oceniono"
+        5 -> "5+"
+        else -> value.toString()
+    }
+
     fun kg(value: Double): String = java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString().replace('.', ',')
 
     fun aiDraft(exercise: String, targetSets: Int, targetReps: Int, hint: Hint): String = buildString {
@@ -78,15 +94,16 @@ internal object StrengthLoadProgression {
         hint.evidence.forEach { sample ->
             append(sample.day).append(": ")
             append(sample.sets.joinToString("; ") { set ->
-                if (!set.done) "seria niewykonana" else "${kg(set.kg)} kg × ${set.reps}"
+                if (!set.done) "seria niewykonana" else "${kg(set.kg)} kg × ${set.reps} · RIR ${rirLabel(set.rir)}"
             })
             append(". Ocena wysiłku całej sesji: ")
             append(if (sample.effort in 1..10) "${sample.effort}/10" else "brak").append(".\n")
         }
         if (hint.evidence.isEmpty()) append("Brak porównywalnych zapisów.\n")
+        hint.currentRir?.let { append("Najmniejszy zgłoszony zapas w bieżącej sesji: RIR ${rirLabel(it)}.\n") }
         append("Lokalna wskazówka: ").append(hint.action).append(". ").append(hint.reason).append("\n")
         if (hint.ceilingKg != null) append("Nie proponuj więcej niż ${kg(hint.ceilingKg)} kg i nie zgaduj dostępnych skoków. ")
         else append("Nie proponuj zwiększenia ciężaru w kilogramach na podstawie tych zapisów. ")
-        append("Wyjaśnij, co sprawdzić w następnym treningu. Nie zakładaj, że znasz technikę, ból, sprzęt albo zapas powtórzeń. Nie zmieniaj mojego planu.")
+        append("Wyjaśnij, co sprawdzić w następnym treningu. Nie zakładaj, że znasz technikę, ból, sprzęt albo nieoceniony zapas powtórzeń. Nie zmieniaj mojego planu.")
     }
 }

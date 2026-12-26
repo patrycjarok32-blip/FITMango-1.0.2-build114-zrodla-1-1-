@@ -218,11 +218,10 @@ private fun strengthSetLabel(set: SportSet): String =
 @Composable
 fun StrengthWeeklyReview(data: SportsData, today: LocalDate) {
     val start = SportsSupport.week(today)
-    val sets = remember(data.sets, start) {
-        data.sets.filter { it.date >= start.toString() && it.date <= start.plusDays(6).toString() }
-    }
+    val sets = remember(data.sets, today) { TrainingMapSupport.weeklySets(data.sets, today) }
+    val groups = remember(sets) { TrainingMapSupport.weeklyGroups(sets) }
     val days = sets.map { it.date }.distinct().size
-    val volume = sets.sumOf { it.kg * it.reps }
+    val volume = groups.mapNotNull { it.volumeKg }.takeIf { it.isNotEmpty() }?.sum()
     val planned = data.plans.count { !it.rest && it.date >= start.toString() &&
         it.date <= start.plusDays(6).toString() }
     var expanded by remember { mutableStateOf(false) }
@@ -231,8 +230,13 @@ fun StrengthWeeklyReview(data: SportsData, today: LocalDate) {
             Text("📅 Podsumowanie tygodnia", style = MaterialTheme.typography.titleLarge)
             Text("🏋️ " + days + " dni treningowych  •  " + sets.size + " serii",
                 style = MaterialTheme.typography.titleMedium)
-            Text("Plan: " + planned + " dni  •  objętość: " + "%.1f".format(volume) + " kg",
+            Text("Plan: " + planned + " dni  •  objętość zewnętrzna: " +
+                (volume?.let { strengthKg(it) + " kg" } ?: "brak zapisanego ciężaru"),
                 style = MaterialTheme.typography.bodySmall)
+            if (groups.isNotEmpty()) {
+                Text("Serie wg partii: " + groups.take(2).joinToString(" • ") { it.group.label + " " + it.sets },
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("weekly_strength_group_summary"))
+            }
             LinearProgressIndicator(progress = {
                 if (planned == 0) 0f else (days.toFloat() / planned).coerceIn(0f, 1f)
             }, modifier = Modifier.fillMaxWidth())
@@ -247,7 +251,24 @@ fun StrengthWeeklyReview(data: SportsData, today: LocalDate) {
                 Text(if (expanded) "Ukryj szczegóły" else "Pokaż szczegóły")
             }
             AnimatedVisibility(visible = expanded) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (groups.isNotEmpty()) {
+                        Text("Serie i objętość wg partii", style = MaterialTheme.typography.titleMedium)
+                        Text("Każdą zapisaną serię przypisujemy raz do kategorii ćwiczenia. To nie jest pomiar pracy mięśni.",
+                            style = MaterialTheme.typography.bodySmall)
+                        groups.forEach { group ->
+                            Text("${group.group.label}: ${group.sets} " + when {
+                                group.sets == 1 -> "seria"
+                                group.sets % 100 !in 12..14 && group.sets % 10 in 2..4 -> "serie"
+                                else -> "serii"
+                            } + " • " +
+                                (group.volumeKg?.let { strengthKg(it) + " kg" } ?: "brak zapisanego ciężaru"),
+                                modifier = Modifier.testTag("weekly_strength_group_" + group.group.name),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        HorizontalDivider()
+                        Text("Ćwiczenia", style = MaterialTheme.typography.titleSmall)
+                    }
                     sets.groupBy { it.exercise }.entries.sortedByDescending { it.value.size }
                         .take(8).forEach { (name, items) ->
                             Text("• " + name + ": " + items.size + " serii")
@@ -270,7 +291,7 @@ fun StrengthRecoverySuggestion(data: SportsData, today: LocalDate, onShift: () -
             Text("🧠 Elastyczny plan", style = MaterialTheme.typography.titleMedium)
             Text("Jeśli potrzebujesz więcej regeneracji, możesz przesunąć przyszłe sesje o jeden dzień.")
             if (recent != null) Text("Ostatnia ocena regeneracji: " + recent.date +
-                " • energia " + recent.energy + "/10 • zmęczenie " + recent.fatigue + "/10")
+                " • energia " + recent.energy + "/5 • zmęczenie " + recent.fatigue + "/5")
             var confirm by remember { mutableStateOf(false) }
             OutlinedButton(onClick = { confirm = true }, enabled = !busy) {
                 Text("Zaproponuj dzień odpoczynku")

@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import com.example.viewmodel.WorkoutEntry
+import com.example.viewmodel.SportSet
+import com.example.viewmodel.WorkoutCompletionSupport
+import java.time.LocalDate
 import com.example.viewmodel.WorkoutSession
 import java.text.Normalizer
 import java.util.Locale
@@ -10,6 +13,8 @@ internal enum class TrainingMapGroup(val label: String) {
     TRICEPS("Triceps"), CORE("Brzuch i tułów"), THIGHS("Uda"), GLUTES("Pośladki"),
     CALVES("Łydki"), ARMS("Ramiona"), WHOLE_BODY("Całe ciało"), UNKNOWN("Bez przypisanej partii"),
 }
+
+internal data class WeeklyTrainingGroup(val group: TrainingMapGroup, val sets: Int, val volumeKg: Double?)
 
 internal object TrainingMapSupport {
     private val marks = Regex("\\p{M}+")
@@ -47,7 +52,7 @@ internal object TrainingMapSupport {
             "Wyprosty tułowia na ławce rzymskiej")
     }
 
-    private fun groupFor(label: String): TrainingMapGroup {
+    internal fun groupFor(label: String): TrainingMapGroup {
         val name = exerciseKey(label)
         return when (categories[name]) {
             "Klatka" -> TrainingMapGroup.CHEST
@@ -73,6 +78,24 @@ internal object TrainingMapSupport {
         if (session.ended <= 0L) return emptyMap()
         return session.entries.filter { it.done }.groupBy { groupFor(it.exercise) }.toSortedMap()
     }
+
+    /** The completed strength journal is the one source here: do not also add local
+     * sessions or imported Health Connect workouts, which may describe the same training. */
+    fun weeklySets(sets: List<SportSet>, today: LocalDate): List<SportSet> {
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        return sets.filter { set ->
+            runCatching { LocalDate.parse(set.date) }.getOrNull()?.let { it in monday..today } == true &&
+                set.exercise.isNotBlank() && set.reps in 1..1000 && set.kg.isFinite() && set.kg >= 0.0
+        }.distinctBy { it.id }
+    }
+
+    fun weeklyGroups(sets: List<SportSet>): List<WeeklyTrainingGroup> =
+        sets.distinctBy { it.id }.groupBy { groupFor(it.exercise) }.map { (group, rows) ->
+            val volume = WorkoutCompletionSupport.volume(rows.map { set ->
+                WorkoutEntry(set.exercise, 1, set.reps, set.kg, true)
+            })
+            WeeklyTrainingGroup(group, rows.size, volume)
+        }.sortedWith(compareByDescending<WeeklyTrainingGroup> { it.sets }.thenBy { it.group.ordinal })
 
     fun sessions(history: List<WorkoutSession>): List<WorkoutSession> = history.asSequence()
         .filter { it.ended > 0L && it.entries.any(WorkoutEntry::done) }

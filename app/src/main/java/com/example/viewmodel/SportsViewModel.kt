@@ -130,6 +130,13 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         require(sessions.none { it.ended == 0L }) { "Najpierw dokończ rozpoczęty trening." }
         (sessions + WorkoutSessionStore.create(plan, plan.date)).takeLast(200)
     }, onSaved)
+    fun adjustWorkout(id: String, exercise: String, edit: WorkoutSessionEdit, onSaved: () -> Unit = {}) =
+        editWorkout({ sessions ->
+            val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
+                ?: error("Brak aktywnego treningu.")
+            val adjusted = WorkoutSessionAdjustments.apply(active, exercise, edit)
+            sessions.map { if (it.id == id) adjusted else it }
+        }, onSaved)
     fun replaceWorkoutExercise(id: String, oldName: String, newName: String, onSaved: () -> Unit = {}) =
         editWorkout({ sessions ->
             require(newName.isNotBlank() && newName.length <= 120)
@@ -149,8 +156,12 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }, onSaved)
     fun updateWorkoutEntry(id: String, index: Int, reps: Int, kg: Double, done: Boolean, onSaved: () -> Unit = {}) =
+        updateWorkoutEntry(id, index, reps, kg, done, null, onSaved)
+
+    fun updateWorkoutEntry(id: String, index: Int, reps: Int, kg: Double, done: Boolean, rir: Int?, onSaved: () -> Unit = {}) =
         editWorkout({ sessions ->
             require(reps in 1..1000 && kg.isFinite() && kg in 0.0..2000.0)
+            require(rir == null || (done && rir in 0..5)) { "Nieprawidłowy zapas powtórzeń." }
             val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
                 ?: error("Brak aktywnego treningu.")
             require(index in active.entries.indices)
@@ -158,7 +169,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             sessions.map { w ->
                 if (w.id != id || w.ended != 0L) w else {
                     w.copy(entries = w.entries.toMutableList().also { it[index] =
-                        it[index].copy(reps = reps, kg = kg, done = done) })
+                        it[index].copy(reps = reps, kg = kg, done = done, rir = rir) })
                 }
             }
         }, onSaved)
@@ -237,6 +248,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             finally { _busy.value = false }
         }
     }
+    fun saveExerciseLoads(exercise: String, loads: List<Double>, onSaved: () -> Unit) =
+        edit({ current -> AvailableStrengthLoads.update(current, exercise, loads) }, onSaved)
     private fun edit(change: (SportsData) -> SportsData, onSaved: () -> Unit = {}) {
         if (_busy.value) return
         _busy.value = true; _message.value = null
@@ -342,6 +355,11 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val dates = plans.map { it.date }.toSet()
         current.copy(plans = current.plans.filterNot { it.date in dates && it.sessionId.isBlank() } + plans.map { PermanentSetCounts.apply(current.permanentSetCounts, it) })
+    }, onSaved)
+    /** Add only free days. Recheck after preview, under the same sports-data edit lock. */
+    internal fun savePersonalizedWeek(plans: List<SportPlan>, onSaved: () -> Unit) = edit({ current ->
+        PersonalizedTrainingPlanner.apply(current, WorkoutSessionStore.read(getApplication<Application>()),
+            plans, java.time.LocalDate.now())
     }, onSaved)
     /** Adds a library template atomically to several weeks, without overwriting other sessions. */
     internal fun applyTrainingTemplateWeeks(

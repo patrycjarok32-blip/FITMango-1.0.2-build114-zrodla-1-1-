@@ -3,7 +3,7 @@ package com.example.viewmodel
 internal object WorkoutSetSupport {
     /** A real, completed historical set; workout history wins timestamp ties with journal exports. */
     data class PreviousLoad(val date: String, val time: Long, val kg: Double, val reps: Int,
-                            val workoutId: String? = null)
+                            val workoutId: String? = null, val rir: Int? = null)
 
     fun previousActualLoad(sports: SportsData, workouts: List<WorkoutSession>, exercise: String,
                            active: WorkoutSession): PreviousLoad? {
@@ -17,7 +17,7 @@ internal object WorkoutSetSupport {
                     it.done && it.exercise.trim().equals(exercise.trim(), ignoreCase = true) &&
                         it.kg.isFinite() && it.kg in 0.0..2000.0 && it.reps in 1..1000
                 }.maxByOrNull { it.number } ?: return@mapNotNull null
-                PreviousLoad(workout.date, workout.ended, last.kg, last.reps, workout.id)
+                PreviousLoad(workout.date, workout.ended, last.kg, last.reps, workout.id, last.rir)
             }.maxWithOrNull(compareBy<PreviousLoad> { it.date }.thenBy { it.time })
         return listOfNotNull(journal, history).maxWithOrNull(
             compareBy<PreviousLoad> { it.date }.thenBy { it.time }.thenBy { it.workoutId != null })

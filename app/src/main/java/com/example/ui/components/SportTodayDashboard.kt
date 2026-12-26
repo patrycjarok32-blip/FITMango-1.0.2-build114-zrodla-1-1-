@@ -129,6 +129,21 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 }
             }
         }
+        // Optional preparation for the next pending session; never a scheduled/logged activity.
+        if (active == null && next != null) SportWarmupGuide(next.plan, busy)
+        val lighterWeek = remember(today, data, workouts) { SportRecoveryAssessment.lighterWeek(data, today, workouts) }
+        if (lighterWeek != null) {
+            MangoCard(Modifier.fillMaxWidth().testTag("sport_today_lighter_week")) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Rozważ lżejszy tydzień", style = MaterialTheme.typography.titleSmall)
+                    Text(lighterWeek.evidence, style = MaterialTheme.typography.bodySmall)
+                    Text(lighterWeek.advice, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onRecovery, modifier = Modifier.testTag("sport_today_lighter_week_details")) {
+                        Text("Regeneracja")
+                    }
+                }
+            }
+        }
         if (active == null && latestStrength != null) {
             OutlinedButton(onClick = { cardioWorkoutId = latestStrength.id },
                 modifier = Modifier.fillMaxWidth().testTag("sport_today_post_strength_cardio")) {

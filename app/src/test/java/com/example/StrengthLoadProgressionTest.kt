@@ -81,4 +81,22 @@ class StrengthLoadProgressionTest {
         assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, hint(session(1)))
             .contains("Nie proponuj zwiększenia"))
     }
+    @Test fun lowReportedRirBlocksBothWeightAndRepProgressionWhileUnknownRemainsUnknown() {
+        val low = session(2).let { it.copy(entries = it.entries.map { row -> row.copy(rir = 1) }) }
+        val blocked = hint(session(1), low)
+        assertNull(blocked.ceilingKg)
+        assertTrue(blocked.reason.contains("mały zapas"))
+        assertFalse(blocked.quickAdvice.contains("+1"))
+        assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, blocked).contains("RIR 1"))
+        val unknown = hint(session(1), session(2))
+        assertEquals(21.0, requireNotNull(unknown.ceilingKg), 0.001)
+        assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, unknown).contains("RIR nie oceniono"))
+        val current = StrengthLoadProgression.evaluate(exercise, 3, 8, listOf(session(1), session(2)), day, currentRir = 0)
+        assertNull(current.ceilingKg)
+        assertTrue(current.quickAdvice.contains("Mały zapas w tej sesji"))
+        val first = StrengthLoadProgression.evaluate(exercise, 3, 8, emptyList(), day)
+        assertTrue(first.reason.contains("Nie testuj maksymalnego ciężaru"))
+        assertNull(first.ceilingKg)
+    }
+
 }

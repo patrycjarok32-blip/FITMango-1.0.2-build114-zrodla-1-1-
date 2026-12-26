@@ -26,7 +26,7 @@ object WorkoutInsights {
                 add("🌟 Ukończone wyzwanie")
         }
         return Summary(count, finished.sumOf { WorkoutSessionStore.activeDurationMillis(it) / 60000L },
-            entries.size, entries.sumOf { it.kg * it.reps }, videos.sumOf { it.minutes }, best, badges)
+            entries.size, WorkoutCompletionSupport.volume(entries) ?: 0.0, videos.sumOf { it.minutes }, best, badges)
     }
     fun previousKg(sets: List<SportSet>, exercise: String): Double? =
         sets.filter { it.exercise.equals(exercise, true) && it.kg > 0 }

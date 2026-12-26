@@ -25,15 +25,15 @@ object MangoWorkoutInsights {
         return MangoWorkoutSummary(
             WorkoutSessionStore.activeDurationMillis(session) / 60000L,
             completed.size, session.entries.size,
-            completed.sumOf { it.kg * it.reps }, records,
-            previous?.entries?.filter { it.done }?.sumOf { it.kg * it.reps })
+            WorkoutCompletionSupport.volume(completed) ?: 0.0, records,
+            previous?.let { WorkoutCompletionSupport.volume(it.entries) ?: 0.0 })
     }
     fun exerciseHistory(name: String, history: List<WorkoutSession>): List<MangoExerciseProgress> =
         history.filter { it.ended > 0L }.sortedBy { it.ended }.mapNotNull { session ->
             val entries = session.entries.filter { it.done && it.exercise.equals(name, true) }
             if (entries.isEmpty()) null else MangoExerciseProgress(session.date,
                 entries.maxOf { it.kg }, entries.maxOf { it.reps },
-                entries.sumOf { it.kg * it.reps })
+                WorkoutCompletionSupport.volume(entries) ?: 0.0)
         }
     /** One status projection shared by daily cards and weekly calendar. */
     fun plannedStatus(plan: SportPlan, data: SportsData, workouts: List<WorkoutSession>): String {
@@ -104,7 +104,7 @@ object MangoWorkoutInsights {
         val current = inWeek(monday)
         val previous = inWeek(monday.minusDays(7))
         fun volume(items: List<WorkoutSession>) = items.sumOf { session ->
-            session.entries.filter { it.done }.sumOf { it.kg * it.reps }
+            WorkoutCompletionSupport.volume(session.entries) ?: 0.0
         }
         fun minutes(items: List<WorkoutSession>) =
             items.sumOf { WorkoutSessionStore.activeDurationMillis(it) / 60000L }
