@@ -162,13 +162,34 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }, onSaved)
-    fun appendWorkoutSet(id: String, exercise: String, onSaved: () -> Unit = {}) =
-        editWorkout({ sessions ->
-            val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
-                ?: error("Brak aktywnego treningu.")
-            val updated = WorkoutSessionStore.appendSet(active, exercise)
-            sessions.map { if (it.id == id) updated else it }
-        }, onSaved)
+    fun appendWorkoutSet(id: String, exercise: String, onSaved: () -> Unit = {}) {
+        if (_busy.value) return
+        _busy.value = true
+        _message.value = null
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { PersonalDataGate.mutex.withLock {
+                    val context = getApplication<Application>()
+                    val sessions = WorkoutSessionStore.read(context)
+                    val active = sessions.firstOrNull { it.id == id && it.ended == 0L }
+                        ?: error("Brak aktywnego treningu.")
+                    val updated = WorkoutSessionStore.appendSet(active, exercise)
+                    val next = sessions.map { if (it.id == id) updated else it }
+                    val sports = SportsSupport.read(context)
+                    val revised = PermanentSetCounts.save(sports, updated, exercise, sessions, java.time.LocalDate.now())
+                    WorkoutSessionStore.writeWithSports(context, next, revised)
+                    _workouts.value = next
+                    _data.value = revised
+                    _message.value = if (PermanentSetCounts.canSave(sports, active, exercise))
+                        "Dodano serię i zapisano ją w planie na stałe."
+                    else "Dodano serię do tej sesji. Brak zgodnego ćwiczenia w planie."
+                } }
+                onSaved()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _message.value = e.message ?: "Nie udało się zapisać serii i planu." }
+            finally { _busy.value = false }
+        }
+    }
     fun setWorkoutPaused(id: String, paused: Boolean, onSaved: () -> Unit = {}) =
         editWorkout({ sessions ->
             val now = System.currentTimeMillis()
@@ -308,7 +329,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         val source = current.plans[index]
         val transferred = source.copy(date = toDate,
             sessionId = if (copy) java.util.UUID.randomUUID().toString() else source.sessionId)
-        current.copy(plans = if (copy) current.plans + transferred
+        current.copy(plans = if (copy) current.plans + PermanentSetCounts.apply(current.permanentSetCounts, transferred)
             else current.plans.mapIndexed { i, p -> if (i == index) transferred else p })
     }, onSaved)
     /** Saves the complete generated week atomically, without deleting recorded sets or activities. */
@@ -320,7 +341,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             require(it.title.isNotBlank() && it.title.length <= 120)
         }
         val dates = plans.map { it.date }.toSet()
-        current.copy(plans = current.plans.filterNot { it.date in dates && it.sessionId.isBlank() } + plans)
+        current.copy(plans = current.plans.filterNot { it.date in dates && it.sessionId.isBlank() } + plans.map { PermanentSetCounts.apply(current.permanentSetCounts, it) })
     }, onSaved)
     /** Adds a library template atomically to several weeks, without overwriting other sessions. */
     internal fun applyTrainingTemplateWeeks(
@@ -372,7 +393,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         }
         require(source.isNotEmpty()) { "Brak planów w wybranym tygodniu." }
         val copies = (1..count).flatMap { offset ->
-            source.map { it.copy(date = java.time.LocalDate.parse(it.date).plusWeeks(offset.toLong()).toString(), sessionId = java.util.UUID.randomUUID().toString()) }
+            source.map { PermanentSetCounts.apply(current.permanentSetCounts, it.copy(date = java.time.LocalDate.parse(it.date).plusWeeks(offset.toLong()).toString(), sessionId = java.util.UUID.randomUUID().toString())) }
         }
         val existing = current.plans.map { it.date }.toSet()
         require(copies.none { it.date in existing && current.plans.any { old -> old.date == it.date && old.sessionId.isBlank() } }) {

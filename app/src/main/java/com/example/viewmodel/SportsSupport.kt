@@ -19,7 +19,8 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     val goalMode: String = "days", val minuteGoal: Int = 150, val walkGoal: Int = 3,
     val healthUpdated: Long = 0, val readNote: String = "",
     val linkedActivities: Map<String, String> = emptyMap(),
-    val linkedWorkouts: Map<String, String> = emptyMap())
+    val linkedWorkouts: Map<String, String> = emptyMap(),
+    val permanentSetCounts: List<PermanentSetCount> = emptyList())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -240,6 +241,9 @@ object SportsSupport {
         .put("healthUpdated", data.healthUpdated).put("readNote", data.readNote)
         .put("linkedActivities", JSONObject(data.linkedActivities))
         .put("linkedWorkouts", JSONObject(data.linkedWorkouts))
+        .put("permanentSetCounts", JSONArray().also { a -> data.permanentSetCounts.forEach { rule ->
+            a.put(JSONObject().put("title", rule.title).put("names", JSONArray(rule.exerciseNames))
+                .put("reps", JSONArray(rule.repetitions)).put("index", rule.exerciseIndex).put("sets", rule.sets)) } })
         .put("daily", JSONArray().also { a -> data.daily.forEach { d -> a.put(JSONObject().put("date", d.date)
             .put("steps", d.steps ?: JSONObject.NULL).put("sleep", d.sleepMinutes ?: JSONObject.NULL)
             .put("sleepEstimated", d.sleepEstimated).put("sources", d.sources).put("readAt", d.readAt)) } })
@@ -276,7 +280,19 @@ object SportsSupport {
             json.optString("goalMode", "days"), json.optInt("minuteGoal", 150), json.optInt("walkGoal", 3),
             json.optLong("healthUpdated", 0), json.optString("readNote", ""),
             json.optJSONObject("linkedActivities")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap(),
-            json.optJSONObject("linkedWorkouts")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap())
+            json.optJSONObject("linkedWorkouts")?.let { links -> links.keys().asSequence().associateWith { links.getString(it) } } ?: emptyMap(),
+            rows("permanentSetCounts").map { rule ->
+                val names = rule.getJSONArray("names"); val reps = rule.getJSONArray("reps")
+                PermanentSetCount(rule.getString("title"), (0 until names.length()).map { names.getString(it) },
+                    (0 until reps.length()).map { reps.getInt(it) }, rule.getInt("index"), rule.getInt("sets"))
+            })
+        require(data.permanentSetCounts.size <= 5000 &&
+            data.permanentSetCounts.map { it.copy(sets = 1) }.distinct().size == data.permanentSetCounts.size)
+        data.permanentSetCounts.forEach { rule ->
+            require(rule.title.length in 1..120 && rule.exerciseNames.size in 1..30 &&
+                rule.exerciseNames.all { it.length in 1..120 } && rule.repetitions.size == rule.exerciseNames.size &&
+                rule.repetitions.all { it in 1..100 } && rule.exerciseIndex in rule.exerciseNames.indices && rule.sets in 1..12)
+        }
         require(data.goal in 1..7 && data.updated >= 0)
         require(data.goalMode in setOf("days", "minutes", "walks") && data.minuteGoal in 10..1500 && data.walkGoal in 1..21)
         require(data.healthUpdated >= 0 && data.readNote.length <= 2000)

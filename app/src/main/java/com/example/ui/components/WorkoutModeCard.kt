@@ -310,6 +310,10 @@ fun WorkoutModeCard(
                     enabled = !busy && canAdd.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().testTag("workout_add_set"),
                 ) { Text(if (current == null) "+ Dodaj serię" else "+ Dodaj serię do ćwiczenia") }
+                if (canAdd.any { PermanentSetCounts.canSave(sports, active, it) }) {
+                    Text("Dodatkowe serie zgodnych ćwiczeń zapisują się też w planie na stałe.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 if (current != null && canAdd.any { it != current }) {
                     TextButton(onClick = { showAppendOptions = true }, enabled = !busy,
                         modifier = Modifier.testTag("workout_add_set_other")) { Text("Dodaj serię do innego ćwiczenia") }

@@ -92,7 +92,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 try {
                     val text = UniversalWorkoutImporter.read(importContext, uri,
                         importContext.contentResolver.getType(uri))
-                    importedDays = UniversalWorkoutImporter.parse(text)
+                    importedDays = PermanentSetCounts.applyTemplates(data.permanentSetCounts, UniversalWorkoutImporter.parse(text))
                     if (importedDays.isEmpty()) importError =
                         "Nie rozpoznano ćwiczeń w formacie nazwa + serie × powtórzenia. Nie zapisano żadnych zmian."
                 } catch (e: Exception) {
@@ -436,7 +436,10 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
         }
         if (activitySection == "training" && trainingPage == "plan" && showProgramLibrary) item {
-            val program = ImportedTrainingPrograms.all.first { it.id == selectedImportedProgram }
+            val baseProgram = ImportedTrainingPrograms.all.first { it.id == selectedImportedProgram }
+            val program = remember(baseProgram, data.permanentSetCounts) {
+                baseProgram.copy(days = PermanentSetCounts.applyTemplates(data.permanentSetCounts, baseProgram.days))
+            }
             val templateDays = remember(program, templateSetOverrides) {
                 applyTemplateSetOverrides(program, templateSetOverrides)
             }
@@ -539,7 +542,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             onClick = {
                                 templateSetOverrides = resetTemplateSetOverrides(program.id, templateSetOverrides)
                             }, enabled = !busy, modifier = Modifier.testTag("training_template_reset_sets")) {
-                            Text("Przywróć serie z oryginału")
+                            Text("Przywróć domyślne serie")
                         }
                     }
                     templateDays.forEachIndexed { dayIndex, day ->

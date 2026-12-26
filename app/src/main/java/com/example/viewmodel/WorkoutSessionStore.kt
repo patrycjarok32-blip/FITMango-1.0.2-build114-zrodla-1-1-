@@ -77,6 +77,19 @@ object WorkoutSessionStore {
         }
         check(prefs.edit().putString(KEY, raw).commit())
     }
+    /** Commit an active-session change and its permanent plan default together. */
+    internal fun writeWithSports(context: Context, sessions: List<WorkoutSession>, sports: SportsData) {
+        require(sessions.size <= 200 && sessions.count { it.ended == 0L } <= 1)
+        val raw = JSONArray().also { a -> sessions.forEach { a.put(encode(it)) } }.toString()
+        validateRaw(raw)
+        val sportRaw = SportsSupport.encode(sports)
+        SportsSupport.decode(sportRaw)
+        val prefs = context.getSharedPreferences("FITMangoUsability", 0)
+        val previous = prefs.getString(KEY, "[]") ?: "[]"
+        validateRaw(previous)
+        check(prefs.edit().putString(KEY, raw).putString("${KEY}_restore_point", previous)
+            .putString(SportsSupport.KEY, sportRaw).commit()) { "Nie udało się zapisać serii i planu." }
+    }
     /** Recovery is explicit; never silently replace the primary workout history. */
     fun restorePoint(context: Context): List<WorkoutSession>? {
         val raw = context.getSharedPreferences("FITMangoUsability", 0)
