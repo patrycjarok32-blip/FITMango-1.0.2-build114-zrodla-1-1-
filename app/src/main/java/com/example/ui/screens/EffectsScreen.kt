@@ -232,18 +232,17 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, days, confirmations, sports, settings, recompositionFloor)
         }
     }
-    val weeklyGuidance by produceState<WeeklyGuidance?>(null, date, weights, measurements, scaleMeasurements, days, confirmations, settings.cycleStarts, analysisFloor) {
+    val healthEnergy by viewModel.healthConnect.weeklyEnergy.energy.collectAsStateWithLifecycle()
+    val diaryMeals by viewModel.mealPlans.collectAsStateWithLifecycle()
+    val diaryIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
+    val actionReport by produceState<EffectsActionSupport.Result?>(null, today, weights, measurements,
+        scaleMeasurements, days, confirmations, profile, sports, workouts, settings, dietBreaks,
+        phases, healthEnergy, diaryMeals, diaryIngredients) {
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val from = maxOf(today.minusDays(7), analysisFloor ?: LocalDate.MIN).toString()
-            val until = today.minusDays(1).toString()
-            val approvals = confirmations.associateBy { it.date }
-            val confirmed = days.distinctBy { it.date }.count { day ->
-                day.date in from..until && day.meals.isNotEmpty() &&
-                    WeeklyEnergySupport.isFoodConfirmed(day, approvals[day.date])
-            }
-            val points = EffectsSupport.weightPoints(ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements)
-            WeeklyGuidanceSupport.build(today, confirmed, points, settings.cycleStarts, analysisFloor)
+            EffectsActionSupport.build(today, ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements),
+                measurements, days, confirmations, profile, sports, workouts, settings, dietBreaks,
+                phases, healthEnergy, diaryMeals, diaryIngredients)
         }
     }
     var low by rememberSaveable { mutableStateOf("") }; var high by rememberSaveable { mutableStateOf("") }
@@ -285,26 +284,17 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 }
             }
         }
+        actionReport?.let { guidance ->
+            // Don't briefly show outdated results when a diet break begins.
+            if (dietPaused == (guidance.finding == EffectsActionSupport.Finding.PAUSED))
+                item(key = "weekly_effects_action") { EffectsActionCard(guidance) }
+        }
         profile?.takeIf { it.goal == "Rekompozycja" && !dietPaused }?.let { currentProfile ->
             item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
         }
         item(key = "reduction_phase_history") {
             ReductionPhaseCard(viewModel.reductionPhases, dietBreaks, today, profile,
                 ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements), measurements, onProfile)
-        }
-        weeklyGuidance?.let { guidance ->
-            item {
-                MangoCard(Modifier.fillMaxWidth().testTag("effects_weekly_guidance")) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Raport tygodniowy", style = MaterialTheme.typography.titleMedium)
-                        Text("Ostatnie 7 zakończonych dni · ${today.minusDays(7)} – ${today.minusDays(1)}",
-                            style = MaterialTheme.typography.labelSmall)
-                        Text(guidance.action, style = MaterialTheme.typography.titleSmall)
-                        Text(guidance.evidence, style = MaterialTheme.typography.bodySmall)
-                        guidance.cycle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            }
         }
         item {
             val current = report?.takeIf { it.analysisFloor == analysisFloor }
@@ -394,10 +384,10 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Czy mój deficyt działa? • ${check.periodDays} dni", style = MaterialTheme.typography.titleMedium)
+                        if (expanded) {
                         Text(check.status, style = MaterialTheme.typography.titleLarge)
                         Text(check.weightStatus, style = MaterialTheme.typography.bodyMedium)
                         Text("Wiarygodność: " + check.confidence, style = MaterialTheme.typography.bodySmall)
-                        if (expanded) {
                         Text(check.foodStatus, style = MaterialTheme.typography.bodyMedium)
                         Text("Kalorie treningowe z zegarka: " + (check.averageWatchActiveKcal?.let {
                             String.format(java.util.Locale.getDefault(), "%.0f kcal na sesję z odczytem", it)
@@ -500,8 +490,6 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                             Text("Możliwe wyjaśnienia i ograniczenia", style = MaterialTheme.typography.titleSmall)
                             Text("Cykl menstruacyjny, regeneracja po treningu i wahania wody mogą maskować zmianę masy. Porównuj pomiary w podobnej fazie cyklu, jeśli dotyczy. Bez zapisów nie ustalamy fazy ani przyczyny.", style = MaterialTheme.typography.bodySmall)
                             check.observations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                            Text("Na kolejne 7–14 dni", style = MaterialTheme.typography.titleSmall)
-                            check.actions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                             val startDate = today.minusDays(28)
                             val activityDays = sports.daily.filter { entry ->
                                 runCatching { inCurrentStage(entry.date) && LocalDate.parse(entry.date) in startDate..today.minusDays(1) }.getOrDefault(false)

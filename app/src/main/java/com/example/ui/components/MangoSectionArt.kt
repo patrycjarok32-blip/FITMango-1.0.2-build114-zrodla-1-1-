@@ -40,6 +40,11 @@ fun sectionArtwork(id: String): Int = when (id) {
     "ai", "effects_ai", "gemini", "analysis", "motion" -> R.drawable.fit_icon_ai
     "tools", "photos" -> R.drawable.fit_icon_camera
     "day_history", "reminder_settings" -> R.drawable.fit_icon_calendar
+    // Meal-planner tools: the IDs come from the cards in Jadłospis → Narzędzia.
+    "change_history" -> R.drawable.fit_icon_clock
+    "nutrition_attention" -> R.drawable.fit_icon_document
+    "saved_meal_sets" -> R.drawable.fit_icon_favorite
+    "quick_meals" -> R.drawable.fit_icon_shopping
     "challenges", "sport_monthly_postcard" -> R.drawable.fit_clay_medal
     "calculator", "body_photos" -> R.drawable.fit_icon_profile
     "measurements", "renpho" -> R.drawable.fit_icon_measure
@@ -58,7 +63,10 @@ fun sectionArtworkAccent(id: String): Color = when (id) {
     "effects_wellbeing" -> MangoCoral
     "effects_reduction", "effects_band" -> MangoMint
     "ai", "gemini", "analysis", "motion" -> JuicyOrange
-    "backup", "reminder_settings" -> MangoCoral
+    "backup", "reminder_settings", "saved_meal_sets" -> MangoCoral
+    "change_history" -> MangoLavender
+    "nutrition_attention" -> WaterAccent
+    "quick_meals" -> MangoMint
     else -> MangoYellow
 }
 
