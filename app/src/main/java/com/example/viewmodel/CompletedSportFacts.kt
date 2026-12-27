@@ -12,7 +12,8 @@ enum class CompletedSportKind {
 
     val isRun: Boolean get() = this == RUN || this == TREADMILL
 }
-data class CompletedSportFact(val date: LocalDate, val kind: CompletedSportKind, val minutes: Long?, val distanceKm: Double?)
+data class CompletedSportFact(val date: LocalDate, val kind: CompletedSportKind, val minutes: Long?, val distanceKm: Double?,
+    val startedAtMillis: Long? = null, val title: String? = null)
 
 /** A read-only projection of observed sessions, never targets, individual sets or unfulfilled plans. */
 object CompletedSportFacts {
@@ -63,11 +64,13 @@ object CompletedSportFacts {
             val sport = kind(record)
             CompletedSportFact(start.atZone(zone).toLocalDate(), sport,
                 Duration.between(start, end).toMinutes().takeIf { it > 0 },
-                record.distanceKm?.takeIf { it.isFinite() && it > 0 && sport.isRun })
+                record.distanceKm?.takeIf { it.isFinite() && it > 0 && sport.isRun },
+                start.toEpochMilli(), record.title.takeIf { it.isNotBlank() })
         }
         val localRows = strength.map {
             CompletedSportFact(Instant.ofEpochMilli(it.started).atZone(zone).toLocalDate(), CompletedSportKind.STRENGTH,
-                (WorkoutSessionStore.activeDurationMillis(it) / 60_000L).takeIf { minutes -> minutes > 0 }, null)
+                (WorkoutSessionStore.activeDurationMillis(it) / 60_000L).takeIf { minutes -> minutes > 0 }, null,
+                it.started, it.title.takeIf { title -> title.isNotBlank() })
         }
         return (importedRows + localRows).sortedBy { it.date }
     }
