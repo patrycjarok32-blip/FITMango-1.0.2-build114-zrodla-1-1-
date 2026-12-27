@@ -17,6 +17,20 @@ internal data class RecompositionReport(
     val stableLifts: Int get() = lifts.count { it.change.delta == 0.0 }
     val lowerLifts: Int get() = lifts.count { it.change.delta < 0 }
 
+    /** One next step from observed cross-signals. Never change targets from the trend. */
+    fun focus(targetProtein: Int): String? {
+        val protein = meanProtein
+        // Only entirely complete, approved nutrition days support a numeric recommendation.
+        if (targetProtein > 0 && approvedDays >= 3 && estimatedDays == 0 && protein != null &&
+            protein.isFinite() && protein >= 0 && targetProtein - protein >= 10.0)
+            return "Priorytet: domykaj aktualny cel białka (średnio brakuje ok. ${kotlin.math.round(targetProtein - protein).toInt()} g)."
+        if (lowerLifts >= 2 && higherLifts == 0)
+            return "Priorytet: sprawdź regenerację przed zwiększaniem ciężaru."
+        if (waist.change?.let { it < 0 } == true && weightChange != null && higherLifts > 0 && lowerLifts == 0)
+            return "Utrzymaj plan i porównaj kolejne pomiary; nie zmieniaj celu z samej wagi."
+        return null
+    }
+
     /** Cross-signal observation only: the weight comparison never determines a verdict. */
     val overview: String get() {
         val missing = buildList {

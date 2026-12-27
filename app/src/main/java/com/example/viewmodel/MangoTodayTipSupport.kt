@@ -5,10 +5,13 @@ import com.example.data.RecipeEntity
 import com.example.data.RecipeIngredientEntity
 import com.example.data.UserProfileEntity
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
+import java.time.Duration
 
-/** One read-only recommendation derived from the diary, never from estimated expenditure. */
+/** Read-only suggestions derived from saved facts, never from estimated expenditure. */
 internal enum class MangoTipDestination(val action: String) {
-    MEALS("Jadłospis"), NUTRITION_FIX("Uzupełnij"), SPORT("Trening"), RECOVERY("Regeneracja")
+    MEALS("Jadłospis"), NUTRITION_FIX("Uzupełnij"), SPORT("Trening"), RECOVERY("Regeneracja"), WATCH_REVIEW("Aktywności")
 }
 internal data class MangoTodayTip(val text: String, val destination: MangoTipDestination)
 
@@ -39,42 +42,78 @@ internal object MangoTodayTipSupport {
     }
 
     fun evaluate(today: LocalDate, meals: MangoTipMeals?, profile: UserProfileEntity?,
-                 dietPaused: Boolean, sports: SportsData, workouts: List<WorkoutSession>): MangoTodayTip? {
+                 dietPaused: Boolean, sports: SportsData, workouts: List<WorkoutSession>): MangoTodayTip? =
+        recommendations(today, meals, profile, dietPaused, sports, workouts).firstOrNull()
+
+    /** Show actions, not repeated dashboard facts. At most one tip per destination. */
+    fun recommendations(today: LocalDate, meals: MangoTipMeals?, profile: UserProfileEntity?,
+                        dietPaused: Boolean, sports: SportsData, workouts: List<WorkoutSession>,
+                        now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): List<MangoTodayTip> {
         val day = SportTodaySupport.build(today, sports, workouts)
-        val active = day.activeWorkout
-        if (active != null) return MangoTodayTip("Masz rozpoczętą sesję. Możesz wrócić do niej, gdy będziesz gotowa.", MangoTipDestination.SPORT)
-        val readiness = SportRecoveryAssessment.estimate(sports, today, workouts)
+        val tips = mutableListOf<MangoTodayTip>()
+        if (day.activeWorkout != null)
+            tips.add(MangoTodayTip("Masz rozpoczętą sesję. Wróć do treningu.", MangoTipDestination.SPORT))
+        val readiness = SportRecoveryAssessment.estimate(sports, today, workouts, now, zone)
         if (readiness.level == SportRecoveryAssessment.Level.CAUTION) {
-            return MangoTodayTip("Szacunek regeneracji: rozważ odpoczynek lub lżejszą aktywność.", MangoTipDestination.RECOVERY)
+            tips.add(MangoTodayTip(
+                "${readiness.cautionReason ?: "Regeneracja wymaga ostrożności."} Rozważ lżejszy wysiłek.",
+                MangoTipDestination.RECOVERY))
         }
-        // Do not give nutritional targets, completeness or approval reminders on Diet Break.
-        if (!dietPaused && meals != null && !meals.isComplete) {
-            return MangoTodayTip("Uzupełnij brakujące dane posiłków, aby sprawdzić bilans dnia.", MangoTipDestination.NUTRITION_FIX)
+        // Known duplicates are already excluded from the activity projection. Only surface
+        // ambiguous overlapping imports rather than asking users to link everything by hand.
+        if (ambiguousWatchOverlap(today, sports.history, now, zone)) {
+            tips.add(MangoTodayTip("Możliwy podwójny zapis treningu: nakładające się odczyty.", MangoTipDestination.WATCH_REVIEW))
         }
-        day.nextSession?.let {
-            return MangoTodayTip("W planie została sesja: ${it.plan.title.take(70)}. Rozpocznij, gdy będziesz gotowa.", MangoTipDestination.SPORT)
+        if (!dietPaused && meals != null) {
+            if (!meals.isComplete) {
+                tips.add(MangoTodayTip("Brak pełnych danych odżywczych posiłków.", MangoTipDestination.NUTRITION_FIX))
+            } else if (meals.loggedCount + meals.remainingCount == 0) {
+                if (profile != null) tips.add(MangoTodayTip("Nie ma zapisanych posiłków na dziś.", MangoTipDestination.MEALS))
+            } else {
+                val fullProtein = meals.logged.protein!!.toLong() + meals.remaining.protein!!.toLong()
+                val fullCalories = meals.logged.calories!!.toLong() + meals.remaining.calories!!.toLong()
+                val proteinGap = profile?.targetProtein?.takeIf { it > 0 }?.let { it.toLong() - fullProtein }
+                val calorieGap = profile?.targetCalories?.takeIf { it > 0 }?.let { it.toLong() - fullCalories }
+                val gaps = buildList {
+                    if (proteinGap != null && proteinGap >= 10) add("$proteinGap g białka")
+                    if (calorieGap != null && calorieGap >= 150) add("$calorieGap kcal")
+                }
+                if (gaps.isNotEmpty()) tips.add(MangoTodayTip(
+                    "W planie dnia brakuje ok. ${gaps.joinToString(" i ")}.", MangoTipDestination.MEALS))
+            }
         }
-        if (day.isRestDay && day.sessions.isEmpty()) {
-            return MangoTodayTip("Dziś w planie regeneracja.", MangoTipDestination.RECOVERY)
+        // Planned and completed totals are already on the tiles, so don't repeat them as tips.
+        // A resumed workout remains actionable. On Diet Break, only training/recovery/data checks remain.
+        if (tips.isEmpty() && dietPaused) day.nextSession?.let {
+            tips.add(MangoTodayTip("Następna sesja: ${it.plan.title.take(70)}.", MangoTipDestination.SPORT))
         }
-        if (dietPaused || meals == null) return null
-        if (meals.loggedCount + meals.remainingCount == 0) {
-            return MangoTodayTip("Nie ma zapisanych posiłków na dziś. Możesz ułożyć swój plan.", MangoTipDestination.MEALS)
+        return tips.distinctBy { it.destination }.take(3)
+    }
+
+    internal fun ambiguousWatchOverlap(today: LocalDate, history: List<SportSession>,
+                                       now: Instant, zone: ZoneId): Boolean {
+        val rows = history.filter { row ->
+            if (ActivityRecoverySupport.manual(row)) return@filter false
+            val start = runCatching { Instant.parse(row.start) }.getOrNull() ?: return@filter false
+            val end = runCatching { Instant.parse(row.end) }.getOrNull() ?: return@filter false
+            val type = SportSessionPresentation.typeKey(row.activityType)
+            start.atZone(zone).toLocalDate() == today && end > start && end <= now &&
+                type != null && type !in setOf("OTHER_WORKOUT", "UNKNOWN")
         }
-        // Projection, not actual intake. Only use the explicitly saved targets and complete nutrition.
-        val fullProtein = meals.logged.protein!!.toLong() + meals.remaining.protein!!.toLong()
-        val fullCalories = meals.logged.calories!!.toLong() + meals.remaining.calories!!.toLong()
-        val proteinGap = profile?.targetProtein?.takeIf { it > 0 }?.let { it.toLong() - fullProtein }
-        val calorieGap = profile?.targetCalories?.takeIf { it > 0 }?.let { it.toLong() - fullCalories }
-        if (proteinGap != null && proteinGap >= 10) {
-            return MangoTodayTip("Z zapisanych posiłków brakuje ok. $proteinGap g do celu białka. Sprawdź skład jadłospisu.", MangoTipDestination.MEALS)
+        val distinct = ActivityRecoverySupport.unique(rows).sortedBy { Instant.parse(it.start) }
+        for ((index, a) in distinct.withIndex()) {
+            val aStart = Instant.parse(a.start); val aEnd = Instant.parse(a.end)
+            for (j in index + 1 until distinct.size) {
+                val b = distinct[j]
+                val bStart = Instant.parse(b.start)
+                if (bStart >= aEnd) break
+                if (a.source == b.source || a.activityType != b.activityType) continue
+                val bEnd = Instant.parse(b.end)
+                val overlap = Duration.between(maxOf(aStart, bStart), minOf(aEnd, bEnd)).seconds
+                val longer = maxOf(Duration.between(aStart, aEnd).seconds, Duration.between(bStart, bEnd).seconds)
+                if (longer > 0 && overlap.toDouble() / longer >= 0.8) return true
+            }
         }
-        if (calorieGap != null && calorieGap >= 150) {
-            return MangoTodayTip("Suma zapisanych posiłków jest o ok. $calorieGap kcal niższa od celu. Możesz przejrzeć plan.", MangoTipDestination.MEALS)
-        }
-        if (day.sessions.isNotEmpty() && day.sessions.all { it.status == TodaySessionStatus.COMPLETE }) {
-            return MangoTodayTip("Zaplanowane sesje zostały zaliczone. Sprawdź podsumowanie treningu.", MangoTipDestination.SPORT)
-        }
-        return null
+        return false
     }
 }

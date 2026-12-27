@@ -34,6 +34,19 @@ class SportRecoveryAssessmentTest {
         val stale = evaluate(SportsData(daily = listOf(ActivityDay(today.toString(), sleepMinutes = 480))))
         assertEquals(SportRecoveryAssessment.Level.LIMITED, stale.level)
     }
+    @Test fun shorterThanPersonalBaselineUsesOnlyRepeatedKnownObservations() {
+        val usual = (7L..10L).map { ActivityDay(today.minusDays(it).toString(), sleepMinutes = 510L) }
+        val recent = listOf(ActivityDay(today.toString(), sleepMinutes = 420L, readAt = now.toEpochMilli()),
+            ActivityDay(today.minusDays(1).toString(), sleepMinutes = 425L))
+        val r = evaluate(SportsData(daily = usual + recent))
+        assertEquals(SportRecoveryAssessment.Level.CAUTION, r.level)
+        assertTrue(r.cautionReason!!.contains("poprzedniej średniej"))
+        assertEquals(SportRecoveryAssessment.Level.NO_CLEAR_WARNING,
+            evaluate(SportsData(daily = usual.take(2) + recent)).level)
+        assertEquals(SportRecoveryAssessment.Level.NO_CLEAR_WARNING,
+            evaluate(SportsData(daily = usual + recent.map { it.copy(sleepEstimated = true) })).level)
+    }
+
     @Test fun ordinaryWalkingOnThreeDaysDoesNotTriggerCaution() {
         val sessions = (1L..3L).map {
             val day = today.minusDays(it)

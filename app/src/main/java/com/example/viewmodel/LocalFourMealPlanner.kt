@@ -120,6 +120,7 @@ object LocalFourMealPlanner {
         ingredientsByRecipe: Map<Long, List<RecipeIngredientEntity>> = emptyMap(),
         checkActive: () -> Unit = {},
         onlySlots: Set<String>? = null,
+        preferenceBonusByRecipe: Map<Long, Int> = emptyMap(),
     ): GenerationResult {
         require(days in setOf(1, 3, 7))
         val first = start.minusDays(ROTATION_DAYS)
@@ -214,7 +215,7 @@ object LocalFourMealPlanner {
                             else -> 2
                         }
                         val score = abs(calories - ideal) + abs(size - 1f) * 2.0 +
-                            (if (repeat) 45.0 + (ROTATION_DAYS + 1L - (nearest ?: ROTATION_DAYS)) else 0.0)
+                            (if (repeat) 45.0 + (ROTATION_DAYS + 1L - (nearest ?: ROTATION_DAYS)) else 0.0) - (preferenceBonusByRecipe[candidate.recipe.id] ?: 0).coerceIn(0, 15)
                         val previous = best
                         if (previous == null || tier < previous.tier || (tier == previous.tier &&
                                 (score < previous.score || (score == previous.score && candidate.recipe.id < previous.candidate.recipe.id)))) {

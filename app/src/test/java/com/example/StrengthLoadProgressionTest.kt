@@ -67,6 +67,32 @@ class StrengthLoadProgressionTest {
         assertNull(hint(session(1).copy(date = "2026-10-01"), session(2)).ceilingKg)
     }
 
+    @Test fun recoveryWarningCanOnlyVetoProgression() {
+        val warning = com.example.viewmodel.SportRecoveryAssessment.Result(
+            com.example.viewmodel.SportRecoveryAssessment.Level.CAUTION, "Rozważ odpoczynek.", 3,
+            "Sen: krótki", "", 0L, "Krótki sen.")
+        val high = hint(session(1), session(2))
+        val hold = StrengthLoadProgression.withRecovery(high, warning)
+        assertNull(hold.ceilingKg)
+        assertTrue(hold.quickAdvice.contains("regenerację"))
+        assertTrue(hold.reason.contains("Krótki sen"))
+        assertTrue(StrengthLoadProgression.aiDraft(exercise, 3, 8, hold).contains("Nie proponuj zwiększenia"))
+        val reps = hint(session(1, reps = 8), session(2, reps = 8))
+        assertFalse(StrengthLoadProgression.withRecovery(reps, warning).quickAdvice.contains("+1"))
+        val alreadyHold = hint(session(1))
+        assertEquals(alreadyHold, StrengthLoadProgression.withRecovery(alreadyHold, warning))
+        assertEquals(high, StrengthLoadProgression.withRecovery(high, warning.copy(
+            level = com.example.viewmodel.SportRecoveryAssessment.Level.LIMITED)))
+    }
+
+    @Test fun fullRecordedRirCanReplaceMissingSessionEffortButUnknownCannot() {
+        fun rated(n: Int) = session(n, effort = 0).let { it.copy(entries = it.entries.map { e -> e.copy(rir = 3) }) }
+        assertNotNull(hint(rated(1), rated(2)).ceilingKg)
+        val partial = rated(2).let { it.copy(entries = it.entries.mapIndexed { i, e -> if (i == 1) e.copy(rir = null) else e }) }
+        assertNull(hint(rated(1), partial).ceilingKg)
+        assertNull(hint(rated(1), rated(2).copy(effort = 9)).ceilingKg)
+    }
+
     @Test fun activeFutureAndOtherVariantsDoNotCreateProgressionEvidence() {
         val other = session(3).copy(entries = session(3).entries.map { it.copy(exercise = "Wyciskanie młotkowe") })
         val upcoming = session(3).copy(id = "active", ended = 0)

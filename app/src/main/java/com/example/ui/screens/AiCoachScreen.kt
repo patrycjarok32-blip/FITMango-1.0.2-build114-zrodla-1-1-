@@ -118,12 +118,12 @@ fun AiCoachScreen(
                 }
                 item {
                     AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("Pomóż mi ułożyć realistyczny plan tygodnia: posiłki, treningi, odpoczynek i lista zakupów. Nie zakładaj dostępu do danych, których nie widzisz. Najpierw zapytaj o brakujące cele, dostępne dni i produkty.")
+                        viewModel.sendChatMessage("Na podstawie dostępnych zapisów zaproponuj maksymalnie 3 praktyczne priorytety na tydzień: posiłki, trening i odpoczynek. Nie zgaduj brakujących danych, nie zmieniaj planu.")
                     }, label = { Text("🗓️ Plan tygodnia") })
                 }
                 item {
                     AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("Jesteś pomocnikiem treningowym FITMango. Zapytaj o doświadczenie, cel, sprzęt, dostępny czas i regenerację. Zaproponuj bezpieczną progresję, bez automatycznej zmiany zapisanych treningów.")
+                        viewModel.sendChatMessage("Na podstawie dostępnych danych podaj krótko najważniejszą wskazówkę treningową. Jeśli brak danych o konkretnym ćwiczeniu, skieruj mnie do Mango Trenera przy ćwiczeniu zamiast ankiety. Nie proponuj zmiany ciężaru bez porównywalnej historii i nie zmieniaj planu.")
                     }, label = { Text("🏋️ Trener Mango") })
                 }
                 item {
@@ -138,12 +138,12 @@ fun AiCoachScreen(
                 }
                 item {
                     AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("Pomóż wybrać zamiennik posiłku o zbliżonej kaloryczności i większej ilości białka. Zapytaj o obecny posiłek, porcję i ograniczenia. Nie zmieniaj jadłospisu bez mojego potwierdzenia.")
+                        viewModel.sendChatMessage("Pomóż wybrać zamiennik posiłku o zbliżonej kaloryczności. Wykorzystaj dostępne zapisy; jeśli brakuje składników lub makro, nie zgaduj i wskaż istniejącą opcję dopasowania w Jadłospisie. Nie zmieniaj jadłospisu bez potwierdzenia.")
                     }, label = { Text("🔁 Zamienniki posiłków") })
                 }
                 item {
                     AssistChip(enabled = !isLoading && mangoOnline, onClick = {
-                        viewModel.sendChatMessage("FITMANGO_FULL_ANALYSIS: Pomóż zinterpretować mój tydzień: jedzenie, trening, sen i regeneracja. Oddziel dostępne fakty od brakujących danych. Nie zakładaj, że masz dostęp do pomiarów, których nie otrzymałeś. Zapytaj o brakujące wartości.")
+                        viewModel.sendChatMessage("FITMANGO_FULL_ANALYSIS: Pomóż zinterpretować mój tydzień: jedzenie, trening, sen i regeneracja. Oddziel dostępne fakty od brakujących danych. Nie zakładaj dostępu do brakujących pomiarów. Maksymalnie trzy priorytety, bez powtarzania statystyk i bez zbędnych pytań.")
                     }, label = { Text("📈 Wspólna analiza") })
                 }
                 item {

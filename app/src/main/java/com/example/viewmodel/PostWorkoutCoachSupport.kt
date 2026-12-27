@@ -58,6 +58,7 @@ internal object PostWorkoutCoachSupport {
                 else plan.sessionId.isBlank() && plan.title == finished.title)
         }.singleOrNull()
         val evidence = earlier + finished
+        val recovery = SportRecoveryAssessment.estimate(sports, day, evidence)
         val advice = done.groupBy { it.exercise }.map { (name, sets) ->
             val last = sets.maxByOrNull { it.number }!!
             val rir = sets.mapNotNull { it.rir }.minOrNull()
@@ -79,7 +80,8 @@ internal object PostWorkoutCoachSupport {
                 goal == null -> raw.copy(quickAdvice = "Zachowaj komfortowy ciężar — brak stałego celu serii i powtórzeń.")
                 else -> raw
             }
-            val hint = AvailableStrengthLoads.adjustHint(guarded, AvailableStrengthLoads.forExercise(sports, name))
+            val hint = AvailableStrengthLoads.adjustHint(StrengthLoadProgression.withRecovery(guarded, recovery),
+                AvailableStrengthLoads.forExercise(sports, name))
             Advice(name, hint)
         }.sortedByDescending { next ->
             when {

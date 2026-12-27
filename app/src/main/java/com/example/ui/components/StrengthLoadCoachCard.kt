@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.example.viewmodel.AvailableStrengthLoads
 import com.example.viewmodel.PlannedExercise
 import com.example.viewmodel.StrengthLoadProgression
+import com.example.viewmodel.SportRecoveryAssessment
 import com.example.viewmodel.WorkoutSession
 import com.example.viewmodel.WorkoutSetSupport
 import java.time.LocalDate
@@ -21,15 +22,17 @@ internal fun StrengthLoadCoachCard(goals: List<PlannedExercise>, workouts: List<
                                    compact: Boolean = false,
                                    latestActual: WorkoutSetSupport.PreviousLoad? = null,
                                    currentRir: Int? = null,
-                                   availableLoads: Map<String, List<Double>> = emptyMap()) {
+                                   availableLoads: Map<String, List<Double>> = emptyMap(),
+                                   recovery: SportRecoveryAssessment.Result? = null) {
     if (goals.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val goal = goals[selected.coerceIn(0, goals.lastIndex)]
     val loads = availableLoads[AvailableStrengthLoads.key(goal.name)].orEmpty()
-    val hint = if (compact || expanded) remember(goal, workouts, day, before, latestActual, currentRir, loads) {
+    val hint = if (compact || expanded) remember(goal, workouts, day, before, latestActual, currentRir, loads, recovery) {
         AvailableStrengthLoads.adjustHint(
-            StrengthLoadProgression.evaluate(goal.name, goal.sets, goal.reps, workouts, day, before, latestActual, currentRir),
+            StrengthLoadProgression.withRecovery(
+                StrengthLoadProgression.evaluate(goal.name, goal.sets, goal.reps, workouts, day, before, latestActual, currentRir), recovery),
             loads,
         )
     } else null

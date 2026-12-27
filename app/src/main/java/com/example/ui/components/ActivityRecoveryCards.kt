@@ -42,12 +42,19 @@ fun ActivityTodayCard(data: SportsData, today: LocalDate, current: CurrentActivi
 @Composable
 fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList()) {
     val readiness = remember(data, today, workouts) { SportRecoveryAssessment.estimate(data, today, workouts) }
+    var evidenceExpanded by rememberSaveable(today.toString()) { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport_readiness")) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Szacunek gotowości do treningu", com.example.ui.theme.WaterAccent)
         Text(readiness.message)
-        Text(readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
-        Text(readiness.activityEvidence, style = MaterialTheme.typography.bodySmall)
-        Text("Ostatni odczyt danych: ${sportTime(readiness.readAt)} • szacunek, nie ocena samopoczucia ani diagnoza.", style = MaterialTheme.typography.labelSmall)
+        Text(readiness.cautionReason ?: readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { evidenceExpanded = !evidenceExpanded }, modifier = Modifier.testTag("readiness_details")) {
+            Text(if (evidenceExpanded) "Zwiń" else "Dane i szczegóły")
+        }
+        if (evidenceExpanded) {
+            if (readiness.cautionReason != null) Text(readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
+            Text(readiness.activityEvidence, style = MaterialTheme.typography.bodySmall)
+            Text("Ostatni odczyt: ${sportTime(readiness.readAt)} • szacunek, nie ocena samopoczucia ani diagnoza.", style = MaterialTheme.typography.labelSmall)
+        }
     } }
     MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Sen", com.example.ui.theme.WaterAccent)

@@ -21,6 +21,7 @@ fun WhatToEatCard(viewModel: DietaViewModel) {
     val meals by viewModel.mealPlans.collectAsState()
     val ingredients by viewModel.recipeIngredients.collectAsState()
     val date by viewModel.currentDate.collectAsState()
+    val breaks by viewModel.dietBreaks.ranges.collectAsState(initial = emptyList())
     var selected by remember { mutableStateOf<MealSuggestion?>(null) }
     var type by remember { mutableStateOf("Przekąska") }
     var filter by remember { mutableStateOf("Wszystkie") }
@@ -33,21 +34,24 @@ fun WhatToEatCard(viewModel: DietaViewModel) {
     var message by remember { mutableStateOf<String?>(null) }
     CollapsibleMangoCard("Co mogę jeszcze dziś zjeść?", "what_to_eat") {
         // This content is composed only when expanded. Never scan the recipe database on the UI thread.
-        var calculationError by remember(recipes, meals, ingredients, profile, date, filter) { mutableStateOf<String?>(null) }
-        val result by produceState<Pair<ScaledMealNutrition, List<MealSuggestion>>?>(null, recipes, meals, ingredients, profile, date, filter) {
+        var showMoreSuggestions by remember(date, filter) { mutableStateOf(false) }
+        var calculationError by remember(recipes, meals, ingredients, profile, date, filter, breaks) { mutableStateOf<String?>(null) }
+        val result by produceState<Pair<ScaledMealNutrition, List<MealSuggestion>>?>(null, recipes, meals, ingredients, profile, date, filter, breaks) {
             value = null
             try {
                 value = withContext(Dispatchers.Default) {
                     val today = LocalDate.parse(date)
-                    val consumed = IngredientSubstitutionSupport.totalMealNutrition(meals.filter {
-                        it.isCompleted && it.completedDate == date && MealPlannerSupport.dateForDay(it.dayOfWeek, today) == today
-                    }, recipes, ingredients)
-                    consumed to profile?.let { WhatToEatSupport.suggest(recipes, consumed, it, ingredients, filter) }.orEmpty()
+                    val scheduled = meals.filter { MealPlannerSupport.matchesDay(it.dayOfWeek, date) }
+                    val projection = IngredientSubstitutionSupport.totalMealNutrition(scheduled, recipes, ingredients)
+                    projection to if (breaks.any { today in it }) emptyList() else profile?.let {
+                        WhatToEatSupport.suggest(recipes, projection, it, ingredients, filter,
+                            MangoMealAdviceSupport.preferenceBonus(today, recipes, meals), scheduled.map { row -> row.recipeId }.toSet())
+                    }.orEmpty()
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { calculationError = "Nie udało się przygotować propozycji. Sprawdź dane przepisów i rozwiń sekcję ponownie." }
         }
-        Text("Propozycje z Twoich przepisów według dzisiejszych zjedzonych posiłków. Uwzględniamy pozostałe kalorie i brakujące makro; wartości przepisów mogą być szacunkowe.")
+        Text("Z Twoich przepisów, z uwzględnieniem całego dzisiejszego planu i ulubionych potraw.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Wszystkie", "Słodkie", "Wytrawne").forEach { option ->
                 FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
@@ -56,21 +60,25 @@ fun WhatToEatCard(viewModel: DietaViewModel) {
         val goal = profile
         val consumed = result?.first
         val suggestions = result?.second.orEmpty()
-        if (goal == null) Text("Uzupełnij profil i dzienny cel.")
+        if (breaks.any { LocalDate.parse(date) in it }) Text("Przerwa od diety — bez wskazówek do celów.")
+        else if (goal == null) Text("Uzupełnij profil i dzienny cel.")
         else if (consumed == null) Text(calculationError ?: "Przygotowuję propozycje…")
         else {
             if (consumed.isPartial || consumed.calories == null || consumed.protein == null || consumed.carbs == null || consumed.fat == null) {
                 Text("Niepełne dane żywieniowe — pokazujemy propozycje z Twoich przepisów na podstawie dostępnych kalorii. Porcje i makro są orientacyjne; nieznane wartości nie są liczone jako zero.")
             } else {
-                Text("Do celu: ${(goal.targetCalories - consumed.calories).coerceAtLeast(0)} kcal • B: ${(goal.targetProtein - consumed.protein).coerceAtLeast(0)} g • W: ${(goal.targetCarbs - consumed.carbs).coerceAtLeast(0)} g • T: ${(goal.targetFat - consumed.fat).coerceAtLeast(0)} g")
+                Text("Po całym planie brakuje: ${(goal.targetCalories - consumed.calories).coerceAtLeast(0)} kcal • B: ${(goal.targetProtein - consumed.protein).coerceAtLeast(0)} g • W: ${(goal.targetCarbs - consumed.carbs).coerceAtLeast(0)} g • T: ${(goal.targetFat - consumed.fat).coerceAtLeast(0)} g")
             }
             if (suggestions.isEmpty()) Text("Brak pasujących porcji w bazie lub dzienny cel kalorii został osiągnięty.")
-            suggestions.forEach { s ->
+            suggestions.take(if (showMoreSuggestions) 5 else 3).forEach { s ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(s.recipe.title, style = MaterialTheme.typography.titleMedium)
                     Text(if (s.approximate) "${MealPlannerSupport.formatServingsLabel(s.servings)} • około ${s.calories} kcal (szacunek; makro może być niepełne)" else "${MealPlannerSupport.formatServingsLabel(s.servings)} • ${s.calories} kcal • B: ${s.protein} g • W: ${s.carbs} g • T: ${s.fat} g")
-                    TextButton(enabled = !busy, onClick = { selected = s; message = null }, modifier = Modifier.testTag("suggestion_${s.recipe.id}")) { Text("Dodaj do dzisiejszego jadłospisu") }
+                    TextButton(enabled = !busy, onClick = { selected = s; type = LocalFourMealPlanner.primarySlot(s.recipe.category) ?: "Przekąska"; message = null }, modifier = Modifier.testTag("suggestion_${s.recipe.id}")) { Text("Dodaj do dzisiejszego jadłospisu") }
                 }
+            }
+            if (suggestions.size > 3) TextButton(onClick = { showMoreSuggestions = !showMoreSuggestions }) {
+                Text(if (showMoreSuggestions) "Zwiń" else "Więcej propozycji")
             }
         }
         HorizontalDivider()

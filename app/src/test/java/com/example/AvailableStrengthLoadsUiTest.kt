@@ -58,4 +58,33 @@ class AvailableStrengthLoadsUiTest {
             assertTrue(current.entries.none { it.done })
         }
     }
+
+    @Test fun activeWorkoutUsesObservedRecoveryWithoutChangingAnySet() {
+        val today = java.time.LocalDate.now()
+        val day = today.toString()
+        val plan = SportPlan(day, "PULL", false, listOf(PlannedExercise("Wiosło", 2, 10)), sessionId = "plan")
+        val current = WorkoutSession("now", day, "PULL", 300, (1..2).map { WorkoutEntry("Wiosło", it, 10, 20.0, false) },
+            plannedSessionId = "plan")
+        val history = listOf(1, 2).map { n -> WorkoutSession("past$n", today.minusDays((3-n).toLong()).toString(), "PULL", n * 50L,
+            (1..2).map { WorkoutEntry("Wiosło", it, 11, 20.0, true, rir = 3) }, ended = n * 50L + 10, effort = 5) }
+        val sports = SportsData(plans = listOf(plan), daily = listOf(ActivityDay(day, sleepMinutes = 300L)))
+        compose.setContent {
+            MojaDietaAiTheme {
+                CompositionLocalProvider(LocalReducedMangoMotion provides true) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        WorkoutModeCard(day, plan, listOf(current) + history, sports, false,
+                            onStart = {}, onEntry = { _, _, _, _, _, _ -> error("Should not change a set") },
+                            onFinish = { _, _, _ -> }, onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("strength_load_coach_quick").assertTextContains("Dziś bez podwyżki", substring = true)
+        compose.onNodeWithTag("strength_load_coach_open").performScrollTo().performClick()
+        compose.onNodeWithText("Krótki sen:", substring = true).assertExists()
+        compose.runOnIdle {
+            assertTrue(current.entries.none { it.done })
+            assertEquals(listOf(plan), sports.plans)
+        }
+    }
 }

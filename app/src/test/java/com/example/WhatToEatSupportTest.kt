@@ -28,6 +28,16 @@ class WhatToEatSupportTest {
         assertTrue(missingMacros.isNotEmpty())
         assertTrue(missingMacros.all { it.approximate })
     }
+    @Test fun similarMealsPreferFavouritesButAvoidAnAlreadyPlannedDish() {
+        val eaten = ScaledMealNutrition(1500, 80, 200, 55)
+        val a = recipe(1, 400, 40)
+        val b = recipe(2, 400, 40)
+        assertEquals(b.id, WhatToEatSupport.suggest(listOf(a,b), eaten, profile,
+            preferenceBonus = mapOf(b.id to 10)).first().recipe.id)
+        assertEquals(a.id, WhatToEatSupport.suggest(listOf(a,b), eaten, profile,
+            preferenceBonus = mapOf(b.id to 10), alreadyPlanned = setOf(b.id)).first().recipe.id)
+    }
+
     @Test fun largeRecipeLibraryStillReturnsOnlyFiveMatchingMeals() {
         val recipes = (1L..1000L).map { recipe(it, 400, 40) }
         val unrelatedRows = (1L..1000L).map { com.example.data.RecipeIngredientEntity(recipeId = it,

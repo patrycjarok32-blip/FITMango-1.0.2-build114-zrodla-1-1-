@@ -64,11 +64,13 @@ class RecompositionCardUiTest {
         compose.onNodeWithText("Przy podobnej średniej wagi talia jest mniejsza", substring = true).assertExists()
         listOf("recomposition_circumferences", "recomposition_weight", "recomposition_strength",
             "recomposition_protein", "recomposition_recovery").forEach { compose.onNodeWithTag(it).assertExists() }
-        compose.onNodeWithText("Zatwierdzone dni: 5 · w tym niepełne/szacunkowe: 1").assertExists()
+        compose.onNodeWithText("Zatwierdzone dni: 5 · w tym niepełne/szacunkowe: 1").assertDoesNotExist()
+        compose.onNodeWithTag("recomposition_focus").assertExists()
         compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("recomposition_details").performScrollTo().performClick()
         compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertExists()
         compose.onNodeWithText("Kalorie:", substring = true).assertExists()
+        compose.onNodeWithText("Zatwierdzone dni: 5 · w tym niepełne/szacunkowe: 1").assertExists()
         compose.onNodeWithTag("recomposition_details").performScrollTo().performClick()
         compose.onNodeWithText("Przysiad · 8 powt.", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Pomiary").performScrollTo().performClick()

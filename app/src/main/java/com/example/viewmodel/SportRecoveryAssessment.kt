@@ -8,12 +8,13 @@ import java.time.ZoneId
 object SportRecoveryAssessment {
     enum class Level { LIMITED, CAUTION, NO_CLEAR_WARNING }
     data class Result(val level: Level, val message: String, val activeDays: Int,
-        val sleepEvidence: String, val activityEvidence: String, val readAt: Long)
+        val sleepEvidence: String, val activityEvidence: String, val readAt: Long,
+        val cautionReason: String? = null)
 
-    private fun nights(data: SportsData, today: LocalDate): List<ActivityDay> =
-        data.daily.filter { it.date in today.minusDays(6).toString()..today.toString() &&
+    private fun nights(data: SportsData, today: LocalDate, days: Long = 7L): List<ActivityDay> =
+        data.daily.filter { it.date in today.minusDays(days - 1).toString()..today.toString() &&
             it.sleepMinutes?.let { minutes -> minutes in 1L..1440L } == true }
-            .sortedByDescending { it.date }.distinctBy { it.date }
+            .sortedWith(compareByDescending<ActivityDay> { it.date }.thenByDescending { it.readAt }).distinctBy { it.date }
 
     private fun hardDays(workouts: List<WorkoutSession>, from: LocalDate, today: LocalDate,
         now: Instant, zone: ZoneId): Int = workouts.filter {
@@ -24,7 +25,8 @@ object SportRecoveryAssessment {
 
     fun estimate(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList(),
         now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): Result {
-        val nights = nights(data, today)
+        val history = nights(data, today, 14)
+        val nights = history.filter { it.date >= today.minusDays(6).toString() }
         val current = nights.firstOrNull { it.date == today.toString() }
         val recent = nights.filter { it.date >= today.minusDays(2).toString() }
         val sleep = current?.sleepMinutes
@@ -47,9 +49,25 @@ object SportRecoveryAssessment {
             .filter { it > 0L && it <= now.toEpochMilli() }.maxOrNull() ?: 0L
         val shortRecent = recent.count { it.sleepMinutes!! < 360L }
         val freshRead = readAt > 0L && Instant.ofEpochMilli(readAt).atZone(zone).toLocalDate() == today
-        val caution = sleep?.let { it < 360L } == true || shortRecent >= 2 || hard >= 2 || strengthDays == 3
+        // Compare only dated, non-estimated readings with a sufficiently observed personal baseline.
+        val previousWeek = history.filter { it.date < today.minusDays(6).toString() && !it.sleepEstimated }
+        val baseline = previousWeek.takeIf { it.size >= 3 }?.mapNotNull { it.sleepMinutes }?.average()
+        val belowBaseline = baseline?.let { mean -> recent.count {
+            !it.sleepEstimated && it.sleepMinutes!! <= mean - 60.0
+        } } ?: 0
+        val shorterThanUsual = current != null && !current.sleepEstimated && baseline != null &&
+            sleep != null && sleep <= baseline - 60.0 && belowBaseline >= 2
+        val reason = when {
+            sleep != null && sleep < 360L -> "Krótki sen: ${sleep / 60} h ${sleep % 60} min" +
+                if (current?.sleepEstimated == true) " (szacunek)." else "."
+            shortRecent >= 2 -> "Krótki sen: $shortRecent odczytane noce w ostatnich 3 dniach."
+            hard >= 2 -> "Wysoki zapisany wysiłek w $hard dniach treningu."
+            strengthDays == 3 -> "Trening siłowy w każdym z 3 poprzednich dni."
+            shorterThanUsual -> "Dwie lub więcej ostatnich nocy o co najmniej godzinę krótszych od Twojej poprzedniej średniej."
+            else -> null
+        }
         val level = when {
-            caution -> Level.CAUTION
+            reason != null -> Level.CAUTION
             sleep == null || !freshRead -> Level.LIMITED
             else -> Level.NO_CLEAR_WARNING
         }
@@ -58,7 +76,7 @@ object SportRecoveryAssessment {
             Level.LIMITED -> "Ograniczone dane. Bez pewnej oceny; zachowaj ostrożność z obciążeniem."
             Level.NO_CLEAR_WARNING -> "Brak wyraźnych sygnałów ostrzegawczych w odczytanych danych."
         }
-        return Result(level, message, activeDays, sleepEvidence, activityEvidence, readAt)
+        return Result(level, message, activeDays, sleepEvidence, activityEvidence, readAt, reason)
     }
 
     data class LighterWeek(val evidence: String) {

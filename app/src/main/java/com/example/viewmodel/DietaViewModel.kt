@@ -234,41 +234,18 @@ class DietaViewModel internal constructor(
                 val available = repository.allRecipes.first()
                 val existing = repository.allMealPlans.first()
                 val profile = repository.userProfile.first()
-                val target = requireNotNull(profile?.targetCalories?.takeIf { it > 0 }) { "Ustaw cel kalorii w profilu." }
+                val ingredients = repository.allRecipeIngredients.first()
+                val paused = dietBreaks.read().any { today in it }
                 val hour = java.time.LocalTime.now().hour
-                val suggestions = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val planned = existing.filter { MealPlannerSupport.matchesDay(it.dayOfWeek, today.toString()) }.toMutableList()
-                    val byId = available.associateBy { it.id }
-                    val slots = LocalFourMealPlanner.SLOTS.filterIndexed { index, _ -> hour < listOf(11, 14, 17, 24)[index] }
-                        .filter { slot -> planned.none { MealPlannerSupport.normalizeMealType(it.mealType) == MealPlannerSupport.normalizeMealType(slot) } }
-                    slots.mapNotNull { slot ->
-                        val remainingSlots = slots.size - slots.indexOf(slot)
-                        val kcal = (target - planned.sumOf { it.calories }).coerceAtLeast(0).toDouble() / remainingSlots
-                        if (kcal <= 0) return@mapNotNull null
-                        fun remaining(goal: Int?, nutrient: (RecipeEntity) -> Int): Double? = goal?.takeIf { it > 0 }?.let { g ->
-                            if (planned.any { byId[it.recipeId] == null }) null
-                            else (g - planned.sumOf { m -> (byId[m.recipeId]?.let(nutrient) ?: 0) * m.servings.toDouble() }).coerceAtLeast(0.0) / remainingSlots
-                        }
-                        val protein = remaining(profile?.targetProtein) { it.protein }
-                        val carbs = remaining(profile?.targetCarbs) { it.carbs }
-                        val fat = remaining(profile?.targetFat) { it.fat }
-                        val pool = available.filter { it.id > 0 && it.calories > 0 && it.calories <= kcal * 1.25 && planned.none { m -> m.recipeId == it.id } }
-                        val category = if (slot == "II śniadanie") "Przekąska" else slot
-                        val preferred = pool.filter { RecipeCategories.matches(it.category, category) }
-                        val recipe = (preferred.ifEmpty { pool }).minByOrNull { recipe ->
-                            kotlin.math.abs(recipe.calories - kcal) / kcal +
-                                listOf(protein to recipe.protein, carbs to recipe.carbs, fat to recipe.fat).sumOf { (goal, actual) ->
-                                    if (goal == null) 0.0 else kotlin.math.abs(actual - goal) / goal.coerceAtLeast(10.0)
-                                }
-                        } ?: return@mapNotNull null
-                        MealPlanEntity(dayOfWeek = today.toString(), mealType = slot, recipeId = recipe.id,
-                            recipeTitle = recipe.title, servings = 1f, calories = recipe.calories).also { planned.add(it) }
-                    }
+                val preview = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val scope = coroutineContext
+                    MangoMealAdviceSupport.preview(today, hour, available, existing, ingredients, profile, paused,
+                        checkActive = { scope.ensureActive() })
                 }
-                _chatMessages.value = _chatMessages.value + if (suggestions.isEmpty())
-                    listOf(ChatMessage("assistant", "Brak pasujących propozycji na pozostałą część dnia. Sprawdź jadłospis i dostępne przepisy."))
-                else suggestions.map { meal ->
-                    ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal (1 porcja). Z Twojej bazy przepisów.", meal)
+                _chatMessages.value = _chatMessages.value + if (preview.meals.isEmpty())
+                    listOf(ChatMessage("assistant", preview.message ?: "Brak dopasowanych propozycji."))
+                else preview.meals.map { meal ->
+                    ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal • ${MealPlannerSupport.formatServingsLabel(meal.servings)}.", meal)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
@@ -281,13 +258,27 @@ class DietaViewModel internal constructor(
         viewModelScope.launch {
             try {
                 recipeEditMutex.withLock {
-                    require(meal.dayOfWeek == java.time.LocalDate.now().toString()) { "Propozycja jest nieaktualna. Wygeneruj pomysły ponownie." }
-                    val recipe = repository.allRecipes.first().find { it.id == meal.recipeId } ?: error("Przepis został usunięty.")
-                    require(repository.allMealPlans.first().none {
-                        MealPlannerSupport.matchesDay(it.dayOfWeek, meal.dayOfWeek) &&
-                            MealPlannerSupport.normalizeMealType(it.mealType) == MealPlannerSupport.normalizeMealType(meal.mealType)
-                    }) { "Ten posiłek jest już zaplanowany." }
-                    repository.insertMealPlan(meal.copy(recipeTitle = recipe.title, calories = recipe.calories))
+                    val today = java.time.LocalDate.now()
+                    require(meal.dayOfWeek == today.toString()) { "Propozycja jest nieaktualna. Wygeneruj pomysły ponownie." }
+                    require(dietBreaks.read().none { today in it }) { "Przerwa od diety — propozycja nie jest już aktualna." }
+                    require(meal.servings.isFinite() && meal.servings > 0f && meal.servings <= 2f) { "Nieprawidłowa porcja." }
+                    val allRecipes = repository.allRecipes.first()
+                    val recipe = allRecipes.find { it.id == meal.recipeId } ?: error("Przepis został usunięty.")
+                    require(LocalFourMealPlanner.primarySlot(recipe.category) == meal.mealType) { "Kategoria przepisu zmieniła się. Odśwież propozycje." }
+                    val current = repository.allMealPlans.first().filter { MealPlannerSupport.matchesDay(it.dayOfWeek, meal.dayOfWeek) }
+                    require(current.none { LocalFourMealPlanner.mealSlot(it) == meal.mealType }) { "Ten posiłek jest już zaplanowany." }
+                    val allIngredients = repository.allRecipeIngredients.first()
+                    val target = repository.userProfile.first()?.targetCalories ?: error("Brak celu kalorii.")
+                    val base = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        IngredientSubstitutionSupport.totalMealNutrition(current, allRecipes, allIngredients)
+                    }
+                    val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, allIngredients)
+                    val kcal = nutrition.calories ?: error("Brak danych o porcji.")
+                    require(!base.isPartial && base.calories != null && !nutrition.isPartial && kcal == meal.calories &&
+                        base.calories.toLong() + kcal <= target.toLong() + 25L) {
+                        "Bilans lub przepis się zmienił. Odśwież propozycje."
+                    }
+                    repository.insertMealPlan(meal.copy(recipeTitle = recipe.title, calories = kcal))
                 }
                 onResult(null)
                 viewModelScope.launch {
@@ -389,7 +380,9 @@ class DietaViewModel internal constructor(
                     "Pod każdym nagłówkiem podaj liczbę porcji, osobną sekcję Składniki z ilościami i sekcję Przygotowanie z krokami. " +
                     "Tak samo formatuj pojedynczy przepis; gdy nie ma uzasadnionej kategorii, podaj samą nazwę. " +
                     "Wartości kcal/B/W/T na jedną porcję oznacz jako szacunek, jeżeli są dostępne; nie wymyślaj brakujących danych. " +
-                    "W zwykłej rozmowie nie stosuj szablonu przepisu."
+                    "W zwykłej rozmowie nie stosuj szablonu przepisu. Odpowiedz konkretnie: maksymalnie trzy krótkie zalecenia, " +
+                    "bez powtarzania danych i bez ankiet, jeśli zapisane dane wystarczą. Nie zgaduj brakujących odczytów. " +
+                    "Szczegóły podaj na życzenie. Nie zmieniaj celu lub planu bez zgody."
                 val result = callGemini(contextualPrompt, systemPrompt = if (fullAnalysisRequested) ProgressAiContext.SYSTEM else recipeFormat)
                 val response = result.fold(
                     onSuccess = { it },

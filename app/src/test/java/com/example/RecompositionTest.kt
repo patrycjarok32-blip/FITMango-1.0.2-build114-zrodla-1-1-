@@ -125,6 +125,16 @@ class RecompositionTest {
         assertEquals(7.0, report.sleepHours!!, .001)
     }
 
+    @Test fun conciseFocusUsesAdequateEvidenceAndDoesNotAlterGoals() {
+        val report = RecompositionReport(today.minusDays(14), today, 61.0, 61.0, 4,
+            ReductionMetric(65.0, 64.0, 2), ReductionMetric(92.0, 92.0, 2),
+            emptyList(), 5, 0, 1900.0, 94.0, null, 0, 0, null, null, 0, 2)
+        assertTrue(report.focus(114)!!.contains("20 g"))
+        assertNull(report.copy(estimatedDays = 1).focus(114))
+        assertNull(report.copy(approvedDays = 2).focus(114))
+        assertNull(report.focus(94))
+    }
+
     @Test fun mixedRecordedStrengthIsNotReportedAsUnqualifiedProgress() {
         val start = today.minusDays(20)
         val report = RecompositionReport(start, today, 61.0, 61.0, 4,

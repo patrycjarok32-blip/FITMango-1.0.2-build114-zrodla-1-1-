@@ -26,7 +26,6 @@ internal fun RecompositionCard(report: RecompositionReport?, profile: UserProfil
     MangoCard(Modifier.fillMaxWidth().testTag("recomposition_report")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Centrum rekompozycji", style = MaterialTheme.typography.titleMedium)
-            Text("Obwody • waga • siła • białko • regeneracja", style = MaterialTheme.typography.labelMedium)
             if (report == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Text("${report.from} – ${report.through}", style = MaterialTheme.typography.labelSmall)
@@ -35,9 +34,12 @@ internal fun RecompositionCard(report: RecompositionReport?, profile: UserProfil
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().testTag("recomposition_overview")
                 ) {
-                    Text(report.overview, modifier = Modifier.padding(10.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(report.overview, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        report.focus(profile.targetProtein)?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("recomposition_focus")) }
+                    }
                 }
 
                 // Concise comparisons first; original observations and coverage on demand.
@@ -47,29 +49,26 @@ internal fun RecompositionCard(report: RecompositionReport?, profile: UserProfil
                     Text("Talia: $waist", style = MaterialTheme.typography.titleSmall)
                     Text("Biodra: $hips", style = MaterialTheme.typography.bodyMedium)
                 }
-                HorizontalDivider()
                 Text(report.weightChange?.let { "Waga: ${diff(it)} kg · porównanie średnich 7 dni" }
                     ?: "Waga: ${report.weightDays} dni z pomiarem · brak porównania średnich",
                     modifier = Modifier.testTag("recomposition_weight"), style = MaterialTheme.typography.bodyMedium)
                 Text(if (report.lifts.isEmpty()) "Siła: brak porównywalnych ciężarów"
                     else "Siła: ${report.higherLifts} wyższy • ${report.stableLifts} taki sam • ${report.lowerLifts} niższy ciężar",
                     modifier = Modifier.testTag("recomposition_strength"), style = MaterialTheme.typography.bodyMedium)
-                HorizontalDivider()
                 Text("Białko: ${report.meanProtein?.roundToInt()?.let { "$it g średnio" } ?: "brak danych"} / ${profile.targetProtein} g (aktualny cel)",
                     modifier = Modifier.testTag("recomposition_protein"), style = MaterialTheme.typography.bodyMedium)
-                if (report.approvedDays > 0) Text("Zatwierdzone dni: ${report.approvedDays}" +
-                    if (report.estimatedDays > 0) " · w tym niepełne/szacunkowe: ${report.estimatedDays}" else "",
-                    style = MaterialTheme.typography.labelSmall)
-                HorizontalDivider()
                 Text("Sen: ${report.sleepHours?.let { "${n(it)} h średnio (${report.sleepDays} dni)" } ?: "brak danych"}",
                     modifier = Modifier.testTag("recomposition_recovery"), style = MaterialTheme.typography.bodyMedium)
-                Text(if (report.recoveryDays > 0) "Energia: ${n(report.energy!!)}/5 · zmęczenie: ${n(report.fatigue!!)}/5 (${report.recoveryDays} dni)"
-                    else "Samopoczucie: brak zapisów", style = MaterialTheme.typography.bodySmall)
-                Text("To obserwacje z zapisów, nie pomiar mięśni ani tłuszczu.", style = MaterialTheme.typography.labelSmall)
                 TextButton(onClick = { details = !details }, modifier = Modifier.testTag("recomposition_details")) {
                     Text(if (details) "Zwiń szczegóły" else "Szczegóły i porównania siłowe")
                 }
                 if (details) {
+                    Text("To obserwacje z zapisów, nie pomiar mięśni ani tłuszczu.", style = MaterialTheme.typography.labelSmall)
+                    if (report.approvedDays > 0) Text("Zatwierdzone dni: ${report.approvedDays}" +
+                        if (report.estimatedDays > 0) " · w tym niepełne/szacunkowe: ${report.estimatedDays}" else "",
+                        style = MaterialTheme.typography.labelSmall)
+                    if (report.recoveryDays > 0) Text("Historyczne samopoczucie: energia ${n(report.energy!!)}/5 · zmęczenie ${n(report.fatigue!!)}/5 (${report.recoveryDays} dni)",
+                        style = MaterialTheme.typography.bodySmall)
                     Text("Talia: ${measure(report.waist, "cm")} · pomiary: ${report.waist.count}", style = MaterialTheme.typography.bodySmall)
                     Text("Biodra: ${measure(report.hips, "cm")} · pomiary: ${report.hips.count}", style = MaterialTheme.typography.bodySmall)
                     val a = report.weightStartMean; val b = report.weightEndMean

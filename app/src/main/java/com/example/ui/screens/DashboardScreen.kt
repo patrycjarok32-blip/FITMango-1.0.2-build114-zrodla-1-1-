@@ -122,8 +122,12 @@ fun DashboardScreen(
             MangoTodayTipSupport.meals(today, mealPlans, recipes, recipeIngredients)
         }
     }
-    val dailyTip = remember(today, tipMeals.value, profile, dietPaused, sportsData, workouts) {
-        MangoTodayTipSupport.evaluate(today, tipMeals.value, profile, dietPaused, sportsData, workouts)
+    val dailyTips by produceState(emptyList<com.example.viewmodel.MangoTodayTip>(),
+        today, tipMeals.value, profile, dietPaused, sportsData, workouts) {
+        value = emptyList()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            MangoTodayTipSupport.recommendations(today, tipMeals.value, profile, dietPaused, sportsData, workouts)
+        }
     }
     var showShortcutRepeat by rememberSaveable { mutableStateOf(false) }
     var historyDateRequest by remember { mutableStateOf<String?>(null) }
@@ -277,12 +281,12 @@ fun DashboardScreen(
                         onTreeDetails = { pane = HomePane.TREE },
                         layout = homeLayout, colorPhase = mangoPhase, onLayoutChange = ::saveHomeOption,
                         onSettings = { pane = HomePane.SETTINGS }, onNutritionFix = onNavigateToNutritionFix,
-                        dailyTip = dailyTip.takeIf { homeLayout[HomeDashboardOption.AI] },
+                        dailyTips = dailyTips.takeIf { homeLayout[HomeDashboardOption.AI] }.orEmpty(),
                         onTipAction = { destination ->
                             when (destination) {
                                 MangoTipDestination.MEALS -> onNavigateToMealPlan()
                                 MangoTipDestination.NUTRITION_FIX -> onNavigateToNutritionFix()
-                                MangoTipDestination.SPORT -> onNavigateToSport()
+                                MangoTipDestination.SPORT, MangoTipDestination.WATCH_REVIEW -> onNavigateToSport()
                                 MangoTipDestination.RECOVERY -> pane = HomePane.HEALTH
                             }
                         }
@@ -850,7 +854,7 @@ private fun Home3Dashboard(
     onSettings: () -> Unit, onNutritionFix: () -> Unit,
     layout: HomeDashboardLayout, colorPhase: MangoDayPhase?,
     onLayoutChange: (HomeDashboardOption, Boolean) -> Unit,
-    dailyTip: com.example.viewmodel.MangoTodayTip?,
+    dailyTips: List<com.example.viewmodel.MangoTodayTip>,
     onTipAction: (MangoTipDestination) -> Unit,
 ) {
     val showWater = layout[HomeDashboardOption.WATER]
@@ -990,19 +994,7 @@ private fun Home3Dashboard(
         }
     }
     actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    dailyTip?.let { tip ->
-        Card(Modifier.fillMaxWidth().testTag("mango_daily_coach"),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text("🥭 Mango • wskazówka na dziś", style = MaterialTheme.typography.titleSmall)
-                Text(tip.text, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag("mango_daily_tip_text"))
-                TextButton(onClick = { onTipAction(tip.destination) },
-                    modifier = Modifier.testTag("mango_daily_tip_action"),
-                    contentPadding = PaddingValues(horizontal = 4.dp)) { Text(tip.destination.action) }
-            }
-        }
-    }
+    com.example.ui.components.MangoCompactAdviceCard(dailyTips, onTipAction)
     if (layout[HomeDashboardOption.NEXT_MEAL]) {
         DashboardNextMealCard(nextMeal, satietyFinishedAt, satietyEstimate, onOpenMealPlan = onMeal)
     }

@@ -55,8 +55,8 @@ class MangoTodayTipSupportTest {
             MangoTodayTipSupport.evaluate(today, mealPlan, profile, false, tired, emptyList())?.destination)
         val old = tired.copy(daily = listOf(ActivityDay(today.minusDays(1).toString(), sleepMinutes = 300)))
         val tip = MangoTodayTipSupport.evaluate(today, mealPlan, profile, false, old, emptyList())
-        assertEquals(MangoTipDestination.SPORT, tip?.destination)
-        assertTrue(tip!!.text.contains("PUSH"))
+        assertEquals(MangoTipDestination.MEALS, tip?.destination)
+        assertTrue(tip!!.text.contains("20 g"))
     }
 
     @Test fun completedSessionIsNotSuggestedAgainAndDietBreakKeepsTrainingTip() {
@@ -70,6 +70,36 @@ class MangoTodayTipSupportTest {
         assertFalse(breakTip!!.text.contains("kcal"))
         val activeTip = MangoTodayTipSupport.evaluate(today, null, profile, true, sports, listOf(active))
         assertTrue(activeTip!!.text.contains("rozpoczętą"))
+    }
+
+    @Test fun onlyUsefulActionsAreRankedAndNoCardForBalancedPlan() {
+        val balanced = MangoTipMeals(1, 2, ScaledMealNutrition(500, 34, 60, 15),
+            ScaledMealNutrition(1400, 80, 160, 35))
+        assertTrue(MangoTodayTipSupport.recommendations(today, balanced, profile, false,
+            SportsData(plans = listOf(plan)), emptyList()).isEmpty())
+        val second = SportsData(daily = listOf(ActivityDay(date, sleepMinutes = 300)))
+        val tips = MangoTodayTipSupport.recommendations(today, mealPlan, profile, false, second, emptyList())
+        assertEquals(listOf(MangoTipDestination.RECOVERY, MangoTipDestination.MEALS), tips.map { it.destination })
+        assertTrue(tips[0].text.contains("5 h"))
+        assertTrue(tips[1].text.contains("200 kcal"))
+    }
+
+    @Test fun onlyUnresolvedOverlappingWatchImportsTriggerQualityTip() {
+        val now = java.time.Instant.parse("2026-12-26T12:00:00Z")
+        val zone = java.time.ZoneOffset.UTC
+        val type = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val first = SportSession("a", "Siłowy", "${date}T09:00:00Z", "${date}T09:30:00Z", "Zegarek A", activityType = type)
+        val confirmed = first.copy(id = "b", source = "Zegarek B")
+        val overlap = confirmed.copy(start = "${date}T09:03:00Z", end = "${date}T09:33:00Z")
+        assertFalse(MangoTodayTipSupport.ambiguousWatchOverlap(today, listOf(first, confirmed), now, zone))
+        assertTrue(MangoTodayTipSupport.ambiguousWatchOverlap(today, listOf(first, overlap), now, zone))
+        assertFalse(MangoTodayTipSupport.ambiguousWatchOverlap(today, listOf(first, overlap.copy(activityType = null)), now, zone))
+        val data = SportsData(history = listOf(first, overlap), daily = listOf(ActivityDay(date, sleepMinutes = 300)))
+        val tips = MangoTodayTipSupport.recommendations(today, mealPlan, profile, false, data, emptyList(), now, zone)
+        assertEquals(listOf(MangoTipDestination.RECOVERY, MangoTipDestination.WATCH_REVIEW, MangoTipDestination.MEALS), tips.map { it.destination })
+        val breakTips = MangoTodayTipSupport.recommendations(today, mealPlan, profile, true, data, emptyList(), now, zone)
+        assertEquals(listOf(MangoTipDestination.RECOVERY, MangoTipDestination.WATCH_REVIEW), breakTips.map { it.destination })
+        assertEquals(2, data.history.size)
     }
 
     @Test fun planWithoutRemainingMealsDoesNotLabelUnknownFoodAsConsumed() {

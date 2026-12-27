@@ -46,6 +46,10 @@ fun WorkoutModeCard(
     val context = LocalContext.current
     val progressionDay = remember(date) { runCatching { java.time.LocalDate.parse(date) }.getOrElse { java.time.LocalDate.now() } }
     val active = workouts.firstOrNull { it.ended == 0L }
+    val currentDay = java.time.LocalDate.now()
+    val recoveryForCoach = remember(sports, workouts, currentDay) {
+        SportRecoveryAssessment.estimate(sports, currentDay, workouts)
+    }
     var recoveryNote by rememberSaveable { mutableStateOf(false) }
     val last = workouts.filter { it.ended > 0L }.maxByOrNull { it.ended }
     var exerciseIndex by rememberSaveable(active?.id) { mutableIntStateOf(0) }
@@ -135,7 +139,8 @@ fun WorkoutModeCard(
                 }
                 key(plan.sessionId) {
                     StrengthLoadCoachCard(plan.exercises, workouts, progressionDay, onAskAi = onAskProgressionAi,
-                        availableLoads = sports.availableExerciseLoads)
+                        availableLoads = sports.availableExerciseLoads,
+                         recovery = recoveryForCoach.takeIf { progressionDay == currentDay })
                 }
                 val expressExercises = remember(plan) {
                     MangoDailyTools.quickWorkout(plan.exercises, 20)
@@ -263,7 +268,8 @@ fun WorkoutModeCard(
                                 before = active.started, onAskAi = onAskProgressionAi,
                                 compact = true, latestActual = latestActual,
                                 currentRir = active.entries.filter { it.exercise == selected && it.done }.mapNotNull { it.rir }.minOrNull(),
-                                availableLoads = sports.availableExerciseLoads)
+                                availableLoads = sports.availableExerciseLoads,
+                                 recovery = recoveryForCoach.takeIf { activeDay == currentDay })
                             if (onSaveExerciseLoads != null) AvailableStrengthLoadsCard(selected,
                                 AvailableStrengthLoads.forExercise(sports, selected), busy, onSaveExerciseLoads)
                         }

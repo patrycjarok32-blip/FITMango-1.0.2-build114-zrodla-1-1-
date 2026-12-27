@@ -62,9 +62,12 @@ internal object StrengthLoadProgression {
         if (evidence.any { it.effort in 8..10 })
             return hint("Zostań przy obecnym ciężarze", "Co najmniej jeden z dwóch treningów miał wysiłek 8/10 lub wyższy.", weight,
                 quickAdvice = "Utrzymaj obciążenie — poprzednio wysoki wysiłek.")
-        if (evidence.any { it.effort !in 1..7 })
-            return hint("Zapisz ocenę wysiłku", "Brakuje oceny wysiłku dla jednego z dwóch treningów.", weight,
-                quickAdvice = "Utrzymaj obciążenie — brakuje oceny wysiłku.")
+        // Optional RIR already saved with every set can supply conservative reserve evidence
+        // when a whole-session effort rating is missing. Never guess an unrated set.
+        if (evidence.any { row -> row.effort !in 1..7 &&
+                (row.effort != 0 || row.sets.any { it.rir?.let { r -> r in 3..5 } != true }) })
+            return hint("Zostań przy obecnym ciężarze", "Brak pełnych danych o wysiłku lub zapasie powtórzeń.",
+                weight, quickAdvice = "Utrzymaj obciążenie — brak pełnej oceny wysiłku.")
         if (evidence.any { it.sets.any { set -> set.reps < targetReps } })
             return hint("Zostań przy obecnym ciężarze", "Nie wszystkie serie osiągnęły cel $targetReps powt. Najpierw powtórz ten ciężar.", weight,
                 quickAdvice = "Utrzymaj obciążenie — najpierw osiągnij cel powtórzeń.")
@@ -78,6 +81,20 @@ internal object StrengthLoadProgression {
                 quickAdvice = "Utrzymaj obciążenie — brak bezpiecznie małego kroku.")
         return hint("Możesz rozważyć mały wzrost", "W dwóch sesjach przy tym samym ciężarze wszystkie serie przekroczyły cel o co najmniej jedno powtórzenie. Zwiększ tylko, jeśli ruch był kontrolowany, bez bólu i masz dostępny tak mały skok.", weight, ceiling,
             quickAdvice = "Rozważ mały wzrost (maks. ${kg(ceiling)} kg), przy dobrej technice i bez bólu.")
+    }
+
+    /** Today's observed recovery can veto a progression, never create one. */
+    fun withRecovery(hint: Hint, recovery: SportRecoveryAssessment.Result?): Hint {
+        if (recovery?.level != SportRecoveryAssessment.Level.CAUTION) return hint
+        if (hint.currentRir?.let { it in 0..1 } == true) return hint
+        if (hint.ceilingKg == null && !hint.quickAdvice.contains("+1 powt.")) return hint
+        return hint.copy(
+            action = "Dziś bez zwiększania obciążenia",
+            reason = (recovery.cautionReason ?: recovery.message) +
+                " Wcześniejsze wyniki sugerują możliwość progresji, ale dziś rozważ lżejszy wysiłek.",
+            ceilingKg = null,
+            quickAdvice = "Dziś bez podwyżki ciężaru ani powtórzeń — zadbaj o regenerację."
+        )
     }
 
     fun rirLabel(value: Int?): String = when (value) {
