@@ -191,7 +191,7 @@ class MangoFitFinalUiPolishVerificationTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         composeTestRule.onNodeWithTag("mango_daily_tip_text", useUnmergedTree = true)
-            .performScrollTo().assertTextEquals("Szacunek regeneracji: rozważ odpoczynek lub lżejszą aktywność.")
+            .performScrollTo().assertTextEquals("Krótki sen: 5 h 0 min. Rozważ lżejszy wysiłek.")
         composeTestRule.onNodeWithTag("mango_daily_coach").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("mango_daily_tip_action").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertIsDisplayed()
