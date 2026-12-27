@@ -301,6 +301,28 @@ class MealSatietyTest {
         assertEquals(1f, clock.elapsedFraction(begin, estimate, begin + 300 * 60_000L), 0.001f)
     }
 
+    @Test fun wholeBreakfastClockUsesLastFinishAndSumOfAllItsDishes() {
+        val date = "2026-12-27"
+        val today = java.time.LocalDate.parse(date)
+        val finish = java.time.Instant.parse("2026-12-27T11:27:00Z").toEpochMilli()
+        val main = meal.copy(dayOfWeek = date, mealType = "Śniadanie", completedDate = date,
+            completedAtMillis = finish - 60_000, recipeId = 9, calories = 348)
+        val extra = main.copy(id = 2, mealType = "Breakfast", completedAtMillis = finish, recipeId = 10,
+            recipeTitle = "Rocky Road Bites", calories = 103)
+        val next = main.copy(id = 3, mealType = "Obiad", completedAtMillis = null, isCompleted = false)
+        val recipes = listOf(recipe.copy(calories = 348, protein = 13),
+            recipe.copy(id = 10, title = extra.recipeTitle, calories = 103, protein = 12))
+        val clock = MealSatietyClock.wholeMealForToday(listOf(main, extra, next), today, finish + 60_000)!!
+        assertEquals("Śniadanie", clock.title)
+        assertEquals(finish, clock.completedAtMillis)
+        assertEquals(setOf(main.id, extra.id), clock.components.map { it.id }.toSet())
+        val estimate = estimateMealSatiety(clock.nutrition(recipes, emptyList()))!!
+        assertEquals(451, estimate.calories)
+        assertEquals(25, estimate.proteinGrams)
+        assertNull(MealSatietyClock.wholeMealForToday(listOf(main, extra.copy(isCompleted = false)), today, finish + 60_000))
+        assertNull(MealSatietyClock.wholeMealForToday(listOf(main, extra.copy(completedAtMillis = null)), today, finish + 60_000))
+    }
+
     @Test fun olderFinishedEntryUsesItsRecordedTimeOnlyWhenItsDateAgrees() {
         val zone = java.time.ZoneId.of("Europe/London")
         val date = "2026-12-15"

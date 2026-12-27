@@ -305,6 +305,20 @@ internal fun MealPlanScreen(
         }
     }
 
+    var wholeCategoryToConfirm by rememberSaveable(selectedDayName) { mutableStateOf<String?>(null) }
+    wholeCategoryToConfirm?.let { category ->
+        val components = remainingMeals.filter { MealPlannerSupport.matchesMealCategory(it.mealType, category) }
+        if (components.isNotEmpty()) {
+            MealFinishConfirmation(
+                mealTitle = "$category • cały posiłek", date = selectedDate, today = today,
+                onDismiss = { wholeCategoryToConfirm = null },
+                onSave = { time, done ->
+                    viewModel.markWholeMealCompletedAt(components, selectedDayName, category, time, done)
+                }
+            )
+        }
+    }
+
     var savingSatiety by remember { mutableStateOf(false) }
     var satietySaveError by remember { mutableStateOf<String?>(null) }
     val eatenSatiety = remember(showEatenHistory, eatenMeals, recipes, recipeIngredients, selectedDayName, mealPlans, satietyNotes) {
@@ -324,6 +338,20 @@ internal fun MealPlanScreen(
             }
         }
     }
+    val eatenWholeEstimates = remember(showEatenHistory, dayMeals, eatenMeals, recipes, recipeIngredients, selectedDayName) {
+        mutableStateOf<Map<Long, MealSatietyEstimate?>>(emptyMap())
+    }
+    LaunchedEffect(eatenWholeEstimates) {
+        if (!showEatenHistory) return@LaunchedEffect
+        eatenWholeEstimates.value = withContext(Dispatchers.Default) {
+            eatenMeals.mapNotNull { meal ->
+                val whole = MealSatietyClock.wholeMeal(meal, dayMeals, selectedDayName, System.currentTimeMillis())
+                    ?: return@mapNotNull null
+                if (whole.components.size <= 1 || whole.last.id != meal.id) return@mapNotNull null
+                whole.last.id to estimateMealSatiety(whole.nutrition(recipes, recipeIngredients))
+            }.toMap()
+        }
+    }
     var satietyNow by remember(showEatenHistory) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(showEatenHistory) {
         if (showEatenHistory) while (true) {
@@ -332,20 +360,17 @@ internal fun MealPlanScreen(
         }
     }
     val clockForToday = selectedDate == today
-    val lastFinishedMeal = remember(clockForToday, today, mealPlans) {
-        if (clockForToday) MealSatietyClock.sourceForToday(mealPlans, today, System.currentTimeMillis()) else null
+    val lastWholeMeal = remember(clockForToday, today, mealPlans) {
+        if (clockForToday) MealSatietyClock.wholeMealForToday(mealPlans, today, System.currentTimeMillis()) else null
     }
-    val finishedClock = remember(lastFinishedMeal, recipes, recipeIngredients) {
+    val lastFinishedMeal = lastWholeMeal?.last
+    val finishedClock = remember(lastWholeMeal, recipes, recipeIngredients) {
         mutableStateOf<Pair<MealPlanEntity, MealSatietyEstimate?>?>(null)
     }
     LaunchedEffect(finishedClock) {
-        val meal = lastFinishedMeal ?: return@LaunchedEffect
+        val whole = lastWholeMeal ?: return@LaunchedEffect
         finishedClock.value = withContext(Dispatchers.Default) {
-            val recipe = recipes.firstOrNull { it.id == meal.recipeId }
-                ?: recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
-            val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
-            val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows)
-            meal to estimateMealSatiety(nutrition)
+            whole.last to estimateMealSatiety(whole.nutrition(recipes, recipeIngredients))
         }
     }
     val nextSatietyMeal = remainingMeals.firstOrNull()
@@ -384,6 +409,7 @@ internal fun MealPlanScreen(
     }
     LaunchedEffect(personalDay) {
         val source = lastFinishedMeal ?: return@LaunchedEffect
+        if (lastWholeMeal?.components?.size != 1) return@LaunchedEffect
         val notes = satietyNotes?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         personalDay.value = withContext(Dispatchers.Default) {
             MealSatietySupport.priorSummary(source, recipes.firstOrNull { it.id == source.recipeId },
@@ -399,7 +425,7 @@ internal fun MealPlanScreen(
         when {
             source != null && clockFinishedAt != null && clockEstimate != null && clockNow != null ->
                 key(source.id) {
-                    MealSatietyClockBadgeFace(source.recipeTitle, clockFinishedAt, clockEstimate, clockNow,
+                    MealSatietyClockBadgeFace(lastWholeMeal?.title ?: source.mealType, clockFinishedAt, clockEstimate, clockNow,
                         java.time.ZoneId.systemDefault(), reducedMotion,
                         testTag = if (inHeader) "meal_satiety_day_clock" else "meal_satiety_inline_clock",
                         showNextMealTime = !inHeader && nextSatietyMeal != null)
@@ -409,7 +435,7 @@ internal fun MealPlanScreen(
             source != null ->
                 MealSatietyClockHint("Sytość: brak danych o porcji", hintTag)
             eatenMeals.isNotEmpty() ->
-                MealSatietyClockHint("Sytość: brak godziny zakończenia", hintTag)
+                MealSatietyClockHint("Sytość: czeka na zakończenie całego posiłku lub jego godzinę", hintTag)
             else ->
                 MealSatietyClockHint("Zegar ruszy po zapisaniu posiłku jako zjedzony", hintTag)
         }
@@ -937,7 +963,7 @@ internal fun MealPlanScreen(
                             val finishedAt = clock?.first?.completedAtMillis
                             val estimate = clock?.second
                             if (clock != null && finishedAt != null && estimate != null) {
-                                MealSatietyClockFace(clock.first.recipeTitle, finishedAt, estimate,
+                                MealSatietyClockFace(lastWholeMeal?.title ?: clock.first.mealType, finishedAt, estimate,
                                     clockNow ?: System.currentTimeMillis(), java.time.ZoneId.systemDefault(), reducedMotion)
                             } else inlineSatietyClock()
                         }
@@ -990,6 +1016,7 @@ internal fun MealPlanScreen(
                             slotToAddRecipe = categorySpec
                         },
                         onAddProductToSlot = { slotToAddProduct = categorySpec },
+                        onFinishWholeSlot = { wholeCategoryToConfirm = categorySpec.canonicalName },
                         onDecreaseServings = { meal ->
                             val current = meal.servings
                             val next = if (abs(current - current.roundToInt()) < 0.01f && current >= 2f) {
@@ -1162,11 +1189,21 @@ internal fun MealPlanScreen(
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (satietyLoadError) Text("Nie udało się odczytać obserwacji sytości.")
                 eatenMeals.forEach { meal ->
+                    val components = MealSatietyClock.componentsOf(meal, dayMeals, selectedDayName)
+                    val grouped = components.size > 1
+                    val whole = if (grouped) MealSatietyClock.wholeMeal(meal, dayMeals, selectedDayName, satietyNow) else null
+                    val isWholeEnd = whole?.last?.id == meal.id
                     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                         Text("${meal.mealType} • ${meal.recipeTitle}")
                         Text("${MealPlannerSupport.formatServingsLabel(meal.servings)} • ${meal.calories} kcal")
                         TextButton(onClick = { viewModel.toggleMealPlanCompleted(meal) }, modifier = Modifier.testTag("restore_eaten_${meal.id}")) { Text("Cofnij zjedzenie") }
-                        val satiety = eatenSatiety.value[meal.id]
+                        val satiety = eatenSatiety.value[meal.id].takeUnless { grouped }
+                        if (isWholeEnd) {
+                            Text("Sytość całego posiłku: ${whole?.title}", fontWeight = FontWeight.Bold)
+                            MealSatietyEstimateLine(eatenWholeEstimates.value[meal.id], Modifier.padding(top = 4.dp))
+                        } else if (grouped && whole == null) {
+                            Text("Sytość po zakończeniu wszystkich części posiłku.", style = MaterialTheme.typography.bodySmall)
+                        }
                         if (satiety != null) {
                             val finished = meal.completedAtMillis
                             val observed = satiety.third.observedRange
@@ -1179,12 +1216,13 @@ internal fun MealPlanScreen(
                         }
                         androidx.compose.runtime.key(meal.id) {
                             com.example.ui.components.MealSatietyCountdown(
-                                meal.completedAtMillis, satiety?.first, satietyNow,
+                                meal.completedAtMillis, if (isWholeEnd) eatenWholeEstimates.value[meal.id] else satiety?.first, satietyNow,
                                 onSaveTime = { h, m, done -> viewModel.saveMealFinishTime(meal, h, m, done) },
+                                endLabel = if (grouped && !isWholeEnd) "Koniec tej części" else "Koniec posiłku",
                             )
                         }
                         val occurrence = remember(meal) { MealSatietySupport.occurrence(meal) }
-                        if (occurrence != null && satietyNotes != null) {
+                        if (!grouped && occurrence != null && satietyNotes != null) {
                             val note = satietyNotes?.firstOrNull { it.occurrence == occurrence }
                             TextButton(
                                 onClick = { satietyMealId = meal.id; satietySaveError = null },
@@ -1708,6 +1746,7 @@ private fun MealCategorySection(
     recipeIngredients: List<RecipeIngredientEntity>,
     onAddRecipeToSlot: () -> Unit,
     onAddProductToSlot: () -> Unit,
+    onFinishWholeSlot: () -> Unit,
     onDecreaseServings: (MealPlanEntity) -> Unit,
     onIncreaseServings: (MealPlanEntity) -> Unit,
     onEditServingsClick: (MealPlanEntity) -> Unit,
@@ -1784,12 +1823,17 @@ private fun MealCategorySection(
                 }
                 DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
                     DropdownMenuItem(text = { Text("Dodaj przepis") }, onClick = { addMenuOpen = false; onAddRecipeToSlot() })
-                    DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { addMenuOpen = false; onAddProductToSlot() },
+                    DropdownMenuItem(text = { Text("Dodaj składnik do posiłku") }, onClick = { addMenuOpen = false; onAddProductToSlot() },
                         modifier = Modifier.testTag("add_product_to_slot_${categorySpec.canonicalName}"))
                 }
             }
         }
 
+        if (meals.count { it.id in activeMealIds } > 1) {
+            TextButton(onClick = onFinishWholeSlot, modifier = Modifier.fillMaxWidth().testTag("finish_whole_meal_${categorySpec.canonicalName}")) {
+                Text("Zjedzone • cały posiłek")
+            }
+        }
         if (meals.isEmpty()) {
             Surface(
                 modifier = Modifier
@@ -2289,7 +2333,7 @@ internal fun PlannedMealDetailCard(
                             onClick = { actionsOpen = false; showPhotoPicker = true }
                         )
                         if (viewModel != null) {
-                            DropdownMenuItem(text = { Text("Dodaj produkt") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
+                            DropdownMenuItem(text = { Text("Dodaj składnik do posiłku") }, onClick = { actionsOpen = false; showAddProduct = true }, modifier = Modifier.testTag("add_product_to_meal_${meal.id}"))
                             DropdownMenuItem(text = { Text("Zważ na talerzu") }, onClick = {
                                 actionsOpen = false; openPlateWeight()
                             }, modifier = Modifier.testTag("enter_meal_grams_${meal.id}"))

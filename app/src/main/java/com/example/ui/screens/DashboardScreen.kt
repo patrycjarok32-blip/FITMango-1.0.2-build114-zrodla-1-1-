@@ -97,20 +97,16 @@ fun DashboardScreen(
     val today = java.time.LocalDate.parse(currentDate)
     val nextMeal = remember(mealPlans, currentDate) { nextDashboardMeal(mealPlans, currentDate) }
     val lastMeal = remember(mealPlans, today) {
-        com.example.viewmodel.MealSatietyClock.sourceForToday(mealPlans, today, System.currentTimeMillis())
+        com.example.viewmodel.MealSatietyClock.wholeMealForToday(mealPlans, today, System.currentTimeMillis())
     }
     val finishedAt = lastMeal?.completedAtMillis
     val satiety = remember(lastMeal, recipes, recipeIngredients) {
         mutableStateOf<com.example.viewmodel.MealSatietyEstimate?>(null)
     }
     LaunchedEffect(satiety) {
-        val meal = lastMeal ?: return@LaunchedEffect
+        val whole = lastMeal ?: return@LaunchedEffect
         satiety.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val recipe = recipes.firstOrNull { it.id == meal.recipeId }
-                ?: recipes.firstOrNull { it.title.equals(meal.recipeTitle, ignoreCase = true) }
-            val rows = recipeIngredients.filter { it.recipeId == recipe?.id || it.recipeId == -meal.id }
-            com.example.viewmodel.estimateMealSatiety(
-                IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal, recipe, rows))
+            com.example.viewmodel.estimateMealSatiety(whole.nutrition(recipes, recipeIngredients))
         }
     }
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())

@@ -85,6 +85,36 @@ internal object MealSatietyClock {
         return previous.takeIf { now - finishedAt < MAX_MEAL_SATIETY_MINUTES * MINUTE_MS }
     }
 
+    data class WholeMeal(val components: List<MealPlanEntity>, val last: MealPlanEntity) {
+        val completedAtMillis: Long? get() = last.completedAtMillis
+        val title: String get() = MealPlannerSupport.normalizeMealType(last.mealType)
+        fun nutrition(recipes: List<com.example.data.RecipeEntity>, ingredients: List<com.example.data.RecipeIngredientEntity>) =
+            IngredientSubstitutionSupport.totalMealNutrition(components, recipes, ingredients)
+    }
+
+    // Legacy entries remain intact: dishes in the same dated meal category count together.
+    fun componentsOf(meal: MealPlanEntity, meals: List<MealPlanEntity>, date: String): List<MealPlanEntity> =
+        meals.filter { entry ->
+            (MealPlannerSupport.matchesDay(entry.dayOfWeek, date) ||
+                (MealPlannerSupport.parsePlanDate(entry.dayOfWeek) == null && entry.completedDate == date)) &&
+                MealPlannerSupport.matchesMealCategory(entry.mealType, meal.mealType)
+        }
+
+    fun wholeMeal(meal: MealPlanEntity, meals: List<MealPlanEntity>, date: String, now: Long): WholeMeal? {
+        val components = componentsOf(meal, meals, date)
+        if (components.isEmpty() || components.any { !it.isCompleted ||
+                (it.completedDate != date && !(it.completedDate.isNullOrBlank() && it.dayOfWeek == date)) ||
+                it.completedAtMillis == null || it.completedAtMillis !in 1L..now }) return null
+        val last = components.maxWithOrNull(compareBy<MealPlanEntity> { it.completedAtMillis }.thenBy { it.id }) ?: return null
+        return WholeMeal(components, last)
+    }
+
+    fun wholeMealForToday(meals: List<MealPlanEntity>, today: LocalDate, now: Long): WholeMeal? {
+        val latest = sourceForToday(meals, today, now) ?: return null
+        val date = latest.completedDate?.takeIf { it.isNotBlank() } ?: latest.dayOfWeek
+        return wholeMeal(latest, meals, date, now)
+    }
+
     fun upperLimitMinutesLeft(start: Long, estimate: MealSatietyEstimate, now: Long): Int? {
         if (now < start) return null
         val left = (estimatedEnd(start, estimate) - now).coerceAtLeast(0L)

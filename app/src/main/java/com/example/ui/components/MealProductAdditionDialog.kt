@@ -46,7 +46,7 @@ fun MealProductAdditionDialog(
                     error = result
                     if (result == null) {
                         draftDestination?.let { draftStore?.remove(it) }
-                        android.widget.Toast.makeText(context, "Produkt zapisany w jadłospisie", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, "Składnik zapisany w posiłku", android.widget.Toast.LENGTH_SHORT).show()
                         onDismiss()
                     }
                 }

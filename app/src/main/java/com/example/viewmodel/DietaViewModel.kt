@@ -2122,7 +2122,7 @@ class DietaViewModel internal constructor(
                 require(MealPlannerSupport.MEAL_CATEGORIES.any { it.canonicalName == mealType })
                 val recipe = ScannedProductMealSupport.recipe(product, quantity, unit)
                 recipeEditMutex.withLock {
-                    mealUndoStore.addMeal("Produkt zapisany w jadłospisie") {
+                    mealUndoStore.addProductToSlot(day, mealType, product, quantity, unit) {
                         if (listOf(product.caloriesPer100g, product.proteinPer100g, product.carbsPer100g, product.fatPer100g).all { it != null && it.isFinite() && it >= 0 }) {
                             repository.saveImportedRecipe(QuickUseSupport.productRecipe(product),
                                 listOf(ScannedProductMealSupport.ingredient(product, 100f, product.defaultUnit)))
@@ -2620,6 +2620,44 @@ class DietaViewModel internal constructor(
     internal fun markMealPlanCompletedAt(meal: MealPlanEntity, date: String, finishTime: java.time.LocalTime?,
         done: (Boolean, String?) -> Unit) =
         updateMealPlanCompletion(meal, requestedDate = date, finishTime = finishTime, done = done)
+
+    /** Confirm all still-planned dishes in a dated category as one meal, with a single timestamp and undo. */
+    internal fun markWholeMealCompletedAt(meals: List<MealPlanEntity>, date: String, category: String,
+        finishTime: java.time.LocalTime?, done: (Boolean, String?) -> Unit) {
+        val ids = meals.map { it.id }.distinct()
+        if (ids.isEmpty() || ids.any { it in _mealStatusBusy.value }) {
+            done(false, "Trwa zapisywanie posiłku."); return
+        }
+        _mealStatusBusy.value = _mealStatusBusy.value + ids
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val finished = finishTime?.let {
+                    MealSatietyClock.enteredTime(date, it.hour.toString(), it.minute.toString(), now, java.time.ZoneId.systemDefault())
+                        ?: error("Podaj prawidłową godzinę, nie późniejszą niż teraz.")
+                }
+                val count = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    mealUndoStore.editMany(ids, "Zapisano cały posiłek", requireAll = true) { id ->
+                        val current = repository.mealById(id) ?: error("Posiłek został usunięty.")
+                        require(MealPlannerSupport.matchesDay(current.dayOfWeek, date) &&
+                            MealPlannerSupport.matchesMealCategory(current.mealType, category) &&
+                            !(current.isCompleted && current.completedDate == date)) { "Skład posiłku się zmienił. Spróbuj ponownie." }
+                        val recipe = repository.allRecipes.first().find { it.id == current.recipeId }
+                        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(current, recipe, repository.allRecipeIngredients.first())
+                        repository.updateMealPlan(current.copy(calories = nutrition.calories ?: current.calories,
+                            isCompleted = true, completedDate = date, completedAtMillis = finished))
+                        true
+                    }
+                }
+                require(count == ids.size) { "Nie udało się zapisać całego posiłku." }
+                ids.forEach { _mealMotionEvents.tryEmit(MealMotionEvent(it, date, true)) }
+                done(true, null)
+                refreshShoppingAfterProductChange("Posiłek zapisano. Nie udało się odświeżyć listy zakupów.")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { done(false, e.message ?: "Nie udało się zapisać posiłku.") }
+            finally { _mealStatusBusy.value = _mealStatusBusy.value - ids.toSet() }
+        }
+    }
 
     private fun updateMealPlanCompletion(meal: MealPlanEntity, requestedDate: String?, finishTime: java.time.LocalTime?,
         done: ((Boolean, String?) -> Unit)?) {

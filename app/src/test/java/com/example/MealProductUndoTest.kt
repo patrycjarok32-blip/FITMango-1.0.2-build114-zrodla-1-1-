@@ -11,6 +11,7 @@ import com.example.viewmodel.IngredientSubstitutionSupport
 import com.example.viewmodel.MealUndoStore
 import com.example.viewmodel.SubstituteCandidate
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,61 @@ class MealProductUndoTest {
             assertNotNull(dao.mealPlanById(earlier))
             assertNotNull(dao.recipeById(id))
             assertFalse(undo.undo())
+        } finally { db.close() }
+    }
+
+    @Test fun slotProductsBuildOneMealAndUndoOnlyTheAddedIngredient() = runBlocking {
+        val db = makeDatabase()
+        try {
+            val dao = db.dietaDao()
+            val undo = MealUndoStore(db)
+            val day = "2026-12-27"
+            fun candidate(name: String) = SubstituteCandidate(name = name, caloriesPer100g = 100f,
+                proteinPer100g = 10f, carbsPer100g = 10f, fatPer100g = 2f)
+            suspend fun add(name: String, qty: Float, category: String = "Śniadanie"): Long {
+                val product = candidate(name)
+                return undo.addProductToSlot(day, category, product, qty, "g") {
+                    dao.addScannedProductMeal(com.example.viewmodel.ScannedProductMealSupport.recipe(product, qty, "g"),
+                        com.example.viewmodel.ScannedProductMealSupport.ingredient(product, qty, "g"), day, category)
+                }
+            }
+            val breakfast = add("Jogurt", 100f)
+            assertEquals(breakfast, add("Banan", 50f))
+            assertEquals(150, dao.mealPlanById(breakfast)!!.calories)
+            assertEquals(1, dao.getAllMealPlans().first().size)
+            val bananaUndo = undo.entries.value.first().id
+            val lunch = add("Ryż", 100f, "Obiad")
+            assertNotEquals(breakfast, lunch)
+            assertTrue(undo.undo(bananaUndo))
+            assertEquals(100, dao.mealPlanById(breakfast)!!.calories)
+            assertTrue(dao.ingredientsForRecipeDirect(-breakfast).isEmpty())
+            assertEquals(100, dao.mealPlanById(lunch)!!.calories)
+        } finally { db.close() }
+    }
+
+    @Test fun slotCorrectionKeepsExistingFinishTimeAndDoesNotModifyRecipe() = runBlocking {
+        val db = makeDatabase()
+        try {
+            val dao = db.dietaDao()
+            val undo = MealUndoStore(db)
+            val day = "2026-12-27"
+            val id = dao.saveImportedRecipe(recipe(), listOf(RecipeIngredientEntity(
+                recipeId = 0, foodName = "Płatki", quantity = 100f, grams = 100f,
+                caloriesPer100g = 100f, proteinPer100g = 10f, carbsPer100g = 13f, fatPer100g = 2f)))
+            val finish = java.time.Instant.parse("2026-12-27T11:27:00Z").toEpochMilli()
+            val mealId = dao.insertMealPlan(MealPlanEntity(dayOfWeek = day, mealType = "Śniadanie",
+                recipeId = id, recipeTitle = "Owsianka", calories = 100, isCompleted = true,
+                completedDate = day, completedAtMillis = finish))
+            val selected = undo.addProductToSlot(day, "Śniadanie", SubstituteCandidate("Orzechy",
+                caloriesPer100g = 500f, proteinPer100g = 20f, carbsPer100g = 10f, fatPer100g = 40f), 10f, "g") {
+                error("Nie wolno tworzyć drugiego śniadania.")
+            }
+            assertEquals(mealId, selected)
+            val updated = dao.mealPlanById(mealId)!!
+            assertTrue(updated.isCompleted)
+            assertEquals(finish, updated.completedAtMillis)
+            assertEquals(150, updated.calories)
+            assertEquals(100, dao.recipeById(id)!!.calories)
         } finally { db.close() }
     }
 

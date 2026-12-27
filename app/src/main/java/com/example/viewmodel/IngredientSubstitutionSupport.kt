@@ -796,6 +796,35 @@ object IngredientSubstitutionSupport {
                 "Suma aktualnych składników. Wartości z tabel lub AI są szacunkowe; drobne różnice mogą wynikać z zaokrągleń.")
         }
 
+        // Adding a product does not remove the unchanged dish's source nutrition.
+        // Use its independently calculated complete totals plus the known extras when
+        // the original ingredient list lacks quantities. Replacements still require
+        // recalculating the actual ingredients and never use this fallback.
+        if (substitutions.isNotEmpty() && substitutions.all(::isExtra) && recipe != null) {
+            val baseRows = allIngredientEntities.filter { it.recipeId != -meal.id }
+            val unchanged = calculateMealNutritionWithSubstitutions(meal, recipe, baseRows)
+            val extras = currentItems.filter { item -> item.substitution?.let(::isExtra) == true && !isIgnoredSeasoning(item.ingredientName) }
+            fun addKnown(base: Int?, select: (MealIngredientSubstitution) -> Float?): Int? {
+                if (base == null || unchanged.isPartial) return null
+                var value = base.toDouble()
+                for (item in extras) {
+                    val extra = item.substitution ?: return null
+                    val nutrient = select(extra)?.takeIf { it.isFinite() && it >= 0f } ?: return null
+                    val quantity = item.quantityForMeal?.let { knownQuantity(item.ingredientName, it, item.unit, structured) }
+                        ?.takeIf { it.isFinite() && it >= 0f } ?: return null
+                    value += quantity.toDouble() * nutrient / 100.0
+                }
+                return value.takeIf { it.isFinite() && it in 0.0..Int.MAX_VALUE.toDouble() }?.roundToInt()
+            }
+            val kcal = addKnown(unchanged.calories) { it.caloriesPer100g }
+            val protein = addKnown(unchanged.protein) { it.proteinPer100g }
+            val carbs = addKnown(unchanged.carbs) { it.carbsPer100g }
+            val fat = addKnown(unchanged.fat) { it.fatPer100g }
+            if (kcal != null && protein != null && carbs != null && fat != null) {
+                return ScaledMealNutrition(kcal, protein, carbs, fat, "Suma wartości bazowego dania i dodanych składników.")
+            }
+        }
+
         if (hasSeasonings && !usesRememberedProfile && substitutions.none { sub ->
                 !isIgnoredSeasoning(sub.replacementName) ||
                     (!isExtra(sub) && !isIgnoredSeasoning(sub.originalIngredientName))

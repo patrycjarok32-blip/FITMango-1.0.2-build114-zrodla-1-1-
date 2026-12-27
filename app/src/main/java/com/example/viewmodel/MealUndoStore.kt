@@ -43,14 +43,21 @@ class MealUndoStore(private val database: AppDatabase) {
     }
 
     /** Apply bulk completion atomically and record a single guarded undo action. */
-    internal suspend fun editMany(ids: List<Long>, label: String, mutation: suspend (Long) -> Boolean): Int = mutex.withLock {
+    internal suspend fun editMany(ids: List<Long>, label: String, requireAll: Boolean = false, mutation: suspend (Long) -> Boolean): Int = mutex.withLock {
         val changes = database.withTransaction {
             val result = mutableListOf<Action.Edit>()
             for (id in ids.distinct()) {
-                val current = dao.mealPlanById(id) ?: continue
+                val current = dao.mealPlanById(id)
+                if (current == null) {
+                    if (requireAll) error("Posiłek już nie istnieje.")
+                    continue
+                }
                 val recipeId = dao.recipeForMeal(current)?.id ?: current.recipeId
                 val before = state(id, recipeId)
-                if (!mutation(id)) continue
+                if (!mutation(id)) {
+                    if (requireAll) error("Skład posiłku się zmienił.")
+                    continue
+                }
                 val after = state(id, recipeId)
                 if (before != after) result.add(Action.Edit(id, recipeId, before, after))
             }
@@ -67,6 +74,39 @@ class MealUndoStore(private val database: AppDatabase) {
         }
         record(label, Action.AddedMeal(meal))
         meal.id
+    }
+
+    /** Slot additions are one meal: find the actual entry and save under the same ID atomically.
+     *  Older multi-dish slots prefer the unfinished main entry; completed entries are corrections.
+     */
+    internal suspend fun addProductToSlot(day: String, category: String, product: SubstituteCandidate,
+        quantity: Float, unit: String, create: suspend () -> Long): Long = mutex.withLock {
+        val change = database.withTransaction {
+            val target = dao.getAllMealPlans().first().filter {
+                MealPlannerSupport.matchesDay(it.dayOfWeek, day) &&
+                    MealPlannerSupport.matchesMealCategory(it.mealType, category)
+            }.sortedWith(compareBy<MealPlanEntity> { it.isCompleted && it.completedDate == day }
+                .thenBy { it.id }).firstOrNull()
+            if (target == null) {
+                val id = create()
+                Action.AddedMeal(dao.mealPlanById(id) ?: error("Nie udało się zapisać posiłku."))
+            } else {
+                val id = dao.insertIngredient(IngredientSubstitutionSupport.encodeMealSubstitutionEntity(
+                    mealPlanId = target.id,
+                    originalIngredientName = IngredientSubstitutionSupport.EXTRA_PREFIX + java.util.UUID.randomUUID(),
+                    originalBaseQuantity = 0f, originalUnit = unit, candidate = product,
+                    baseQuantityPerServing = quantity / MealPlannerSupport.safeServings(target.servings), unit = unit))
+                val ingredient = dao.ingredientsForRecipeDirect(-target.id).single { it.id == id }
+                refreshCalories(target)
+                Action.AddedIngredient(target.id, ingredient)
+            }
+        }
+        record("Składnik zapisany w posiłku", change)
+        when (change) {
+            is Action.AddedMeal -> change.meal.id
+            is Action.AddedIngredient -> change.mealId
+            else -> error("Nieprawidłowa zmiana posiłku.")
+        }
     }
 
     suspend fun addIngredient(id: Long, label: String, insert: suspend (MealPlanEntity) -> Long) = mutex.withLock {

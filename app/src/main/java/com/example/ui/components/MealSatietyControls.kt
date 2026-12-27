@@ -252,6 +252,7 @@ internal fun MealSatietyCountdown(
     now: Long,
     onSaveTime: (String, String, (Boolean, String?) -> Unit) -> Unit,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    endLabel: String = "Koniec posiłku",
 ) {
     val clock = com.example.viewmodel.MealSatietyClock
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -263,7 +264,7 @@ internal fun MealSatietyCountdown(
 
     Column(Modifier.fillMaxWidth().testTag("satiety_countdown"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (finishedAt != null) {
-            Text("Koniec posiłku: ${clock.timeLabel(finishedAt, zone)}", style = MaterialTheme.typography.bodyMedium)
+            Text("$endLabel: ${clock.timeLabel(finishedAt, zone)}", style = MaterialTheme.typography.bodyMedium)
             if (estimate != null) {
                 Text("Głód może wrócić ok. ${clock.window(finishedAt, estimate, zone)}",
                     modifier = Modifier.testTag("actual_hunger_window"), style = MaterialTheme.typography.bodyMedium)
@@ -339,7 +340,7 @@ internal fun MealFinishConfirmation(
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$mealTitle • ${date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}")
-                Text("Od tej godziny będzie liczony szacowany czas sytości.")
+                Text("Szacowany czas sytości liczymy od zakończenia całego posiłku.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(hour, { hour = it.filter { c -> c in '0'..'9' }.take(2); error = null },
                         modifier = Modifier.weight(1f).testTag("confirm_eaten_hour"),

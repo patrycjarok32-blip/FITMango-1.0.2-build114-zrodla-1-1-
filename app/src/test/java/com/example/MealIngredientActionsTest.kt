@@ -43,6 +43,14 @@ class MealIngredientActionsTest {
         assertTrue(meal().isCompleted)
     }
 
+    @Test fun pureAdditionRetainsCompleteSourceNutritionWhenBaseQuantityIsUnknown() {
+        val original = recipe().copy(ingredients = "Ryż", calories = 350, protein = 7, carbs = 79, fat = 1)
+        val nutrition = IngredientSubstitutionSupport.calculateMealNutritionWithSubstitutions(meal(), original, listOf(extra()))
+        assertEquals(800, nutrition.calories)
+        assertEquals(19, nutrition.protein)
+        assertFalse(nutrition.isPartial)
+    }
+
     @Test fun zeroQuantityOverrideRemovesIngredientAndSubtractsItsNutrition() {
         val recipe = recipe().copy(calories = 500)
         val targetMeal = meal().copy(calories = 1000)
