@@ -103,12 +103,11 @@ class SportTodayUiTest {
         compose.onNodeWithText("Cardio po: PULL").assertDoesNotExist()
     }
 
-    @Test fun weekPanelShowsOnlySelectedDayAndOpensOrAddsToThatExactDate() {
+    @Test fun weekPanelShowsOnlySelectedDayAndOpensWithoutManualSessionEntry() {
         val today = LocalDate.parse("2026-12-04")
         val nextDay = today.plusDays(1)
         val selected = androidx.compose.runtime.mutableStateOf(today)
         var opened: LocalDate? = null
-        var added: LocalDate? = null
         val plans = listOf(
             SportPlan(today.toString(), "PUSH", false, listOf(PlannedExercise("Floor press", 3, 10))),
             SportPlan(nextDay.toString(), "Bieg spokojny", false, category = "Cardio"),
@@ -117,7 +116,7 @@ class SportTodayUiTest {
         compose.setContent { MojaDietaAiTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 com.example.ui.components.SportWeekPanel(today, selected.value, SportsData(plans = plans), emptyList(),
-                    onSelectDay = { selected.value = it }, onOpenDay = { opened = it }, onAddDay = { added = it })
+                    onSelectDay = { selected.value = it }, onOpenDay = { opened = it })
             }
         } }
         compose.onNodeWithText("PUSH").assertExists()
@@ -130,8 +129,10 @@ class SportTodayUiTest {
         compose.onNodeWithText("Bieg spokojny").assertExists()
         compose.onNodeWithText("Stretching").assertExists()
         compose.onNodeWithText("Otwórz dzień").performScrollTo().performClick()
-        compose.onNodeWithTag("add_training_day_$nextDay").assertTextContains("Zaplanuj sesję").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(nextDay, opened); assertEquals(nextDay, added) }
+        compose.onNodeWithTag("add_training_day_$nextDay").assertDoesNotExist()
+        compose.onNodeWithText("Zaplanuj sesję").assertDoesNotExist()
+        compose.onNodeWithTag("sport_plan_session_form").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(nextDay, opened) }
         compose.onNodeWithTag("sport_week_next").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(nextDay.plusWeeks(1), selected.value) }
         compose.onNodeWithText("Bieg spokojny").assertDoesNotExist()
@@ -151,20 +152,25 @@ class SportTodayUiTest {
         compose.runOnIdle { assertEquals(true, openedPlan) }
     }
 
-    @Test fun planFormSavesOnlyAnExplicitPlannedSessionForTheSelectedDate() {
-        val date = "2026-12-28"
-        var saved: List<Any?>? = null
+    @Test fun weekPanelOffersAccessToImportedWatchActivityWithoutManualSessionForm() {
+        val day = LocalDate.parse("2026-12-04")
+        val start = day.atTime(17, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val watch = SportSession("watch-run", "Bieg", start.toString(),
+            start.plusSeconds(1800).toString(), "Health Connect",
+            activityType = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING)
+        var opened: LocalDate? = null
         compose.setContent { MojaDietaAiTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                com.example.ui.components.SportPlanSessionForm(date, false, {}) { d, title, category, minutes, km, description ->
-                    saved = listOf(d, title, category, minutes, km, description)
-                }
+                com.example.ui.components.SportWeekPanel(day, day, SportsData(history = listOf(watch)), emptyList(),
+                    onSelectDay = {}, onOpenDay = { opened = it })
             }
         } }
-        compose.onNodeWithTag("sport_plan_session_form").assertExists()
-        compose.runOnIdle { assertEquals(null, saved) }
-        compose.onNodeWithTag("sport_plan_session_save").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf(date, "Long Run", "Cardio", 60, 9.0, ""), saved) }
+        compose.onNodeWithText("Brak zaplanowanych treningów").assertExists()
+        compose.onNodeWithText("Z dziennika / zegarka: 1", substring = true).assertExists()
+        compose.onNodeWithText("Zaplanuj sesję").assertDoesNotExist()
+        compose.onNodeWithTag("sport_plan_session_form").assertDoesNotExist()
+        compose.onNodeWithText("Otwórz dzień").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(day, opened) }
     }
 
     @Test fun completedLegsCardLinksExactWatchRecordWithExplicitChoice() {

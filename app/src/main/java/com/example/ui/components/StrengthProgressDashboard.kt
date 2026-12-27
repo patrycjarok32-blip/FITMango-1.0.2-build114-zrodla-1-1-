@@ -283,15 +283,12 @@ fun StrengthWeeklyReview(data: SportsData, today: LocalDate) {
 /** Conservative suggestions only; never changes planned sessions without explicit approval. */
 @Composable
 fun StrengthRecoverySuggestion(data: SportsData, today: LocalDate, onShift: () -> Unit, busy: Boolean) {
-    val recent = data.recovery.filter { it.date <= today.toString() }.maxByOrNull { it.date }
     val future = data.plans.any { it.date >= today.toString() && !it.rest }
     if (!future) return
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("🧠 Elastyczny plan", style = MaterialTheme.typography.titleMedium)
             Text("Jeśli potrzebujesz więcej regeneracji, możesz przesunąć przyszłe sesje o jeden dzień.")
-            if (recent != null) Text("Ostatnia ocena regeneracji: " + recent.date +
-                " • energia " + recent.energy + "/5 • zmęczenie " + recent.fatigue + "/5")
             var confirm by remember { mutableStateOf(false) }
             OutlinedButton(onClick = { confirm = true }, enabled = !busy) {
                 Text("Zaproponuj dzień odpoczynku")

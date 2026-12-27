@@ -75,7 +75,7 @@ class VideoPlanImportUiTest {
             CompositionLocalProvider(LocalReducedMangoMotion provides true) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SportTodayDashboard(today, sport, emptyList(), null, {}, {}, {}, {})
-                    SportWeekPanel(today, selected.value, sport, emptyList(), { selected.value = it }, {}, {})
+                    SportWeekPanel(today, selected.value, sport, emptyList(), { selected.value = it }, {})
                 }
             }
         } }

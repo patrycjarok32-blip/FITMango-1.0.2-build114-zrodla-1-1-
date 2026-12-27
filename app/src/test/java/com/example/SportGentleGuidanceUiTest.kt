@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.ui.components.SportTodayDashboard
+import com.example.ui.components.RecoveryCard
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.*
 import java.time.LocalDate
@@ -53,11 +54,11 @@ class SportGentleGuidanceUiTest {
         compose.onNodeWithTag("warmup_focus").assertDoesNotExist()
     }
 
-    @Test fun currentFatigueOpensRecoveryAndLeavesPlanUntouched() {
+    @Test fun shortSleepOpensRecoveryAndLeavesPlanUntouched() {
         val today = LocalDate.parse("2026-12-26")
         val plan = SportPlan(today.toString(), "PUSH", false, listOf(PlannedExercise("Pompki", 3, 10)), sessionId = "push")
-        val data = SportsData(plans = listOf(plan), recovery = listOf(0L, 1L, 4L).map {
-            RecoveryCheck(today.minusDays(it).toString(), 2, 4)
+        val data = SportsData(plans = listOf(plan), daily = listOf(0L, 1L, 4L).map {
+            ActivityDay(today.minusDays(it).toString(), sleepMinutes = 300)
         })
         var recoveryOpened = false
         compose.setContent { MojaDietaAiTheme {
@@ -68,5 +69,16 @@ class SportGentleGuidanceUiTest {
         compose.onNodeWithTag("sport_today_lighter_week").assertExists()
         compose.onNodeWithTag("sport_today_lighter_week_details").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(true, recoveryOpened); assertEquals(listOf(plan), data.plans) }
+    }
+    @Test fun automaticReadinessNeverShowsManualCheckinControls() {
+        val today = LocalDate.parse("2026-12-26")
+        val data = SportsData(daily = listOf(ActivityDay(today.minusDays(1).toString(), sleepMinutes = 480)))
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { RecoveryCard(data, today) }
+        } }
+        compose.onNodeWithTag("sport_readiness").assertExists()
+        compose.onNodeWithText("Brak snu dziś", substring = true).assertExists()
+        compose.onNodeWithTag("save_recovery").assertDoesNotExist()
+        compose.onNodeWithText("Dodaj / popraw samopoczucie +").assertDoesNotExist()
     }
 }

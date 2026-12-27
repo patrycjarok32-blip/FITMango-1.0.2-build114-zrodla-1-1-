@@ -10,11 +10,13 @@ class SportGentleGuidanceTest {
     private val today = LocalDate.parse("2026-12-26")
     private fun plan(vararg names: String) = SportPlan(today.toString(), "Własny trening", false,
         names.map { PlannedExercise(it, 3, 10) }, sessionId = "workout")
-    private fun note(daysAgo: Long, energy: Int = 2, fatigue: Int = 4) =
-        RecoveryCheck(today.minusDays(daysAgo).toString(), energy, fatigue)
-    private fun completed(daysAgo: Long, effort: Int, done: Boolean = true) =
-        WorkoutSession("done-$daysAgo-$effort", today.minusDays(daysAgo).toString(),
-            "Trening", 100, listOf(WorkoutEntry("Pompki", 1, 8, 0.0, done)), ended = 200, effort = effort)
+    private fun night(daysAgo: Long, minutes: Long = 300) =
+        ActivityDay(today.minusDays(daysAgo).toString(), sleepMinutes = minutes)
+    private fun completed(daysAgo: Long, effort: Int, done: Boolean = true): WorkoutSession {
+        val started = today.minusDays(daysAgo).atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return WorkoutSession("done-$daysAgo-$effort", today.minusDays(daysAgo).toString(),
+            "Trening", started, listOf(WorkoutEntry("Pompki", 1, 8, 0.0, done)), ended = started + 1800000, effort = effort)
+    }
 
     @Test fun warmupFollowsActualExercisesRatherThanTheSessionTitle() {
         val legs = WarmupGuideSupport.guide(plan("Goblet squat", "Glute bridge").copy(title = "PUSH"))!!
@@ -36,23 +38,23 @@ class SportGentleGuidanceTest {
             SportPlan(today.toString(), "Stretching", false, category = "Mobilność i stretching"))!!.focus)
     }
 
-    @Test fun repeatedCurrentAdverseNotesCanSuggestLighterWeekWithoutChangingPlans() {
-        val data = SportsData(plans = listOf(plan("Pompki")), recovery = listOf(note(0), note(2), note(6)))
+    @Test fun repeatedCurrentShortNightsCanSuggestLighterWeekWithoutChangingPlans() {
+        val data = SportsData(plans = listOf(plan("Pompki")), daily = listOf(night(0), night(2), night(6)))
         val before = data.copy()
         val suggestion = SportRecoveryAssessment.lighterWeek(data, today)!!
         assertTrue(suggestion.evidence.contains("3 z 3"))
-        assertTrue(suggestion.advice.contains("plan pozostaje bez zmian"))
+        assertTrue(suggestion.advice.contains("Plan pozostaje bez zmian"))
         assertEquals(before, data)
         // A newer positive note and old/future adverse observations do not mean fatigue now.
         assertNull(SportRecoveryAssessment.lighterWeek(data.copy(
-            recovery = listOf(note(0, 5, 1), note(2), note(3), note(5))), today))
+            daily = listOf(night(0, 480), night(2), night(3), night(5))), today))
         assertNull(SportRecoveryAssessment.lighterWeek(data.copy(
-            recovery = listOf(note(2), note(3), note(5), note(-1))), today))
-        assertNull(SportRecoveryAssessment.lighterWeek(data.copy(recovery = listOf(note(0))), today))
+            daily = listOf(night(2), night(3), night(5), night(-1))), today))
+        assertNull(SportRecoveryAssessment.lighterWeek(data.copy(daily = listOf(night(0))), today))
     }
 
-    @Test fun currentNotesAndRecordedHardEffortAreBothNeededForShorterEvidenceWindow() {
-        val notes = SportsData(recovery = listOf(note(0), note(1)))
+    @Test fun currentShortNightsAndRecordedHardEffortAreBothNeededForShorterEvidenceWindow() {
+        val notes = SportsData(daily = listOf(night(0), night(1)))
         val hard = listOf(completed(1, 8), completed(2, 9))
         val suggestion = SportRecoveryAssessment.lighterWeek(notes, today, hard)!!
         assertTrue(suggestion.evidence.contains("8–10/10"))

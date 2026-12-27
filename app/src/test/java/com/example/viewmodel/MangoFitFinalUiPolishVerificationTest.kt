@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import com.example.viewmodel.ActivityDay
+
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -170,10 +172,10 @@ class MangoFitFinalUiPolishVerificationTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val today = java.time.LocalDate.now().toString()
         val existing = SportsSupport.read(app)
-        SportsSupport.write(app, existing.copy(recovery = listOf(RecoveryCheck(today, 2, 4))))
+        SportsSupport.write(app, existing.copy(daily = listOf(ActivityDay(today, sleepMinutes = 300)), recovery = listOf(RecoveryCheck(today, 2, 4))))
         val sportsModel = SportsViewModel(app)
         // SportsViewModel loads on IO; wait for the exact persisted check-in before rendering.
-        runBlocking { withTimeout(15_000) { sportsModel.data.first { it.recovery == listOf(RecoveryCheck(today, 2, 4)) } } }
+        runBlocking { withTimeout(15_000) { sportsModel.data.first { it.daily.any { day -> day.date == today && day.sleepMinutes == 300L } } } }
         val viewModel = DietaViewModel(app)
         composeTestRule.setContent {
             DashboardScreen(
@@ -189,7 +191,7 @@ class MangoFitFinalUiPolishVerificationTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         composeTestRule.onNodeWithTag("mango_daily_tip_text", useUnmergedTree = true)
-            .performScrollTo().assertTextEquals("Dzisiejsze samopoczucie: rozważ odpoczynek lub lżejszą aktywność.")
+            .performScrollTo().assertTextEquals("Szacunek regeneracji: rozważ odpoczynek lub lżejszą aktywność.")
         composeTestRule.onNodeWithTag("mango_daily_coach").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("mango_daily_tip_action").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("dashboard_health_connect_card").assertIsDisplayed()

@@ -33,23 +33,6 @@ fun SportInsightsCards(data: SportsData, today: LocalDate, report: SportsReportN
     val recent = dated.filter { it.second >= today.minusDays(6) }
     val prior = dated.filter { it.second in today.minusDays(13)..today.minusDays(7) }
     val sets = data.sets.filter { it.date <= today.toString() }
-    val latest = data.recovery.firstOrNull { it.date == today.toString() }
-    val sleep = data.daily.find { it.date == today.toString() }?.sleepMinutes
-    val recovery = SportRecoveryAssessment.evaluate(latest?.energy, latest?.fatigue, sleep,
-        dated.filter { it.second in today.minusDays(3)..today.minusDays(1) && it.third > 0 }.map { it.second }.distinct().size)
-    val readiness = recovery.message
-    MangoCard(Modifier.fillMaxWidth().testTag("sport_readiness")) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("Gotowość do treningu", style = MaterialTheme.typography.titleMedium, color = LeafGreen)
-            Text(readiness)
-            Text("Samopoczucie dziś: " + (latest?.let { "${it.date} • energia ${it.energy}/5, zmęczenie ${it.fatigue}/5" } ?: "brak") +
-                " • sen dziś: " + (sleep?.let { "${it / 60} h ${it % 60} min" } ?: "brak"),
-                style = MaterialTheme.typography.bodySmall)
-            Text("Dni z zapisanym treningiem w poprzednich 3 dniach: ${recovery.activeDays}. Brak zapisu nie oznacza odpoczynku.", style = MaterialTheme.typography.bodySmall)
-            Text("Wskaźnik orientacyjny, nie ocena medyczna. Nie zmienia planu treningowego.",
-                style = MaterialTheme.typography.labelSmall)
-        }
-    }
     MangoCard(Modifier.fillMaxWidth().testTag("sport_activity_calendar")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Kalendarz aktywności • 28 dni", style = MaterialTheme.typography.titleMedium, color = LeafGreen)
@@ -172,7 +155,7 @@ fun SportInsightsCards(data: SportsData, today: LocalDate, report: SportsReportN
                 val message = when {
                     week.activity.activeDays == 0 -> "Zacznij od krótkiej aktywności dopasowanej do możliwości."
                     week.approved < 3 -> "Uzupełnij potwierdzenia posiłków, aby lepiej porównywać dietę i aktywność."
-                    else -> "Porównaj aktywność, sen i samopoczucie przed zwiększeniem obciążenia."
+                    else -> "Porównaj aktywność i odczyty snu przed zwiększeniem obciążenia."
                 }
                 Text(message, color = GoldAccent)
                 Text("Podsumowanie lokalne; szczegółowy raport i analiza AI pozostają w zakładce Raport.",

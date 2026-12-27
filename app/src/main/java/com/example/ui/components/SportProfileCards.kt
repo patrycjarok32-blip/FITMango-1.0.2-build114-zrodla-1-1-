@@ -34,7 +34,7 @@ import java.util.Locale
 /** Uses the existing sports_v1 storage; no Room migration or extra Health Connect permissions. */
 @Composable
 fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
-    onPlan: (String, String, Boolean) -> Unit, onRemovePlan: (String) -> Unit,
+    onRemovePlan: (String) -> Unit,
     onAddSet: (String, String, Int, Double) -> Unit,
     onSaveWeek: (List<SportPlan>) -> Unit = {},
     onMovePlan: (String, String, Boolean) -> Unit = { _, _, _ -> },
@@ -42,15 +42,10 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
     onShiftUpcoming: (String, Int) -> Unit = { _, _ -> },
     onRemoveSet: (String) -> Unit = {},
     onUpdateExercises: (String, List<PlannedExercise>) -> Unit = { _, _ -> }) {
-    var planDay by rememberSaveable { mutableStateOf(today.toString()) }
-    var planTitle by rememberSaveable { mutableStateOf("Push") }
-    var rest by rememberSaveable { mutableStateOf(false) }
     var exercise by rememberSaveable { mutableStateOf("") }
     var reps by rememberSaveable { mutableStateOf("10") }
     var weight by rememberSaveable { mutableStateOf("0") }
-    var showEditor by rememberSaveable { mutableStateOf(false) }
     var showSetEditor by rememberSaveable { mutableStateOf(false) }
-    var planMode by rememberSaveable { mutableStateOf("auto") }
     var showGenerator by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteDay by rememberSaveable { mutableStateOf<String?>(null) }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -86,14 +81,7 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
             }
             TextButton(onClick = { showGenerator = !showGenerator }) { Text(if (showGenerator) "Ukryj generator −" else "✨ Utwórz plan +") }
             if (showGenerator) {
-            Text("✨ Inteligentny Plan Siłowy 5.0", style = MaterialTheme.typography.titleMedium, color = LeafGreen)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = planMode == "auto", onClick = { planMode = "auto" },
-                    label = { Text("✨ Generator") })
-                FilterChip(selected = planMode == "manual", onClick = { planMode = "manual" },
-                    label = { Text("✏️ Własny plan") })
-            }
-            if (planMode == "auto") {
+                Text("✨ Inteligentny Plan Siłowy 5.0", style = MaterialTheme.typography.titleMedium, color = LeafGreen)
                 Text("Wybierz cel, a następnie edytuj propozycję przed zapisaniem.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("Cel treningowy", style = MaterialTheme.typography.labelLarge)
@@ -158,11 +146,6 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
                     Text("Zapis zastępuje wyłącznie plan na te dni. Historia serii i Health Connect pozostają bez zmian.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-            } else {
-                Text("Ręcznie zaplanuj wybrany dzień w edytorze poniżej.",
-                    style = MaterialTheme.typography.bodySmall)
-                LaunchedEffect(planMode) { showEditor = true }
-            }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { weekOffset = (weekOffset - 1).coerceAtLeast(-52) }) { Text("← Tydzień") }
@@ -261,7 +244,6 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
                     plans.forEach { (date, plan) ->
                         Surface(modifier = Modifier.weight(1f).clickable {
                             expandedCalendar = true
-                            planDay = date.toString()
                         }, shape = RoundedCornerShape(10.dp),
                             color = if (date == today) MaterialTheme.colorScheme.primaryContainer
                                 else if (plan != null) LeafGreen.copy(alpha = 0.16f)
@@ -424,20 +406,6 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
                     pendingDeleteDay = null
                 }) { Text("Usuń plan") } },
                 dismissButton = { TextButton(onClick = { pendingDeleteDay = null }) { Text("Anuluj") } })
-            TextButton(onClick = { showEditor = !showEditor }) { Text(if (showEditor) "Zamknij edycję" else "Zaplanuj trening +") }
-            if (showEditor) {
-                OutlinedTextField(planDay, { planDay = it }, label = { Text("Data RRRR-MM-DD") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(planTitle, { planTitle = it.take(120) }, label = { Text("Nazwa treningu") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !rest)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(rest, { rest = it }); Text("Dzień odpoczynku")
-                }
-                val valid = runCatching { LocalDate.parse(planDay) }.getOrNull() != null &&
-                    (rest || planTitle.isNotBlank())
-                Button(onClick = { onPlan(planDay, planTitle, rest) },
-                    enabled = valid && !busy, modifier = Modifier.fillMaxWidth()) { Text("Zapisz plan") }
-            }
             HorizontalDivider()
             var editorDate by rememberSaveable { mutableStateOf(today.toString()) }
             Text("🏋️ Trening i serie na wybrany dzień", style = MaterialTheme.typography.titleMedium)
@@ -566,20 +534,9 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
     MangoCard(Modifier.fillMaxWidth().testTag("sport_recovery_guidance")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SportHeading(Icons.Outlined.AutoAwesome, "Wskazówki treningowe")
-            val check = data.recovery.firstOrNull { it.date == today.toString() }
-            val sleep = data.daily.firstOrNull { it.date == today.toString() }?.sleepMinutes
-            val tip = when {
-                check == null && sleep == null -> "Dodaj ocenę energii i zmęczenia lub zsynchronizuj sen, aby otrzymać wskazówkę."
-                check != null && (check.fatigue >= 4 || check.energy <= 2) ->
-                    "Zgłaszasz duże zmęczenie lub niską energię. Rozważ lżejszą sesję albo odpoczynek."
-                sleep != null && sleep < 360 -> "Odczyt snu jest krótki. Rozważ spokojniejszy trening i zadbaj o regenerację."
-                else -> "Jeśli czujesz się dobrze, realizuj plan i obserwuj technikę oraz samopoczucie."
-            }
-            Text(tip)
-            Text("Wskazówki lokalne oparte na zapisanych danych, nie diagnoza medyczna ani zewnętrzny model AI.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Sen: ${sleep?.let { "${it / 60} h ${it % 60} min" } ?: "brak odczytu"} • energia: ${check?.energy ?: "–"}/5 • zmęczenie: ${check?.fatigue ?: "–"}/5",
-                style = MaterialTheme.typography.bodySmall)
+            val readiness = com.example.viewmodel.SportRecoveryAssessment.estimate(data, today)
+            Text(readiness.message)
+            Text(readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
             Text("Kalorie i białko sprawdzisz w zakładce Dieta; aktywność nie podnosi automatycznie limitu kalorii.",
                 style = MaterialTheme.typography.bodySmall)
         }

@@ -660,29 +660,10 @@ fun WorkoutModeCard(
                     Text("😴 Mango Trener regeneracji")
                 }
                 if (recoveryNote) {
-                    val elapsedHours = ((System.currentTimeMillis() - lastCompleted.ended)
-                        .coerceAtLeast(0L) / 3600000L)
-                    val today = java.time.LocalDate.now().toString()
-                    val sleep = sports.daily.filter { it.date <= today }.maxByOrNull { it.date }
-                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(1).toString() }
-                        ?.sleepMinutes
-                    val check = sports.recovery.filter { it.date <= today }.maxByOrNull { it.date }
-                        ?.takeIf { it.date >= java.time.LocalDate.now().minusDays(2).toString() }
-                    if (sleep != null) Text("💤 Ostatni sen: ${sleep / 60} h ${sleep % 60} min")
-                    if (check != null) Text("Energia: ${check.energy}/5 • zmęczenie: ${check.fatigue}/5")
-                    val lowRecovery = (sleep != null && sleep < 360) ||
-                        (check != null && (check.fatigue >= 4 || check.energy <= 2))
-                    Text(when {
-                        lowRecovery -> "Regeneracja może być niewystarczająca. Rozważ lżejszy trening."
-                        lastCompleted.effort >= 8 && elapsedHours < 24 ->
-                            "Ostatni trening był intensywny. Rozważ odpoczynek lub mniejsze obciążenie."
-                        elapsedHours < 12 ->
-                            "Od ostatniej sesji minęło mniej niż 12 godzin. Oceń zmęczenie."
-                        else -> "Dostosuj obciążenie do samopoczucia i techniki."
-                    }, style = MaterialTheme.typography.bodySmall)
-                    if (sleep == null && check == null)
-                        Text("Brak aktualnych danych snu lub samopoczucia. Sprawdź synchronizację Health Connect.",
-                            style = MaterialTheme.typography.bodySmall)
+                    val readiness = com.example.viewmodel.SportRecoveryAssessment.estimate(
+                        sports, java.time.LocalDate.now(), workouts)
+                    Text(readiness.sleepEvidence)
+                    Text(readiness.message, style = MaterialTheme.typography.bodySmall)
                 }
             }
             OutlinedButton(

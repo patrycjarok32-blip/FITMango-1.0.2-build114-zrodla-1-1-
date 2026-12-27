@@ -1,45 +1,79 @@
 package com.example.viewmodel
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
+/** A conservative, read-only estimate from actually recorded activity and dated sleep. */
 object SportRecoveryAssessment {
-    data class Result(val message: String, val activeDays: Int)
-    fun evaluate(energy: Int?, fatigue: Int?, sleepMinutes: Long?, activeDays: Int): Result {
-        val e = energy?.takeIf { it in 1..5 }
-        val f = fatigue?.takeIf { it in 1..5 }
-        val sleep = sleepMinutes?.takeIf { it in 1L..1440L }
-        val days = activeDays.coerceIn(0, 3)
-        val message = when {
-            e != null && e <= 2 || f != null && f >= 4 || sleep != null && sleep < 360L ->
-                "Rozważ odpoczynek lub lżejszą aktywność."
-            e == null || f == null || sleep == null ->
-                "Niepełne dane — oceń samopoczucie i uzupełnij sen przed zwiększeniem obciążenia."
-            days == 3 -> "Trzy dni z treningiem z rzędu — sprawdź regenerację przed kolejną sesją."
-            e >= 4 && f <= 2 -> "Samopoczucie sprzyja aktywności; dostosuj intensywność do siebie."
-            else -> "Dostosuj intensywność do samopoczucia."
+    enum class Level { LIMITED, CAUTION, NO_CLEAR_WARNING }
+    data class Result(val level: Level, val message: String, val activeDays: Int,
+        val sleepEvidence: String, val activityEvidence: String, val readAt: Long)
+
+    private fun nights(data: SportsData, today: LocalDate): List<ActivityDay> =
+        data.daily.filter { it.date in today.minusDays(6).toString()..today.toString() &&
+            it.sleepMinutes?.let { minutes -> minutes in 1L..1440L } == true }
+            .sortedByDescending { it.date }.distinctBy { it.date }
+
+    private fun hardDays(workouts: List<WorkoutSession>, from: LocalDate, today: LocalDate,
+        now: Instant, zone: ZoneId): Int = workouts.filter {
+            it.started > 0L && it.ended >= it.started && Instant.ofEpochMilli(it.ended) <= now &&
+                it.effort in 8..10 && it.entries.any { entry -> entry.done } &&
+                Instant.ofEpochMilli(it.started).atZone(zone).toLocalDate() in from..today
+        }.map { Instant.ofEpochMilli(it.started).atZone(zone).toLocalDate() }.distinct().size
+
+    fun estimate(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList(),
+        now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): Result {
+        val nights = nights(data, today)
+        val current = nights.firstOrNull { it.date == today.toString() }
+        val recent = nights.filter { it.date >= today.minusDays(2).toString() }
+        val sleep = current?.sleepMinutes
+        val rows = CompletedSportFacts.rows(data, workouts, today.minusDays(3), today, zone, now)
+        val activeDays = rows.filter { it.date < today }.map { it.date }.distinct().size
+        val strengthDays = rows.filter { it.date < today && it.kind == CompletedSportKind.STRENGTH }.map { it.date }.distinct().size
+        val hard = hardDays(workouts, today.minusDays(2), today, now, zone)
+        val sleepEvidence = when {
+            sleep != null -> "Sen dziś: ${sleep / 60} h ${sleep % 60} min" +
+                if (current?.sleepEstimated == true) " (szacunek)" else ""
+            nights.isNotEmpty() -> "Brak snu dziś • ostatni odczyt ${nights.first().date}: " +
+                "${nights.first().sleepMinutes!! / 60} h ${nights.first().sleepMinutes!! % 60} min"
+            else -> "Sen: brak odczytu z ostatnich 7 dni."
         }
-        return Result(message, days)
+        val activityEvidence = "Zapisane aktywne dni: $activeDays/3 (poprzednie dni)" +
+            (if (hard > 0) " • wysiłek 8–10/10: $hard dni (ostatnie 3 dni)" else "") +
+            (if (rows.any { it.date == today }) " • aktywność także dziś" else "") +
+            " • dni siłowe: $strengthDays. Brak zapisu nie oznacza odpoczynku."
+        val readAt = listOfNotNull(data.healthUpdated, data.updated, nights.firstOrNull()?.readAt)
+            .filter { it > 0L && it <= now.toEpochMilli() }.maxOrNull() ?: 0L
+        val shortRecent = recent.count { it.sleepMinutes!! < 360L }
+        val freshRead = readAt > 0L && Instant.ofEpochMilli(readAt).atZone(zone).toLocalDate() == today
+        val caution = sleep?.let { it < 360L } == true || shortRecent >= 2 || hard >= 2 || strengthDays == 3
+        val level = when {
+            caution -> Level.CAUTION
+            sleep == null || !freshRead -> Level.LIMITED
+            else -> Level.NO_CLEAR_WARNING
+        }
+        val message = when (level) {
+            Level.CAUTION -> "Rozważ odpoczynek lub lżejszą aktywność."
+            Level.LIMITED -> "Ograniczone dane. Bez pewnej oceny; zachowaj ostrożność z obciążeniem."
+            Level.NO_CLEAR_WARNING -> "Brak wyraźnych sygnałów ostrzegawczych w odczytanych danych."
+        }
+        return Result(level, message, activeDays, sleepEvidence, activityEvidence, readAt)
     }
 
-    /** An optional suggestion only when recently recorded check-ins support it. */
     data class LighterWeek(val evidence: String) {
-        val advice: String = "Rozważ lżejszy tydzień: mniej serii lub mniejszy ciężar i spokojniejszy ruch. To wskazówka; plan pozostaje bez zmian."
+        val advice: String = "Rozważ lżejszy tydzień: mniej serii lub mniejszy ciężar i spokojniejszy ruch. Plan pozostaje bez zmian."
     }
-
-    fun lighterWeek(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList()): LighterWeek? {
-        val from = today.minusDays(6).toString()
-        val through = today.toString()
-        val notes = data.recovery.filter { it.date in from..through && it.energy in 1..5 && it.fatigue in 1..5 }
-            .distinctBy { it.date }
-        val latest = notes.maxByOrNull { it.date } ?: return null
-        fun adverse(note: RecoveryCheck) = note.energy <= 2 || note.fatigue >= 4
-        // Don't call old concerns current, or infer fatigue from hard workouts alone.
-        if (latest.date < today.minusDays(1).toString() || !adverse(latest)) return null
-        val adverseCount = notes.count(::adverse)
-        val hardCount = workouts.asSequence().filter { it.date in from..through && it.ended > 0L &&
-            it.effort in 8..10 && it.entries.any { entry -> entry.done } }.map { it.date }.distinct().count()
-        if (adverseCount >= 3) return LighterWeek("Ostatnie 7 dni: mała energia lub duże zmęczenie w $adverseCount z ${notes.size} zapisanych dni.")
-        if (adverseCount >= 2 && hardCount >= 2) return LighterWeek("Ostatnie 7 dni: mała energia lub duże zmęczenie w $adverseCount z ${notes.size} zapisanych dni; wysiłek 8–10/10 w $hardCount dniach treningu siłowego.")
+    fun lighterWeek(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList(),
+        now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): LighterWeek? {
+        val nights = nights(data, today)
+        val short = nights.count { it.sleepMinutes!! < 360L }
+        val recentShort = nights.any { it.date >= today.minusDays(1).toString() && it.sleepMinutes!! < 360L }
+        val hard = hardDays(workouts, today.minusDays(6), today, now, zone)
+        if (!recentShort) return null
+        if (short >= 3 || short >= 2 && hard >= 2) return LighterWeek(
+            "Ostatnie 7 dni: krótki sen w $short z ${nights.size} odczytanych nocy" +
+                (if (hard >= 2) "; wysiłek 8–10/10 w $hard dniach treningu." else "."))
         return null
     }
 }

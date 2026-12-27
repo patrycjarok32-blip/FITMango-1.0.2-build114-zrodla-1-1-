@@ -40,13 +40,14 @@ class UsabilityFeaturesTest {
         assertEquals(movedOrder, restored.order())
         assertTrue(restored.isFavorite(product))
     }
-    @Test fun newCheckinAppearsNearCaloriesWithoutReorderingExistingCards() {
+    @Test fun legacyCheckinIsHiddenWithoutReorderingOtherCards() {
         val original = listOf("week", "calories", "water", "ai")
-        context.getSharedPreferences("FITMangoUsability", 0).edit().putString("order", original.joinToString(",")).commit()
+        context.getSharedPreferences("FITMangoUsability", 0).edit().putString("order", (original + "checkin").joinToString(",")).commit()
         val store = UsabilityPreferences(context)
-        assertEquals(store.order().indexOf("calories") + 1, store.order().indexOf("checkin"))
+        assertFalse(store.cards.containsKey("checkin"))
+        assertFalse(store.order().contains("checkin"))
         assertEquals(original, store.order().filter { it in original })
-        store.move("checkin", 1)
+        store.move("water", 1)
         val saved = store.order()
         assertEquals(saved, UsabilityPreferences(context).order())
     }

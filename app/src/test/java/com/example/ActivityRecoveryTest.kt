@@ -123,7 +123,7 @@ class ActivityRecoveryTest {
     @Test fun adviceNeedsSeveralCheckinsAndNeverCountsMissingSleepAsZero() {
         val notes = (0L..2L).map { RecoveryCheck(day.minusDays(it).toString(), 2, 4) }
         val data = SportsData(recovery = notes)
-        assertTrue(ActivityRecoverySupport.recovery(data, day).contains("3 wpisach"))
+        assertFalse(ActivityRecoverySupport.recovery(data, day).contains("wpisach"))
         assertTrue(ActivityRecoverySupport.recovery(data, day).contains("brak odczytanych nocy"))
         assertFalse(ActivityRecoverySupport.recovery(data.copy(recovery = notes.take(1)), day).contains("spokojniejszy"))
         val asleep = data.copy(daily = listOf(ActivityDay(day.toString(), sleepMinutes = 420), ActivityDay(day.minusDays(1).toString())))

@@ -369,7 +369,6 @@ fun DashboardScreen(
                     val layoutRevision by viewModel.usability.revision.collectAsState()
                     val sectionOrder = remember(layoutRevision) { viewModel.usability.order() }
                     val sections: Map<String, @Composable () -> Unit> = linkedMapOf(
-                        "checkin" to { QuickCheckinCard(viewModel) },
                         "sport" to { SportsOverviewCard(onNavigateToSport, sports = sportsModel, today = today, current = activity) },
                         "calories" to {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -596,7 +595,7 @@ fun DashboardScreen(
                         },
                     )
                     val allowed = if (progress) setOf("week", "history", "badges")
-                        else setOf("checkin", "sport", "calories", "produce", "health", "water", "suggestions")
+                        else setOf("sport", "calories", "produce", "health", "water", "suggestions")
                     val visibleSections = sectionOrder.filter { it in allowed && !viewModel.usability.hidden(it) }
                     val routedSections = when {
                         healthOnly -> listOf("health")

@@ -109,11 +109,10 @@ class UsabilityPreferences(context: Context) {
         val list = favorites()
         prefs.edit().putString("favorites", adapter.toJson(if (isFavorite(p)) list.filterNot { ProductHistorySupport.same(it, p) } else ProductHistorySupport.unique(list + p))).apply(); changed()
     }
-    val cards = linkedMapOf("calories" to "Kalorie i makro", "checkin" to "Jak się dziś czujesz", "produce" to "Warzywa i owoce", "health" to "Aktywność i zdrowie", "water" to "Napoje i kreatyna", "suggestions" to "Co mogę jeszcze zjeść", "badges" to "Wyzwania i odznaki", "history" to "Historia dni", "week" to "Podsumowanie tygodnia", "ai" to "AI Dietetyk", "tools" to "Szybkie narzędzia", "sport" to "Aktywność i regeneracja", "effects" to "Efekty i analiza")
+    val cards = linkedMapOf("calories" to "Kalorie i makro", "produce" to "Warzywa i owoce", "health" to "Aktywność i zdrowie", "water" to "Napoje i kreatyna", "suggestions" to "Co mogę jeszcze zjeść", "badges" to "Wyzwania i odznaki", "history" to "Historia dni", "week" to "Podsumowanie tygodnia", "ai" to "AI Dietetyk", "tools" to "Szybkie narzędzia", "sport" to "Aktywność i regeneracja", "effects" to "Efekty i analiza")
     fun order(): List<String> {
         val stored = prefs.getString("order", "")!!.split(',').filter { it in cards }
         val list = (stored + cards.keys).distinct().toMutableList()
-        if ("checkin" !in stored) { list.remove("checkin"); list.add((list.indexOf("calories") + 1).coerceIn(0, list.size), "checkin") }
         return list
     }
     fun hidden(id: String) = prefs.getStringSet("hidden", emptySet())!!.contains(id)

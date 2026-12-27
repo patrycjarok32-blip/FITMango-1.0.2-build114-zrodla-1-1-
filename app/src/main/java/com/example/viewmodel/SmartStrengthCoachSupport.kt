@@ -23,7 +23,7 @@ object SmartStrengthCoachSupport {
             val weight = entries.map { it.weightKg }.distinct().singleOrNull()
             when {
                 !complete -> SmartStrengthHint(id, "Najpierw osiągnij zaplanowane powtórzenia przy obecnym obciążeniu.", null)
-                effort == null -> SmartStrengthHint(id, "Cel powtórzeń osiągnięty. Dodaj ocenę wysiłku przed sugestią zwiększenia ciężaru.", null)
+                effort == null -> SmartStrengthHint(id, "Cel powtórzeń osiągnięty. Bez zapisu wysiłku na razie utrzymaj ciężar.", null)
                 effort >= 9 -> SmartStrengthHint(id, "Wysoki wysiłek: rozważ utrzymanie obciążenia i regenerację.", null)
                 weight == null -> SmartStrengthHint(id, "Serie mają różne ciężary. Sprawdź historię przed progresją.", null)
                 effort <= 7 -> SmartStrengthHint(id, "Możesz rozważyć niewielkie zwiększenie ciężaru po ocenie techniki i regeneracji.", weight + incrementKg)

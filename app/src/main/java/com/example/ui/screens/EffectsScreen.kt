@@ -247,10 +247,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         }
     }
     var low by rememberSaveable { mutableStateOf("") }; var high by rememberSaveable { mutableStateOf("") }
-    var hunger by rememberSaveable(date) { mutableIntStateOf(3) }; var energy by rememberSaveable(date) { mutableIntStateOf(3) }
-    var sleep by rememberSaveable(date) { mutableStateOf("") }
     LaunchedEffect(settings.low, settings.high) { low = settings.low?.toString().orEmpty(); high = settings.high?.toString().orEmpty() }
-    LaunchedEffect(settings.wellbeing, date) { settings.wellbeing.find { it.date == date }?.let { hunger = it.hunger; energy = it.energy; sleep = it.sleepHours?.toString().orEmpty() } }
     fun completed(error: String?) { busy = false; message = error; if (error == null) feedback++ }
     fun n(value: Double?, unit: String) = value?.let { String.format(java.util.Locale.getDefault(), "%.2f %s", it, unit) } ?: "brak danych"
     LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp), state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -646,17 +643,11 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             item { CollapsibleMangoCard("Aktywność i regeneracja", "effects_wellbeing") {
                 Text(r.strengthText)
                 Text("Pokazujemy zapisane wyniki; porównaj także powtórzenia i technikę ćwiczenia.", style = MaterialTheme.typography.bodySmall)
-                Text(r.wellbeingText)
-                Text("Zapis na dziś ($date)")
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Głód $hunger/5", Modifier.weight(1f)); TextButton(onClick = { hunger = (hunger - 1).coerceAtLeast(1) }) { Text("−") }; TextButton(onClick = { hunger = (hunger + 1).coerceAtMost(5) }) { Text("+") } }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("Energia $energy/5", Modifier.weight(1f)); TextButton(onClick = { energy = (energy - 1).coerceAtLeast(1) }) { Text("−") }; TextButton(onClick = { energy = (energy + 1).coerceAtMost(5) }) { Text("+") } }
-                OutlinedTextField(sleep, { sleep = it.take(6) }, label = { Text("Sen w godzinach (opcjonalnie)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                health?.sleepDurationMinutes?.takeIf { it > 0 }?.let { minutes -> TextButton(onClick = { sleep = (minutes / 60.0).toString().take(5) }) { Text("Użyj ostatniego odczytu snu (${minutes / 60} h ${minutes % 60} min)") } }
-                val sleepValue = sleep.replace(',', '.').toDoubleOrNull()
-                Button(enabled = !busy && (sleep.isBlank() || sleepValue != null && sleepValue.isFinite() && sleepValue in 0.0..24.0), onClick = {
-                    busy = true
-                    viewModel.saveEffectsSettings(settings.copy(wellbeing = (settings.wellbeing.filterNot { it.date == date } + WellbeingDay(date, hunger, energy, sleepValue)).sortedByDescending { it.date }.take(730)), ::completed)
-                }) { Text("Zapisz samopoczucie ✓") }
+                Text(ActivityRecoverySupport.recovery(sports, today))
+                if (settings.wellbeing.isNotEmpty()) {
+                    Text("Historyczne wpisy", style = MaterialTheme.typography.labelSmall)
+                    Text(r.wellbeingText, style = MaterialTheme.typography.bodySmall)
+                }
             } }
         }
         item { CollapsibleMangoCard("Przedział wagi na utrzymanie", "effects_band") {

@@ -43,10 +43,9 @@ internal object MangoTodayTipSupport {
         val day = SportTodaySupport.build(today, sports, workouts)
         val active = day.activeWorkout
         if (active != null) return MangoTodayTip("Masz rozpoczętą sesję. Możesz wrócić do niej, gdy będziesz gotowa.", MangoTipDestination.SPORT)
-        val check = sports.recovery.firstOrNull { it.date == today.toString() }
-        // Use the user's own dated check-in, not assumptions from a missing/old watch record.
-        if (check != null && (check.energy in 1..2 || check.fatigue in 4..5)) {
-            return MangoTodayTip("Dzisiejsze samopoczucie: rozważ odpoczynek lub lżejszą aktywność.", MangoTipDestination.RECOVERY)
+        val readiness = SportRecoveryAssessment.estimate(sports, today, workouts)
+        if (readiness.level == SportRecoveryAssessment.Level.CAUTION) {
+            return MangoTodayTip("Szacunek regeneracji: rozważ odpoczynek lub lżejszą aktywność.", MangoTipDestination.RECOVERY)
         }
         // Do not give nutritional targets, completeness or approval reminders on Diet Break.
         if (!dietPaused && meals != null && !meals.isComplete) {
@@ -56,7 +55,7 @@ internal object MangoTodayTipSupport {
             return MangoTodayTip("W planie została sesja: ${it.plan.title.take(70)}. Rozpocznij, gdy będziesz gotowa.", MangoTipDestination.SPORT)
         }
         if (day.isRestDay && day.sessions.isEmpty()) {
-            return MangoTodayTip("Dziś w planie regeneracja. Dostosuj odpoczynek do samopoczucia.", MangoTipDestination.RECOVERY)
+            return MangoTodayTip("Dziś w planie regeneracja.", MangoTipDestination.RECOVERY)
         }
         if (dietPaused || meals == null) return null
         if (meals.loggedCount + meals.remainingCount == 0) {

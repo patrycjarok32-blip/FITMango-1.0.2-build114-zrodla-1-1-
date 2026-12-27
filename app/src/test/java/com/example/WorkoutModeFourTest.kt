@@ -49,7 +49,7 @@ class WorkoutModeFourTest {
         assertEquals(15, result[1].minutes)
     }
     @Test fun lowRecoveryPreventsWeightIncrease() {
-        val data = SportsData(recovery = listOf(RecoveryCheck("2026-11-10", 1, 5)),
+        val data = SportsData(daily = listOf(ActivityDay("2026-11-10", sleepMinutes = 300)),
             sets = listOf(SportSet("a", "2026-11-09", "Przysiad", 10, 40.0, 1000L)))
         val advice = WorkoutInsights.coachAdvice(data, "Przysiad", 10,
             java.time.LocalDate.parse("2026-11-10"))

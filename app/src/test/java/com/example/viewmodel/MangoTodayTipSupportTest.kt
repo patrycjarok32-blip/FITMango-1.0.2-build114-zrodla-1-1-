@@ -49,11 +49,11 @@ class MangoTodayTipSupportTest {
         assertNull(MangoTodayTipSupport.evaluate(today, mealPlan, null, false, SportsData(), emptyList()))
     }
 
-    @Test fun currentCheckInTakesPriorityButStaleDataDoesNotInferFatigue() {
-        val tired = SportsData(plans = listOf(plan), recovery = listOf(RecoveryCheck(date, 2, 4)))
+    @Test fun currentShortSleepTakesPriorityButStaleDataDoesNotInferFatigue() {
+        val tired = SportsData(plans = listOf(plan), daily = listOf(ActivityDay(date, sleepMinutes = 300)))
         assertEquals(MangoTipDestination.RECOVERY,
             MangoTodayTipSupport.evaluate(today, mealPlan, profile, false, tired, emptyList())?.destination)
-        val old = tired.copy(recovery = listOf(RecoveryCheck(today.minusDays(1).toString(), 2, 4)))
+        val old = tired.copy(daily = listOf(ActivityDay(today.minusDays(1).toString(), sleepMinutes = 300)))
         val tip = MangoTodayTipSupport.evaluate(today, mealPlan, profile, false, old, emptyList())
         assertEquals(MangoTipDestination.SPORT, tip?.destination)
         assertTrue(tip!!.text.contains("PUSH"))

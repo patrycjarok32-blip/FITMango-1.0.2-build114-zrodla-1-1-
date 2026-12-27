@@ -68,7 +68,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         selectedSessionKey = key
     }
     var selectedCalendarDate by rememberSaveable { mutableStateOf(today.toString()) }
-    var showPlanSessionForm by rememberSaveable { mutableStateOf(false) }
     var showTrainingProfile by rememberSaveable { mutableStateOf(false) }
     var showProgramLibrary by rememberSaveable { mutableStateOf(false) }
     var showExtendedProgress by rememberSaveable { mutableStateOf(false) }
@@ -220,7 +219,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     selectSportSession(workoutDate, "")
                 }
                 showExtras = false
-                showPlanSessionForm = false
                 showReport = false
             }
         }
@@ -268,15 +266,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan") item {
             SportWeekPanel(today, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
-                data, workouts, onSelectDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = false },
-                onOpenDay = { workoutDate = it.toString(); showPlanSessionForm = false; trainingPage = "session" },
-                onAddDay = { selectedCalendarDate = it.toString(); showPlanSessionForm = true })
-            if (showPlanSessionForm) SportPlanSessionForm(selectedCalendarDate, busy,
-                onClose = { showPlanSessionForm = false }) { day, title, category, mins, km, description ->
-                sports.addPlannedActivity(day, title, category, mins, km, description) {
-                    saved(); showPlanSessionForm = false
-                }
-            }
+                data, workouts, onSelectDay = { selectedCalendarDate = it.toString() },
+                onOpenDay = { workoutDate = it.toString(); trainingPage = "session" })
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
@@ -428,7 +419,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "recovery") item {
             FreshMangoSportSection("🌿", "Czas na regenerację",
-                "Sen i samopoczucie • informacje z dostępnych pomiarów")
+                "Sen i gotowość • automatyczny szacunek")
         }
         if (activitySection == "training" && trainingPage == "plan") item {
             OutlinedButton(onClick = { showProgramLibrary = !showProgramLibrary },
@@ -933,7 +924,6 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan" && showTrainingProfile) item {
             SportProfileCards(data, today, busy,
-                onPlan = { day, title, rest -> sports.plan(day, title, rest) { saved() } },
                 onRemovePlan = { day -> sports.removePlan(day) { saved() } },
                 onAddSet = { day, exercise, reps, kg -> sports.addSet(day, exercise, reps, kg) { saved() } },
                 onSaveWeek = { plans -> sports.saveTrainingWeek(plans) { saved() } },
@@ -1018,14 +1008,11 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
         } } }
         if (activitySection == "recovery") item {
-            Text("🌙  Regeneracja i samopoczucie", style = MaterialTheme.typography.titleLarge,
+            Text("🌙  Regeneracja", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold, color = LeafGreen)
         }
-        if (activitySection == "recovery") item { RecoveryCard(data, today, busy,
-            onSave = { d, energy, fatigue -> sports.recovery(d, energy, fatigue, ::saved) },
-            onRemove = { sports.removeRecovery(it, ::saved) }) }
+        if (activitySection == "recovery") item { RecoveryCard(data, today, workouts) }
         if (activitySection == "recovery") item { SportWellnessCards(data, today, workouts) }
-        if (activitySection == "recovery") item { SportInsightsCards(data, today, reportNumbers) }
         if (activitySection == "history") item {
             MangoCard(Modifier.fillMaxWidth().testTag("sport_nutrition_connection")) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

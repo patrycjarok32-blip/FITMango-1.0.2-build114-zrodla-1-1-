@@ -40,34 +40,21 @@ fun ActivityTodayCard(data: SportsData, today: LocalDate, current: CurrentActivi
 }
 
 @Composable
-fun RecoveryCard(data: SportsData, today: LocalDate, busy: Boolean,
-    onSave: (String, Int, Int) -> Unit, onRemove: (String) -> Unit) {
-    var edit by rememberSaveable { mutableStateOf(false) }
-    var date by rememberSaveable { mutableStateOf(today.toString()) }
-    val saved = data.recovery.find { it.date == date }
-    var energy by rememberSaveable(date, saved) { mutableIntStateOf(saved?.energy ?: 3) }
-    var fatigue by rememberSaveable(date, saved) { mutableIntStateOf(saved?.fatigue ?: 3) }
+fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList()) {
+    val readiness = remember(data, today, workouts) { SportRecoveryAssessment.estimate(data, today, workouts) }
+    MangoCard(Modifier.fillMaxWidth().testTag("sport_readiness")) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Szacunek gotowości do treningu", com.example.ui.theme.WaterAccent)
+        Text(readiness.message)
+        Text(readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
+        Text(readiness.activityEvidence, style = MaterialTheme.typography.bodySmall)
+        Text("Ostatni odczyt danych: ${sportTime(readiness.readAt)} • szacunek, nie ocena samopoczucia ani diagnoza.", style = MaterialTheme.typography.labelSmall)
+    } }
     MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Sen i samopoczucie", com.example.ui.theme.WaterAccent)
+        SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Sen", com.example.ui.theme.WaterAccent)
         val chart by produceState<List<SportGraphicDay>>(emptyList(), data, today) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.days(data, today.minusDays(6), Instant.now()) }
         }
         if (chart.isNotEmpty()) SportSleepChart(chart)
-        val notes = data.recovery.filter { it.date in today.minusDays(6).toString()..today.toString() }
-        RatingDots("Energia", notes.takeIf { it.isNotEmpty() }?.map { it.energy }?.average(), com.example.ui.theme.LeafGreen)
-        RatingDots("Zmęczenie", notes.takeIf { it.isNotEmpty() }?.map { it.fatigue }?.average(), com.example.ui.theme.WaterAccent)
-        Text(ActivityRecoverySupport.recovery(data, today))
-        TextButton(onClick = { edit = !edit }) { Text(if (edit) "Zwiń samopoczucie −" else "Dodaj / popraw samopoczucie +") }
-        if (edit) {
-            PlanDateSelector(date, { if (!busy) date = it }, "recovery_date", showDays = false)
-            Text("Data: $date")
-            Text("Energia: $energy/5 • 1 = mało, 5 = dużo")
-            Slider(value = energy.toFloat(), onValueChange = { energy = it.toInt() }, valueRange = 1f..5f, steps = 3, enabled = !busy)
-            Text("Zmęczenie: $fatigue/5 • 1 = małe, 5 = duże")
-            Slider(value = fatigue.toFloat(), onValueChange = { fatigue = it.toInt() }, valueRange = 1f..5f, steps = 3, enabled = !busy)
-            Button(enabled = !busy && LocalDate.parse(date) <= today, onClick = { onSave(date, energy, fatigue) }, modifier = Modifier.testTag("save_recovery")) { Text("Zapisz samopoczucie") }
-            if (saved != null) TextButton(enabled = !busy, onClick = { onRemove(date) }) { Text("Usuń samopoczucie z tego dnia") }
-        }
-        Text("Brak snu lub samopoczucia pozostaje brakiem danych. Wskazówki nie zmieniają celu kalorii.", style = MaterialTheme.typography.bodySmall)
+        Text(ActivityRecoverySupport.recovery(data, today), style = MaterialTheme.typography.bodySmall)
     } }
 }

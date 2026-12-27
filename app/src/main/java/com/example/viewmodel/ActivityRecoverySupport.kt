@@ -137,15 +137,11 @@ object ActivityRecoverySupport {
     fun unit(data: SportsData) = when (data.goalMode) { "minutes" -> "min"; "walks" -> "spacery"; else -> "dni" }
     fun recovery(data: SportsData, today: LocalDate): String {
         val from = today.minusDays(6).toString(); val end = today.toString()
-        val notes = data.recovery.filter { it.date in from..end }
-        val sleep = data.daily.filter { it.date in from..end }.mapNotNull { it.sleepMinutes }
-        val previous = data.daily.filter { it.date in today.minusDays(13).toString()..today.minusDays(7).toString() }.mapNotNull { it.sleepMinutes }
-        val message = when {
-            notes.size >= 3 && notes.count { it.energy <= 2 || it.fatigue >= 4 } >= 3 -> "W co najmniej 3 wpisach zgłaszasz mało energii lub duże zmęczenie. Rozważ spokojniejszy ruch i odpoczynek."
-            sleep.size >= 3 && previous.size >= 3 && sleep.average() + 30 < previous.average() -> "W dostępnych nocach śpisz krócej niż w poprzednich 7 dniach. Zwróć uwagę na odpoczynek przed zwiększeniem aktywności."
-            notes.size >= 3 -> "Obserwuj energię i zmęczenie razem z aktywnością. Dostosuj intensywność do samopoczucia."
-            else -> "Dodaj samopoczucie z co najmniej 3 dni, by zobaczyć wskazówkę opartą na kilku wpisach."
-        }
+        val sleep = data.daily.filter { it.date in from..end }.mapNotNull { it.sleepMinutes?.takeIf { minutes -> minutes in 1L..1440L } }
+        val previous = data.daily.filter { it.date in today.minusDays(13).toString()..today.minusDays(7).toString() }.mapNotNull { it.sleepMinutes?.takeIf { minutes -> minutes in 1L..1440L } }
+        val message = if (sleep.size >= 3 && previous.size >= 3 && sleep.average() + 30 < previous.average())
+            "W odczytanych nocach śpisz krócej niż w poprzednich 7 dniach."
+        else "Szacunek na podstawie zapisanych odczytów."
         val hours = if (sleep.isEmpty()) "Sen: brak odczytanych nocy." else "Sen: średnio ${String.format(Locale.getDefault(), "%.1f", sleep.average() / 60)} h z ${sleep.size} odczytanych nocy."
         return "$hours\n$message"
     }

@@ -213,7 +213,7 @@ internal fun SportSectionNavigation(selected: String, onSelect: (String) -> Unit
 
 @Composable
 internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: SportsData, workouts: List<WorkoutSession>,
-    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit, onAddDay: (LocalDate) -> Unit) {
+    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit) {
     val weekStart = selectedDay.minusDays((selectedDay.dayOfWeek.value - 1).toLong())
     val dayPlans = data.plans.filter { it.date == selectedDay.toString() }
     val recordedActivities = ActivityRecoverySupport.daySessions(data, selectedDay)
@@ -269,12 +269,8 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
             }
             if (recordedActivities.isNotEmpty()) Text("Z dziennika / zegarka: ${recordedActivities.size} • powiązane z planem: $confirmed",
                 style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onOpenDay(selectedDay) }, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Otwórz dzień") }
-                Button(onClick = { onAddDay(selectedDay) }, modifier = Modifier.weight(1f).testTag("add_training_day_${selectedDay}"),
-                    contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Zaplanuj sesję") }
-            }
+            OutlinedButton(onClick = { onOpenDay(selectedDay) }, modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Otwórz dzień") }
         }
     }
 }
