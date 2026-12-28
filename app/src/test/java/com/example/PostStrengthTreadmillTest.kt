@@ -4,6 +4,12 @@ import com.example.viewmodel.PostStrengthTreadmill
 import com.example.ui.components.treadmillFocus
 import com.example.viewmodel.WorkoutEntry
 import com.example.viewmodel.WorkoutSession
+import com.example.viewmodel.ActivityDay
+import com.example.viewmodel.SportsData
+import com.example.viewmodel.SportRecoveryAssessment
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -66,7 +72,7 @@ class PostStrengthTreadmillTest {
             assertEquals(plan.stages.map { it.name to it.minutes }, custom.stages.map { it.name to it.minutes })
             assertEquals(plan.stages.map { it.speed }, custom.stages.map { it.speed })
             assertEquals(plan.stages.map { "${minOf(limit, it.incline.removeSuffix("%").toInt())}%" }, custom.stages.map { it.incline })
-            assertEquals(minOf(3, limit), custom.maximumIncline)
+            assertEquals(minOf(4, limit), custom.maximumIncline)
             assertEquals(20, custom.stages.sumOf { it.minutes })
         }
         assertEquals(listOf("1%", "1%", "1%", "1%", "1%", "1%"), plan.withInclineLimit(1).stages.map { it.incline })
@@ -83,21 +89,27 @@ class PostStrengthTreadmillTest {
     @Test fun guidedWalkUsesStrengthEffortForAlternatingStagesAndNextCue() {
         val treadmill = PostStrengthTreadmill
         val easyUpper = treadmill.suggestGuided(PostStrengthTreadmill.Focus.UPPER, 3)
-        assertEquals(listOf("1%", "2%", "1%", "3%", "1%", "1%"), easyUpper.stages.map { it.incline })
+        assertEquals(listOf("1%", "2%", "1%", "4%", "1%", "1%"), easyUpper.stages.map { it.incline })
         val atStart = requireNotNull(easyUpper.stepAt(0))
         assertEquals(240_000L, atStart.endsAt)
         assertEquals("Wejście", atStart.next?.name)
         assertEquals("2%", easyUpper.recentChange(240_000L)?.incline)
         assertEquals("1%", easyUpper.recentChange(420_000L)?.incline)
-        assertEquals("3%", easyUpper.recentChange(540_000L)?.incline)
+        assertEquals("4%", easyUpper.recentChange(540_000L)?.incline)
         for (effort in 0..10) {
             PostStrengthTreadmill.Focus.values().forEach { focus ->
                 val guided = treadmill.suggestGuided(focus, effort)
                 assertEquals(20, guided.stages.sumOf { it.minutes })
                 assertEquals(guided.stages.size, guided.stages.map { it.name }.distinct().size)
                 assertNull(guided.stepAt(treadmill.totalMillis))
-                if (focus != PostStrengthTreadmill.Focus.UPPER || effort !in 1..5) {
-                    assertTrue(guided.stages.all { it.incline == "1%" })
+                assertEquals("1%", guided.stages.first().incline)
+                assertEquals("1%", guided.stages.last().incline)
+                if (effort >= 8) assertEquals(1, guided.maximumIncline)
+                else when (focus) {
+                    PostStrengthTreadmill.Focus.LOWER_OR_FULL, PostStrengthTreadmill.Focus.UNKNOWN ->
+                        assertEquals(2, guided.maximumIncline)
+                    PostStrengthTreadmill.Focus.UPPER ->
+                        assertEquals(if (effort in 1..5) 4 else 3, guided.maximumIncline)
                 }
             }
         }
@@ -151,4 +163,75 @@ class PostStrengthTreadmillTest {
             assertNull(plan.stageAt(PostStrengthTreadmill.totalMillis))
         }
     }
+    private val today = LocalDate.parse("2026-12-26")
+    private val now = Instant.parse("2026-12-26T12:00:00Z")
+    private fun recovery(sleep: Long?) = SportRecoveryAssessment.estimate(
+        SportsData(daily = sleep?.let { listOf(ActivityDay(today.toString(), sleepMinutes = it,
+            readAt = now.toEpochMilli())) } ?: emptyList()), today, now = now, zone = ZoneOffset.UTC)
+    private fun workout(title: String, sets: List<WorkoutEntry>, effort: Int = 0): WorkoutSession =
+        WorkoutSession("actual", today.toString(), title, now.minusSeconds(3600).toEpochMilli(),
+            sets, ended = now.minusSeconds(10).toEpochMilli(), effort = effort)
+    private fun sets(name: String, count: Int, weight: Double = 10.0, rir: Int? = null) =
+        (1..count).map { WorkoutEntry(name, it, 10, weight, true, rir) }
+
+    @Test fun actualCompletedMusclesAndLowerSetCountChangeTheGuidedInclines() {
+        val t = PostStrengthTreadmill
+        val upper = workout("LEGS", sets("Floor press", 8) + sets("Goblet squat", 3)
+            .map { it.copy(done = false) }, 3)
+        val lightMixed = upper.copy(title = "PUSH", entries = sets("Floor press", 5) + sets("Goblet squat", 3))
+        val moreLower = upper.copy(title = "PUSH", entries = sets("Floor press", 4) + sets("Goblet squat", 12))
+        val recovered = recovery(480)
+        val up = t.suggestGuided(treadmillFocus(upper), upper, recovery = recovered, lowerSets = 0)
+        val light = t.suggestGuided(treadmillFocus(lightMixed), lightMixed, recovery = recovered, lowerSets = 3)
+        val demanding = t.suggestGuided(treadmillFocus(moreLower), moreLower, recovery = recovered, lowerSets = 12)
+        assertEquals(listOf("1%", "3%", "1%", "6%", "1%", "1%"), up.stages.map { it.incline })
+        assertEquals(3, light.maximumIncline)
+        assertEquals(2, demanding.maximumIncline)
+        assertTrue(light.reason.contains("(dół: 3)"))
+        assertTrue(demanding.reason.contains("16 ukończonych serii"))
+        assertEquals(1, up.withInclineLimit(1).maximumIncline)
+        assertEquals(4, up.withInclineLimit(4).maximumIncline)
+        assertEquals(6, up.withInclineLimit(9).maximumIncline)
+        assertEquals(20, up.stages.sumOf { it.minutes })
+        assertTrue(up.stages[3].cue.contains("swobodnie rozmawiać"))
+    }
+
+    @Test fun unknownEffortDoesNotPretendToBeKnownOrForceFlatAfterEverySession() {
+        val t = PostStrengthTreadmill
+        val upper = workout("PUSH", sets("Floor press", 8))
+        val lower = workout("LEGS", sets("Goblet squat", 8))
+        val unknown = workout("Mój trening", sets("Własne ćwiczenie", 8))
+        val limited = recovery(null)
+        val plans = listOf(upper, lower, unknown).map { t.suggestGuided(treadmillFocus(it), it, recovery = limited) }
+        assertEquals(listOf(3, 2, 2), plans.map { it.maximumIncline })
+        assertTrue(plans.all { "brak oceny wysiłku" in it.reason && "brak pełnych danych" in it.reason })
+        for (w in listOf(upper, lower, unknown)) {
+            val cautious = t.suggestGuided(treadmillFocus(w), w, recovery = recovery(300))
+            assertEquals(PostStrengthTreadmill.Variant.HARD, cautious.variant)
+            assertEquals(1, cautious.maximumIncline)
+            assertTrue("słabszej regeneracji" in cautious.reason)
+        }
+    }
+
+    @Test fun actualRirAndComparableExternalLoadOnlyReduceOrSupportConservativeGuide() {
+        val t = PostStrengthTreadmill
+        val current = workout("Góra", sets("Floor press", 8, 15.0, rir = 3))
+        val prior = current.copy(id = "earlier", started = current.started - 120_000_000,
+            ended = current.ended - 120_000_000, entries = sets("Floor press", 8, 10.0))
+        val unrelated = prior.copy(id = "unrelated", entries = sets("Goblet squat", 8, 10.0))
+        val good = recovery(480)
+        val without = t.suggestGuided(treadmillFocus(current), current, recovery = good)
+        val higherVolume = t.suggestGuided(treadmillFocus(current), current, listOf(prior), good)
+        val differentExercises = t.suggestGuided(treadmillFocus(current), current, listOf(unrelated), good)
+        assertEquals(5, without.maximumIncline)
+        assertEquals(3, higherVolume.maximumIncline)
+        assertTrue("większa objętość" in higherVolume.reason)
+        assertEquals(without, differentExercises)
+        val nearFailure = current.copy(entries = sets("Floor press", 8, 15.0, rir = 1))
+        val hard = t.suggestGuided(treadmillFocus(nearFailure), nearFailure, recovery = good)
+        assertEquals(1, hard.maximumIncline)
+        assertTrue("serie blisko końca zapasu: 8" in hard.reason)
+    }
+
+
 }

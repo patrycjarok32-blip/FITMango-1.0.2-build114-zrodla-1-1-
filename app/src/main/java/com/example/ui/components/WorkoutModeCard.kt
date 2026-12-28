@@ -41,7 +41,8 @@ fun WorkoutModeCard(
     onAppendSet: ((String, String, () -> Unit) -> Unit)? = null,
     onEntryWithRir: ((String, Int, Int, Double, Boolean, Int?, () -> Unit) -> Unit)? = null,
     onSaveExerciseLoads: ((String, List<Double>, () -> Unit) -> Unit)? = null,
-    onAdjustSession: ((String, String, WorkoutSessionEdit, () -> Unit) -> Unit)? = null
+    onAdjustSession: ((String, String, WorkoutSessionEdit, () -> Unit) -> Unit)? = null,
+    videoActions: PostStrengthVideoActions? = null
 ) {
     val context = LocalContext.current
     val progressionDay = remember(date) { runCatching { java.time.LocalDate.parse(date) }.getOrElse { java.time.LocalDate.now() } }
@@ -107,7 +108,8 @@ fun WorkoutModeCard(
                             onPlayed = { leafPlayedFor = finishedSession.id })
                     }, postActions = {
                         if (PostStrengthTreadmill.shouldOffer(finishedHere, finishedSession)) {
-                            key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts, embedded = true) }
+                            key(finishedSession.id) { PostStrengthTreadmillCard(finishedSession, workouts, embedded = true,
+                                sportsData = sports, videoActions = videoActions, videoBusy = busy) }
                         }
                         TextButton(onClick = { showMap = !showMap }, modifier = Modifier.fillMaxWidth()
                             .testTag("workout_saved_map_toggle")) {

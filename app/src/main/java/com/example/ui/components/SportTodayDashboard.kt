@@ -33,7 +33,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     onResume: (WorkoutSession) -> Unit = { onStart() },
     onUnlinkActivity: ((String) -> Unit)? = null,
     onLinkActivity: (String, String) -> Unit = { _, _ -> },
-    onRefresh: (() -> Unit)? = null) {
+    onRefresh: (() -> Unit)? = null,
+    videoActions: PostStrengthVideoActions? = null) {
     val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
     val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
     val recordedToday = remember(data, today) { ActivityRecoverySupport.daySessions(data, today) }
@@ -153,7 +154,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 Text("Cardio po siłowym · 20 min")
             }
         }
-        // The watch card is the sole activity list for today; no duplicate latest
+        PostStrengthVideoAttendanceList(data, workouts, today, busy, videoActions)
+        // The watch card is the sole measured activity list for today; no duplicate latest
         // record in the sync status and no per-plan link buttons on this overview.
         SportWatchSyncStatus(data, workouts, busy, showLatestRecord = false,
             onRefresh = onRefresh, onLink = onLinkActivity)
@@ -174,7 +176,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
             title = { Text("Cardio po: ${cardioWorkout.title}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    PostStrengthTreadmillCard(cardioWorkout, workouts, onDismiss = { cardioWorkoutId = null })
+                    PostStrengthTreadmillCard(cardioWorkout, workouts, onDismiss = { cardioWorkoutId = null },
+                        sportsData = data, videoActions = videoActions, videoBusy = busy)
                 }
             },
             confirmButton = { TextButton(onClick = { cardioWorkoutId = null }) { Text("Wróć do dnia") } })

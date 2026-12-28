@@ -57,6 +57,9 @@ internal fun CollapsibleMangoCard(
                 if (expanded) { focus.clearFocus(); keyboard?.hide() }
                 expanded = !expanded
             },
+            colors = ButtonDefaults.textButtonColors(
+                containerColor = if (expanded) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+            ),
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .testTag("section_" + sectionId)
                 .semantics { stateDescription = if (expanded) "Rozwinięte" else "Zwinięte" }
@@ -64,9 +67,9 @@ internal fun CollapsibleMangoCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MangoSectionArt(sectionArtwork(sectionId), sectionArtworkAccent(sectionId), size = 44.dp)
-                Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface,
+                Text(title, Modifier.weight(1f), color = if (expanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(if (expanded) "Zwiń −" else "Rozwiń +", color = MaterialTheme.colorScheme.primary,
+                Text(if (expanded) "Zwiń −" else "Rozwiń +", color = if (expanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelMedium)
             }
         }

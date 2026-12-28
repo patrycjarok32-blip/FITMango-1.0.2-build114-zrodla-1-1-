@@ -25,7 +25,8 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     // An explicit undo blocks re-linking this target automatically on future refreshes.
     val declinedAutoLinks: Set<String> = emptySet(),
     val automaticWorkoutLinks: Set<String> = emptySet(),
-    val declinedWatchRecords: Set<String> = emptySet())
+    val declinedWatchRecords: Set<String> = emptySet(),
+    val postStrengthVideos: List<PostStrengthVideoAttendance> = emptyList())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -116,6 +117,9 @@ object PlannedActivityMatching {
     internal data class LinkTarget(val key: String, val title: String, val saved: Boolean,
         val planId: String? = null, val workoutId: String? = null, val started: Long? = null)
 
+    private fun videoTarget(row: PostStrengthVideoAttendance) = LinkTarget(
+        row.key, "Cardio z YouTube · " + row.title, true, started = row.openedAt)
+
     private const val WORKOUT_PREFIX = "workout:"
     private fun workoutTarget(workout: WorkoutSession) = LinkTarget(
         WORKOUT_PREFIX + workout.id, workout.title, true, workout.plannedSessionId.takeIf { it.isNotBlank() },
@@ -131,7 +135,10 @@ object PlannedActivityMatching {
             if (local != null) workoutTarget(local)
             else LinkTarget(plan.sessionId, plan.title, false, plan.sessionId)
         }
-        if (reviewKind(record) != "strength") return plans
+        val videoTargets = data.postStrengthVideos.filter { row ->
+            row.key !in data.linkedActivities && PostStrengthVideoAttendanceSupport.matches(row, record)
+        }.map(::videoTarget)
+        if (reviewKind(record) != "strength") return videoTargets + plans
         val day = Instant.parse(record.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         val standalone = workouts.filter { local ->
             local.date == day && local.ended > 0L && local.entries.any { it.done } &&
@@ -251,6 +258,14 @@ object PlannedActivityMatching {
     }
 
     internal fun targetForRecord(record: SportSession, data: SportsData, workouts: List<WorkoutSession>): LinkTarget? {
+        val video = data.postStrengthVideos.firstOrNull { row ->
+            row.completed && data.linkedActivities[row.key]?.let { id ->
+                id == record.id || data.history.firstOrNull { it.id == id }?.let {
+                    ActivityRecoverySupport.duplicate(it, record)
+                } == true
+            } == true
+        }
+        if (video != null) return videoTarget(video)
         val plan = planForRecord(record, data)
         if (plan != null) return LinkTarget(plan.sessionId, plan.title, localStrength(plan, workouts).isNotEmpty(), plan.sessionId)
         val workoutId = data.linkedWorkouts.entries.firstOrNull { (_, id) ->
@@ -345,6 +360,10 @@ object SportsSupport {
         .put("declinedAutoLinks", JSONArray(data.declinedAutoLinks.sorted()))
         .put("automaticWorkoutLinks", JSONArray(data.automaticWorkoutLinks.sorted()))
         .put("declinedWatchRecords", JSONArray(data.declinedWatchRecords.sorted()))
+        .put("postStrengthVideos", JSONArray().also { a -> data.postStrengthVideos.forEach { row ->
+            a.put(JSONObject().put("id", row.id).put("workoutId", row.workoutId).put("videoId", row.videoId)
+                .put("title", row.title).put("date", row.date).put("openedAt", row.openedAt)
+                .put("confirmedAt", row.confirmedAt)) } })
         .put("permanentSetCounts", JSONArray().also { a -> data.permanentSetCounts.forEach { rule ->
             a.put(JSONObject().put("title", rule.title).put("names", JSONArray(rule.exerciseNames))
                 .put("reps", JSONArray(rule.repetitions)).put("index", rule.exerciseIndex).put("sets", rule.sets)) } })
@@ -404,7 +423,12 @@ object SportsSupport {
                 require(a.length() <= 5000); (0 until a.length()).map { a.getString(it) }.toSet()
             } ?: emptySet(), json.optJSONArray("declinedWatchRecords")?.let { a ->
                 require(a.length() <= 50_000); (0 until a.length()).map { a.getString(it) }.toSet()
-            } ?: emptySet())
+            } ?: emptySet(), rows("postStrengthVideos").map { row -> PostStrengthVideoAttendance(
+                row.getString("id"), row.getString("workoutId"), row.getString("videoId"), row.getString("title"),
+                row.getString("date"), row.getLong("openedAt"), row.optLong("confirmedAt", 0L)) })
+        PostStrengthVideoAttendanceSupport.validate(data.postStrengthVideos)
+        require(data.linkedActivities.keys.filter { it.startsWith(PostStrengthVideoAttendanceSupport.PREFIX) }
+            .all { key -> data.postStrengthVideos.any { it.key == key && it.completed } })
         require(data.declinedAutoLinks.size <= 50_000 && data.declinedAutoLinks.all { it.length in 1..208 })
         require(data.declinedWatchRecords.size <= 50_000 && data.declinedWatchRecords.all { it.length in 1..500 })
         require(data.automaticWorkoutLinks.size <= 5000 && data.automaticWorkoutLinks.all { it in data.linkedWorkouts })

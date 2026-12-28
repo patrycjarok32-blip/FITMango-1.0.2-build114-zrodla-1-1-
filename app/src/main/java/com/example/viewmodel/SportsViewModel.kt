@@ -290,6 +290,24 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     fun plan(date: String, title: String, rest: Boolean, onSaved: () -> Unit) = edit({ current ->
         current.copy(plans = current.plans.filterNot { it.date == date && it.sessionId.isBlank() } + SportPlan(date, if (rest) "Odpoczynek" else title.trim(), rest))
     }, onSaved)
+    /** Only called after a successful external YouTube launch. No measured workout is created. */
+    fun openedPostStrengthVideo(workoutId: String, videoId: String, title: String, onSaved: () -> Unit = {}) =
+        edit({ current ->
+            val workout = WorkoutSessionStore.read(getApplication<Application>()).firstOrNull {
+                it.id == workoutId && it.ended > 0L && it.entries.any { entry -> entry.done }
+            } ?: error("Nie znaleziono ukończonego treningu siłowego.")
+            PostStrengthVideoAttendanceSupport.opened(current, workout.id, videoId, title, System.currentTimeMillis(),
+                java.util.UUID.randomUUID().toString())
+        }, onSaved)
+
+    fun confirmPostStrengthVideo(id: String, onSaved: () -> Unit = {}) = edit({ current ->
+        PostStrengthVideoAttendanceSupport.confirm(current, id, System.currentTimeMillis())
+    }, onSaved)
+
+    fun cancelPostStrengthVideo(id: String, onSaved: () -> Unit = {}) = edit({ current ->
+        PostStrengthVideoAttendanceSupport.cancel(current, id)
+    }, onSaved)
+
     /** User-confirmed association. Never writes or duplicates a Health Connect workout. */
     fun linkRecordedActivity(planId: String, activityId: String, onSaved: () -> Unit) = edit({ current ->
         require(planId.isNotBlank() && activityId.isNotBlank())

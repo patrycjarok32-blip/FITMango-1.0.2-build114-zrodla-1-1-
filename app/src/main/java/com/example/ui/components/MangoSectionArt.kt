@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,7 +21,7 @@ import com.example.ui.theme.*
 /** Packaged 3D artwork: one consistent size and soft halo, no network or animation loop. */
 @Composable
 fun MangoSectionArt(resource: Int, accent: Color, size: Dp = 48.dp) {
-    Box(Modifier.size(size).background(accent.copy(alpha = .12f), CircleShape),
+    Box(Modifier.size(size).background(accent.copy(alpha = if (MangoAppearance.light) .16f else .24f), CircleShape),
         contentAlignment = Alignment.Center) {
         FitMangoAssetIcon(resource, contentDescription = null, modifier = Modifier.size(size * .82f))
     }
@@ -75,6 +78,6 @@ fun sectionArtworkAccent(id: String): Color = when (id) {
 fun MangoIllustratedTitle(resource: Int, size: Dp = 28.dp, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FitMangoAssetIcon(resource, modifier = Modifier.size(size))
-        content()
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { content() }
     }
 }

@@ -89,4 +89,25 @@ class TreadmillTimerServiceTest {
             controller.destroy()
         }
     }
+    @Test fun timerKeepsTheActualStartedPlanDuringPauseAndResume() {
+        val t = PostStrengthTreadmill
+        val high = t.suggestGuided(PostStrengthTreadmill.Focus.UPPER, 3).withInclineLimit(3)
+        val caution = t.suggestGuided(PostStrengthTreadmill.Focus.UPPER, 9)
+        try {
+            TreadmillTimer.end("incline-plan")
+            TreadmillTimer.toggle("incline-plan", high, 1_000L)
+            TreadmillTimer.toggle("incline-plan", caution, 241_000L)
+            val paused = requireNotNull(TreadmillTimer.session)
+            assertFalse(paused.running)
+            assertEquals(high, paused.plan)
+            TreadmillTimer.toggle("incline-plan", caution, 500_000L)
+            val running = requireNotNull(TreadmillTimer.session)
+            assertTrue(running.running)
+            assertEquals(high, running.plan)
+            assertEquals("2%", running.plan.stageAt(running.elapsed(500_000L))?.incline)
+        } finally {
+            TreadmillTimer.end("incline-plan")
+        }
+    }
+
 }

@@ -115,7 +115,7 @@ internal fun SportWatchLinkDialog(
                 Text(SportSessionPresentation.label(pending))
                 if (options.isEmpty()) Text("Brak pasującej sesji z tego dnia. Sprawdź zapis treningu i datę.")
                 else {
-                    Text("Wskaż trening z planu albo zapisany trening siłowy. Połączenie nie kopiuje aktywności ani serii.")
+                    Text("Wskaż trening z planu albo zapisany trening siłowy lub cardio wideo. Połączenie nie kopiuje aktywności ani serii.")
                     options.forEach { plan ->
                         FilterChip(selected = chosenId == plan.key, onClick = { chosenId = plan.key },
                             label = { Column {

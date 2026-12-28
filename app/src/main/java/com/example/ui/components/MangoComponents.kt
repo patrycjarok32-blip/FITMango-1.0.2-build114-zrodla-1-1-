@@ -84,12 +84,7 @@ fun MangoPrimaryButton(
             .scale(scale)
             .shadow(if (enabled) 1.dp else 0.dp, RoundedCornerShape(18.dp), clip = false)
             .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = if (enabled) listOf(RipeYellow, MangoPeach, JuicyOrange)
-                        else listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
-                )
-            )
+            .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -102,7 +97,7 @@ fun MangoPrimaryButton(
     ) {
         Text(
             text = text,
-            color = MangoButtonInk,
+            color = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             letterSpacing = 0.5.sp
@@ -131,7 +126,7 @@ fun MangoSecondaryButton(
             .shadow(if (enabled) 1.dp else 0.dp, RoundedCornerShape(12.dp), clip = false)
             .clip(RoundedCornerShape(18.dp))
             .border(1.5.dp, if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-            .background(Brush.verticalGradient(listOf(MutedSurface1, MutedSurface2)))
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant)))
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -144,7 +139,7 @@ fun MangoSecondaryButton(
     ) {
         Text(
             text = text,
-            color = Cream,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp
         )

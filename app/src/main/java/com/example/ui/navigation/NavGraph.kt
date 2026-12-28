@@ -80,14 +80,9 @@ fun MangoBottomNav(
     onNavigate: (Screen) -> Unit
 ) {
     val reduced = com.example.ui.components.LocalReducedMangoMotion.current
-    fun accent(route: String): Color = when (route) {
-        Screen.Dashboard.route -> JuicyOrange
-        Screen.MealPlan.route -> JuicyOrange
-        Screen.Sport.route -> LeafGreen
-        Screen.Recipes.route -> MangoCoral
-        Screen.Progress.route -> LeafGreen
-        else -> MangoYellow
-    }
+    val light = MangoAppearance.light
+    fun palette(route: String) = tropicalAccent(tropicalSectionForRoute(route), light)
+    fun accent(route: String): Color = palette(route).primary
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -128,7 +123,7 @@ fun MangoBottomNav(
             val indicator by animateDpAsState(targetValue = slot * selectedIndex.coerceAtLeast(0),
                 animationSpec = tween(if (reduced) 0 else 220), label = "nav_indicator")
             if (selectedIndex >= 0) Box(Modifier.offset(x = indicator, y = 4.dp).width(slot).height(36.dp)
-                .padding(horizontal = 5.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(accent(items[selectedIndex].route).copy(alpha = .24f), MangoPeach.copy(alpha = .18f)))))
+                .padding(horizontal = 5.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(palette(items[selectedIndex].route).container, palette(items[selectedIndex].route).softSurface))))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             items.forEach { screen ->
                 val isSelected = currentRoute == screen.route
@@ -311,130 +306,160 @@ fun MainNavigation(viewModel: DietaViewModel) {
             }
         ) {
             composable(Screen.Dashboard.route) {
-                DashboardScreen(
-                    viewModel = viewModel,
-                    onNavigateToAiCoach = { navController.navigate(Screen.AiCoach.route) },
-                    onNavigateToRecipes = { navController.navigate(Screen.Recipes.route) },
-                    onNavigateToRecipeImport = { navController.navigate("recipe_import") },
-                    onNavigateToMealPlan = { navController.navigate(Screen.MealPlan.route) },
-                    onQuickAddMeal = {
-                        navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
-                        navController.currentBackStackEntry?.savedStateHandle?.set("dashboard_quick_add", true)
-                    },
-                    onNavigateToNutritionFix = { navController.navigate("nutrition_fix") },
-                    onNavigateToBarcodeScanner = { navController.navigate("barcode_scanner") },
-                    onNavigateToProductPhoto = { navController.navigate("product_photo") },
-                    onNavigateToMeasurements = { navController.navigate("measurements") },
-                    onNavigateToDocuments = { navController.navigate(Screen.Documents.route) },
-                    onNavigateToSport = { navController.navigate("sport") },
-                    onNavigateToEffects = { navController.navigate("effects") }
-                )
+                TropicalSectionTheme(TropicalSection.DASHBOARD) {
+                    DashboardScreen(
+                        viewModel = viewModel,
+                        onNavigateToAiCoach = { navController.navigate(Screen.AiCoach.route) },
+                        onNavigateToRecipes = { navController.navigate(Screen.Recipes.route) },
+                        onNavigateToRecipeImport = { navController.navigate("recipe_import") },
+                        onNavigateToMealPlan = { navController.navigate(Screen.MealPlan.route) },
+                        onQuickAddMeal = {
+                            navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
+                            navController.currentBackStackEntry?.savedStateHandle?.set("dashboard_quick_add", true)
+                        },
+                        onNavigateToNutritionFix = { navController.navigate("nutrition_fix") },
+                        onNavigateToBarcodeScanner = { navController.navigate("barcode_scanner") },
+                        onNavigateToProductPhoto = { navController.navigate("product_photo") },
+                        onNavigateToMeasurements = { navController.navigate("measurements") },
+                        onNavigateToDocuments = { navController.navigate(Screen.Documents.route) },
+                        onNavigateToSport = { navController.navigate("sport") },
+                        onNavigateToEffects = { navController.navigate("effects") }
+                    )
+                }
             }
             composable("nutrition_fix") {
-                NutritionFixScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                TropicalSectionTheme(TropicalSection.MEAL_PLAN) {
+                    NutritionFixScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                }
             }
             composable(Screen.MealPlan.route) { entry ->
-                val openQuickAdd by entry.savedStateHandle.getStateFlow("dashboard_quick_add", false)
-                    .collectAsStateWithLifecycle()
-                val auditDay by entry.savedStateHandle.getStateFlow<String?>("effects_audit_day", null)
-                    .collectAsStateWithLifecycle()
-                MealPlanScreen(viewModel = viewModel, openQuickAdd = openQuickAdd,
-                    auditDate = auditDay, onAuditDateOpened = { entry.savedStateHandle["effects_audit_day"] = null },
-                    onQuickAddOpened = { entry.savedStateHandle["dashboard_quick_add"] = false },
-                    onLightenRecipe = openRecipeLightening,
-                    onEffects = { navController.navigate("effects") { launchSingleTop = true } },
-                    onShopping = { navController.navigate(Screen.Shopping.route) { launchSingleTop = true } })
+                TropicalSectionTheme(TropicalSection.MEAL_PLAN) {
+                    val openQuickAdd by entry.savedStateHandle.getStateFlow("dashboard_quick_add", false)
+                        .collectAsStateWithLifecycle()
+                    val auditDay by entry.savedStateHandle.getStateFlow<String?>("effects_audit_day", null)
+                        .collectAsStateWithLifecycle()
+                    MealPlanScreen(viewModel = viewModel, openQuickAdd = openQuickAdd,
+                        auditDate = auditDay, onAuditDateOpened = { entry.savedStateHandle["effects_audit_day"] = null },
+                        onQuickAddOpened = { entry.savedStateHandle["dashboard_quick_add"] = false },
+                        onLightenRecipe = openRecipeLightening,
+                        onEffects = { navController.navigate("effects") { launchSingleTop = true } },
+                        onShopping = { navController.navigate(Screen.Shopping.route) { launchSingleTop = true } })
+                }
             }
             composable(Screen.Documents.route) {
-                DocumentsScreen(viewModel = viewModel, onNavigateHome = {
-                    keyboard?.hide()
-                    navController.navigate(Screen.Dashboard.route) {
-                        popUpTo(navController.graph.findStartDestination().id)
-                        launchSingleTop = true
-                    }
-                })
+                TropicalSectionTheme(TropicalSection.RECIPES) {
+                    DocumentsScreen(viewModel = viewModel, onNavigateHome = {
+                        keyboard?.hide()
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(navController.graph.findStartDestination().id)
+                            launchSingleTop = true
+                        }
+                    })
+                }
             }
             composable(Screen.AiCoach.route) { entry ->
-                val fromMealPlan = navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route
-                val recipeDraft by entry.savedStateHandle.getStateFlow("recipe_lightening_draft", "")
-                    .collectAsStateWithLifecycle()
-                val fromSport = navController.previousBackStackEntry?.destination?.route == Screen.Sport.route
-                val strengthDraft by entry.savedStateHandle.getStateFlow("strength_progression_draft", "")
-                    .collectAsStateWithLifecycle()
-                AiCoachScreen(viewModel = viewModel,
-                    initialDraft = strengthDraft.ifBlank { recipeDraft },
-                    onInitialDraftConsumed = {
-                        entry.savedStateHandle["recipe_lightening_draft"] = ""
-                        entry.savedStateHandle["strength_progression_draft"] = ""
-                    },
-                    onBackToSport = if (fromSport) ({ navigatePrimaryTab(Screen.Sport) }) else null,
-                    onBackToMealPlan = if (fromMealPlan) ({ navigatePrimaryTab(Screen.MealPlan) }) else null,
-                    onEffects = { navController.navigate("effects") })
+                TropicalSectionTheme(TropicalSection.PROFILE) {
+                    val fromMealPlan = navController.previousBackStackEntry?.destination?.route == Screen.MealPlan.route
+                    val recipeDraft by entry.savedStateHandle.getStateFlow("recipe_lightening_draft", "")
+                        .collectAsStateWithLifecycle()
+                    val fromSport = navController.previousBackStackEntry?.destination?.route == Screen.Sport.route
+                    val strengthDraft by entry.savedStateHandle.getStateFlow("strength_progression_draft", "")
+                        .collectAsStateWithLifecycle()
+                    AiCoachScreen(viewModel = viewModel,
+                        initialDraft = strengthDraft.ifBlank { recipeDraft },
+                        onInitialDraftConsumed = {
+                            entry.savedStateHandle["recipe_lightening_draft"] = ""
+                            entry.savedStateHandle["strength_progression_draft"] = ""
+                        },
+                        onBackToSport = if (fromSport) ({ navigatePrimaryTab(Screen.Sport) }) else null,
+                        onBackToMealPlan = if (fromMealPlan) ({ navigatePrimaryTab(Screen.MealPlan) }) else null,
+                        onEffects = { navController.navigate("effects") })
+                }
             }
             composable("recipe_import") {
-                RecipesScreen(viewModel = viewModel, openImportOnLaunch = true,
-                    onLightenRecipe = openRecipeLightening, onNavigateHome = {
-                    keyboard?.hide()
-                    navController.navigate(Screen.Dashboard.route) {
-                        popUpTo(navController.graph.findStartDestination().id)
-                        launchSingleTop = true
-                    }
-                })
+                TropicalSectionTheme(TropicalSection.RECIPES) {
+                    RecipesScreen(viewModel = viewModel, openImportOnLaunch = true,
+                        onLightenRecipe = openRecipeLightening, onNavigateHome = {
+                        keyboard?.hide()
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(navController.graph.findStartDestination().id)
+                            launchSingleTop = true
+                        }
+                    })
+                }
             }
             composable(Screen.Recipes.route) {
-                RecipesScreen(viewModel = viewModel,
-                    onLightenRecipe = openRecipeLightening, onNavigateHome = {
-                    keyboard?.hide()
-                    navController.navigate(Screen.Dashboard.route) {
-                        popUpTo(navController.graph.findStartDestination().id)
-                        launchSingleTop = true
-                    }
-                })
+                TropicalSectionTheme(TropicalSection.RECIPES) {
+                    RecipesScreen(viewModel = viewModel,
+                        onLightenRecipe = openRecipeLightening, onNavigateHome = {
+                        keyboard?.hide()
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(navController.graph.findStartDestination().id)
+                            launchSingleTop = true
+                        }
+                    })
+                }
             }
             composable(Screen.Shopping.route) {
-                ShoppingScreen(viewModel = viewModel, onBack = {
-                    if (navController.currentDestination?.route == Screen.Shopping.route &&
-                        !navController.popBackStack()) {
-                        navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
-                    }
-                })
+                TropicalSectionTheme(TropicalSection.MEAL_PLAN) {
+                    ShoppingScreen(viewModel = viewModel, onBack = {
+                        if (navController.currentDestination?.route == Screen.Shopping.route &&
+                            !navController.popBackStack()) {
+                            navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
+                        }
+                    })
+                }
             }
             composable(Screen.Profile.route) {
-                ProfileScreen(
-                    viewModel = viewModel,
-                    onNavigateToMeasurements = { navController.navigate("measurements") },
-                    onNavigateToAiCoach = { navController.navigate(Screen.AiCoach.route) },
-                    onNavigateToEffects = { navController.navigate("effects") }
-                )
+                TropicalSectionTheme(TropicalSection.PROFILE) {
+                    ProfileScreen(
+                        viewModel = viewModel,
+                        onNavigateToMeasurements = { navController.navigate("measurements") },
+                        onNavigateToAiCoach = { navController.navigate(Screen.AiCoach.route) },
+                        onNavigateToEffects = { navController.navigate("effects") }
+                    )
+                }
             }
             composable("sport") {
-                SportsScreen(viewModel, onBack = { navController.popBackStack() }, onAskProgressionAi = { draft ->
-                    keyboard?.hide()
-                    navController.navigate(Screen.AiCoach.route) { launchSingleTop = true }
-                    navController.currentBackStackEntry?.savedStateHandle?.set("strength_progression_draft", draft)
-                })
+                TropicalSectionTheme(TropicalSection.SPORT) {
+                    SportsScreen(viewModel, onBack = { navController.popBackStack() }, onAskProgressionAi = { draft ->
+                        keyboard?.hide()
+                        navController.navigate(Screen.AiCoach.route) { launchSingleTop = true }
+                        navController.currentBackStackEntry?.savedStateHandle?.set("strength_progression_draft", draft)
+                    })
+                }
             }
             composable("effects") {
-                EffectsScreen(viewModel, onBack = { navController.popBackStack() }, onProfile = { navController.navigate(Screen.Profile.route) }, onSport = { navController.navigate(Screen.Sport.route) }, onAi = { navController.navigate(Screen.AiCoach.route) }, onMeasurements = { navController.navigate("measurements") }, onPhotos = { navController.navigate("body_photos") },
-                    onOpenMealDay = { day ->
-                        navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
-                        navController.currentBackStackEntry?.savedStateHandle?.set("effects_audit_day", day.toString())
-                    })
+                TropicalSectionTheme(TropicalSection.PROFILE) {
+                    EffectsScreen(viewModel, onBack = { navController.popBackStack() }, onProfile = { navController.navigate(Screen.Profile.route) }, onSport = { navController.navigate(Screen.Sport.route) }, onAi = { navController.navigate(Screen.AiCoach.route) }, onMeasurements = { navController.navigate("measurements") }, onPhotos = { navController.navigate("body_photos") },
+                        onOpenMealDay = { day ->
+                            navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
+                            navController.currentBackStackEntry?.savedStateHandle?.set("effects_audit_day", day.toString())
+                        })
+                }
             }
             composable("body_photos") {
-                ProfileScreen(viewModel = viewModel, initialDetail = "body_photos")
+                TropicalSectionTheme(TropicalSection.PROFILE) {
+                    ProfileScreen(viewModel = viewModel, initialDetail = "body_photos")
+                }
             }
             composable("measurements") {
-                MeasurementsScreen(
-                    viewModel = viewModel,
-                    onBack = { navController.popBackStack() }
-                )
+                TropicalSectionTheme(TropicalSection.PROFILE) {
+                    MeasurementsScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
             composable("product_photo") {
-                ProductScannerScreen(viewModel = viewModel, onBack = { navController.popBackStack() }, initialPhotoMode = true)
+                TropicalSectionTheme(TropicalSection.MEAL_PLAN) {
+                    ProductScannerScreen(viewModel = viewModel, onBack = { navController.popBackStack() }, initialPhotoMode = true)
+                }
             }
             composable("barcode_scanner") {
-                ProductScannerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                TropicalSectionTheme(TropicalSection.MEAL_PLAN) {
+                    ProductScannerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                }
             }
         }
     }

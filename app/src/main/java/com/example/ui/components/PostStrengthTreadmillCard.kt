@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.PostStrengthTreadmill
 import com.example.viewmodel.WorkoutSession
+import com.example.viewmodel.SportsData
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -40,39 +41,67 @@ internal fun treadmillFocus(workout: WorkoutSession): PostStrengthTreadmill.Focu
     }
 }
 
+private val treadmillLowerGroups = setOf(TrainingMapGroup.THIGHS, TrainingMapGroup.GLUTES,
+    TrainingMapGroup.CALVES, TrainingMapGroup.WHOLE_BODY)
+
+internal fun treadmillRecovery(workout: WorkoutSession, history: List<WorkoutSession>, sports: com.example.viewmodel.SportsData):
+    com.example.viewmodel.SportRecoveryAssessment.Result? {
+    val day = runCatching { java.time.LocalDate.parse(workout.date) }.getOrNull() ?: return null
+    // This recommendation is for the session that just finished, not today's recovery applied to an old workout.
+    if (day != java.time.LocalDate.now()) return null
+    val estimate = com.example.viewmodel.SportRecoveryAssessment.estimate(sports, day, history)
+    val latestSleep = sports.daily.filter { it.date == day.toString() && it.sleepMinutes != null }.maxByOrNull { it.readAt }
+    return estimate.takeUnless { it.level == com.example.viewmodel.SportRecoveryAssessment.Level.NO_CLEAR_WARNING && latestSleep?.sleepEstimated != false }
+}
+
+internal fun treadmillGuidedPlan(workout: WorkoutSession, history: List<WorkoutSession>,
+    recovery: com.example.viewmodel.SportRecoveryAssessment.Result?): PostStrengthTreadmill.Plan {
+    val lowerSets = TrainingMapSupport.entries(workout).filterKeys { it in treadmillLowerGroups }.values.sumOf { it.size }
+    return PostStrengthTreadmill.suggestGuided(treadmillFocus(workout), workout, history, recovery, lowerSets)
+}
+
 @Composable
 internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<WorkoutSession>,
-    embedded: Boolean = false, onDismiss: () -> Unit = {}) {
+    embedded: Boolean = false, onDismiss: () -> Unit = {},
+    sportsData: SportsData = SportsData(), videoActions: PostStrengthVideoActions? = null,
+    videoBusy: Boolean = false) {
     val focus = remember(workout) { treadmillFocus(workout) }
-    val films = remember(workout, history) { PostStrengthTreadmillVideo.choicesForSession(workout, history, ::treadmillFocus) }
-    var filmIndex by rememberSaveable(workout.id) { mutableIntStateOf(0) }
-    val video = films[filmIndex % films.size]
     val uriHandler = LocalUriHandler.current
     var videoOpenFailed by remember(workout.id) { mutableStateOf(false) }
-    val suggestedPlan = remember(focus, workout.effort) {
-        PostStrengthTreadmill.suggestGuided(focus, workout.effort)
-    }
+    var selectedFilmId by rememberSaveable(workout.id) { mutableStateOf<String?>(null) }
+    var showFilms by rememberSaveable(workout.id) { mutableStateOf(false) }
+    val recovery = remember(workout, history, sportsData) { treadmillRecovery(workout, history, sportsData) }
+    val suggestedPlan = remember(workout, history, recovery) { treadmillGuidedPlan(workout, history, recovery) }
+    val recoveryCaution = suggestedPlan.variant == PostStrengthTreadmill.Variant.HARD
     var dismissed by rememberSaveable(workout.id) { mutableStateOf(false) }
     var details by rememberSaveable(workout.id) { mutableStateOf(!embedded) }
     var showOther by rememberSaveable(workout.id) { mutableStateOf(false) }
     var manualLimit by rememberSaveable(workout.id) { mutableIntStateOf(0) }
     var editingLimit by rememberSaveable(workout.id) { mutableStateOf(false) }
+    val attendance = sportsData.postStrengthVideos.firstOrNull { it.workoutId == workout.id }
+    val pendingElsewhere = sportsData.postStrengthVideos.any { !it.completed && it.workoutId != workout.id }
     val ownWalk = TreadmillTimer.session?.takeIf { it.workoutId == workout.id }
     val plan = ownWalk?.plan ?: if (manualLimit == 0) suggestedPlan
         else suggestedPlan.withInclineLimit(manualLimit)
+    val films = remember(workout, history, plan, recoveryCaution) {
+        PostStrengthTreadmillVideo.choicesForSession(workout, history, ::treadmillFocus,
+            plan = plan, recoveryCaution = recoveryCaution)
+    }
+    val video = films.firstOrNull { it.id == selectedFilmId } ?: films.firstOrNull()
+    val directCount = films.count { it.isDirectMatch(plan) }
     if (dismissed) return
     val other = TreadmillTimer.session?.takeIf {
         it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
     }
     // Never hide controls for a running or paused walk. Review the recommendation before starting.
-    val expanded = details || ownWalk != null || other != null
+    val expanded = details || ownWalk != null || other != null || attendance != null
     val content: @Composable () -> Unit = {
         Column(if (embedded) Modifier else Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (embedded) "Opcjonalne cardio" else "Marsz na bieżni po siłowym",
                 style = MaterialTheme.typography.titleMedium)
-            Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
+            if (attendance == null) Text(plan.variant.label, modifier = Modifier.testTag("post_strength_treadmill_variant"),
                 style = MaterialTheme.typography.titleSmall)
-            if (embedded && ownWalk == null && other == null) {
+            if (embedded && ownWalk == null && other == null && attendance == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { details = !details }, modifier = Modifier.weight(1f).testTag("post_strength_treadmill_details")) {
                         Text(if (details) "Zwiń cardio" else "Zobacz trening cardio")
@@ -83,42 +112,73 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                     style = MaterialTheme.typography.bodySmall)
             }
             if (expanded) {
-                Text(if (manualLimit > 0) "Limit nie zwiększa sugestii. Maks. w tym marszu: ${plan.maximumIncline}%." else plan.variant.reason,
-                    style = MaterialTheme.typography.bodySmall)
-            if (other != null) {
+                if (attendance == null) {
+                    Text(plan.reason, style = MaterialTheme.typography.bodySmall)
+                    Text("Sugerowany szczyt: ${plan.maximumIncline}% • limit: ${if (manualLimit == 0) 12 else manualLimit}%",
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("post_strength_treadmill_recommended_peak"))
+                }
+            if (attendance != null && videoActions != null) {
+                PostStrengthVideoAttendanceRow(attendance, sportsData, history, videoBusy, videoActions)
+            } else if (other != null) {
                 TextButton(onClick = { showOther = true }) { Text("Wróć do rozpoczętego marszu") }
             } else {
                 if (ownWalk == null) {
+                    TextButton(onClick = { editingLimit = true }, modifier = Modifier.testTag("post_strength_treadmill_limit_edit")) {
+                        Text(if (manualLimit == 0) "Ustaw limit nachylenia" else "Limit nachylenia: $manualLimit%")
+                    }
                     Text("Cardio z trenerem na YouTube", style = MaterialTheme.typography.titleSmall)
-                    Text("${PostStrengthTreadmillVideo.catalogSize} treningów w bibliotece · ${films.size} pasuje do tej sesji",
-                        style = MaterialTheme.typography.bodySmall)
-                    Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
-                    Text(video.cueForPlan(plan), style = MaterialTheme.typography.bodySmall)
-                    Button(
-                        onClick = { videoOpenFailed = runCatching { uriHandler.openUri(video.url) }.isFailure },
-                        modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_video_open"),
-                    ) { Text("Otwórz trening na YouTube") }
-                    TextButton(
-                        onClick = { filmIndex = (filmIndex + 1) % films.size; videoOpenFailed = false },
-                        modifier = Modifier.testTag("post_strength_treadmill_video_next"),
-                    ) { Text("Inny dopasowany trening (${filmIndex % films.size + 1}/${films.size})") }
+                    Text("${PostStrengthTreadmillVideo.catalogSize} filmów w bibliotece • ${films.size} propozycji • $directCount zgodne zakresem i formatem",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("post_strength_treadmill_video_count"))
+                    if (video != null) {
+                        Text(video.title, modifier = Modifier.testTag("post_strength_treadmill_video_title"))
+                        Text(video.fitLabelForPlan(plan), style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.testTag("post_strength_treadmill_video_fit"))
+                        Text(video.cueForPlan(plan), style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            enabled = !videoBusy && !pendingElsewhere,
+                            onClick = {
+                                videoOpenFailed = runCatching { uriHandler.openUri(video.url) }.isFailure
+                                if (!videoOpenFailed) videoActions?.onOpened?.invoke(workout.id, video.id, video.title)
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_video_open"),
+                        ) { Text("Otwórz trening na YouTube") }
+                    } else Text("Brak dobranych filmów przy tych ustawieniach. Skorzystaj z marszu w aplikacji.")
+                    if (films.size > 1) {
+                        TextButton(onClick = { showFilms = !showFilms },
+                            modifier = Modifier.testTag("post_strength_treadmill_video_next")) {
+                            Text(if (showFilms) "Zwiń propozycje" else "Pokaż wszystkie treningi (${films.size})")
+                        }
+                        if (showFilms) {
+                            films.forEach { film ->
+                                OutlinedCard(onClick = {
+                                    selectedFilmId = film.id
+                                    showFilms = false
+                                    videoOpenFailed = false
+                                }, modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_video_choice_${film.id}")) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(film.title, style = MaterialTheme.typography.bodyMedium)
+                                        Text(film.fitLabelForPlan(plan), style = MaterialTheme.typography.labelSmall)
+                                        if (film.id == video?.id) Text("Wybrany", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     TextButton(
                         onClick = { videoOpenFailed = runCatching {
-                            uriHandler.openUri(PostStrengthTreadmillVideo.searchUrl(focus, workout.effort))
+                            uriHandler.openUri(PostStrengthTreadmillVideo.searchUrl(focus, workout.effort, plan = plan, recoveryCaution = recoveryCaution))
                         }.isFailure },
                         modifier = Modifier.testTag("post_strength_treadmill_video_search"),
                     ) { Text("Szukaj więcej podobnych na YouTube") }
-                    Text("Dodatkowe wyniki YouTube sprawdź przed startem. Film i marsz w aplikacji to alternatywy.",
+                    Text("Wyniki wyszukiwania nie są sprawdzone. Film i marsz w aplikacji to alternatywy.",
                         style = MaterialTheme.typography.bodySmall)
+                    if (pendingElsewhere) Text("Dokończ lub anuluj rozpoczęte cardio w Dzisiaj.", style = MaterialTheme.typography.bodySmall)
                     Text("Bieżnię ustawiasz ręcznie.",
                         style = MaterialTheme.typography.bodySmall)
                     if (videoOpenFailed) Text("Nie udało się otworzyć YouTube. Nadal możesz użyć marszu w aplikacji.",
                         style = MaterialTheme.typography.bodySmall)
                     Text("Alternatywa: marsz w aplikacji • 20 min • ${plan.stages.size} etapów",
                         style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = { editingLimit = true }) {
-                        Text(if (manualLimit == 0) "Ustaw limit nachylenia" else "Limit nachylenia: $manualLimit%")
-                    }
                 }
                 TreadmillTimerControls(workout.id, plan, onEnd = { dismissed = true; onDismiss() })
             }
@@ -130,7 +190,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
     if (showOther) TreadmillTimerDialog { showOther = false }
     if (editingLimit && ownWalk == null) {
         val limits = PostStrengthTreadmill.inclineLimits
-        var pending by rememberSaveable(workout.id) { mutableIntStateOf(manualLimit.coerceIn(limits)) }
+        var pending by rememberSaveable(workout.id) { mutableIntStateOf(if (manualLimit == 0) limits.last else manualLimit.coerceIn(limits)) }
         AlertDialog(
             onDismissRequest = { editingLimit = false },
             title = { Text("Limit nachylenia podczas marszu") },

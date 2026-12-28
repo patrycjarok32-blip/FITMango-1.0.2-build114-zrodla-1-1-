@@ -45,6 +45,7 @@ fun MojaDietaAiTheme(darkTheme: Boolean = false, dynamicColor: Boolean = false, 
         inverseSurface = if (light) Color(0xFF243E30) else Color(0xFFF5F6F1),
         inverseOnSurface = if (light) Color.White else Color(0xFF243E30),
         error = if (light) Color(0xFFB3261E) else Color(0xFFFF8C95))
+        .withTropicalAccent(tropicalAccent(TropicalSection.DASHBOARD, light), light)
     SideEffect {
         context.findActivity()?.let { activity ->
             val barStyle = if (light) SystemBarStyle.light(0xFFF7F6EF.toInt(), 0xFFF7F6EF.toInt())

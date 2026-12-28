@@ -212,30 +212,44 @@ class WorkoutModeCardTest {
         compose.onNodeWithTag("workout_saved_map_toggle").assertExists()
         compose.runOnIdle { check(session.effort == 0) }
         compose.onNodeWithText("Zobacz ostatni trening: PULL").assertDoesNotExist()
-        compose.onNodeWithText("Spokojny marsz").assertExists()
+        val focus = com.example.ui.components.treadmillFocus(session)
+        val plan = com.example.ui.components.treadmillGuidedPlan(session, listOf(session), null)
+        check(focus == com.example.viewmodel.PostStrengthTreadmill.Focus.UPPER)
+        check(plan.maximumIncline > 1) // Unrated, known light upper-body session is not forced flat.
+        val choices = com.example.viewmodel.PostStrengthTreadmillVideo.choicesForSession(session,
+            listOf(session), { com.example.ui.components.treadmillFocus(it) }, plan = plan, recoveryCaution = false)
+        check(choices.size > 6)
+        fun stageLine(stage: com.example.viewmodel.PostStrengthTreadmill.Stage) =
+            "${stage.name} · ${stage.minutes} min · ${stage.speed} km/h · ${stage.incline}"
+        compose.onNodeWithTag("post_strength_treadmill_variant").assertTextEquals(plan.variant.label)
         compose.onNodeWithTag("post_strength_treadmill_control").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_video_open").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_details").performScrollTo().performClick()
-        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
+        val hill = plan.stages.maxBy { it.incline.removeSuffix("%").toInt() }
+        compose.onNodeWithText(stageLine(hill)).assertExists()
         compose.onNodeWithText("Rozpocznij marsz").assertExists()
-        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min · marsz i odpoczynek (Sunny • Brittany)")
+        compose.onNodeWithTag("post_strength_treadmill_recommended_peak").assertTextEquals("Sugerowany szczyt: ${plan.maximumIncline}% • limit: 12%")
+        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals(choices.first().title)
         compose.onNodeWithTag("post_strength_treadmill_video_open").performScrollTo().performClick()
-        compose.runOnIdle { check(opened == listOf("https://www.youtube.com/watch?v=Br1cFpHWIRM")) }
+        compose.runOnIdle { check(opened == listOf(choices.first().url)) }
         compose.onNodeWithTag("post_strength_treadmill_video_next").performScrollTo().performClick()
-        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals("20 min + schłodzenie · marsz z trenerką (TreadChic)")
+        val seventh = choices[6]
+        compose.onNodeWithTag("post_strength_treadmill_video_choice_${seventh.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("post_strength_treadmill_video_title").assertTextEquals(seventh.title)
         compose.onNodeWithTag("post_strength_treadmill_video_open").performScrollTo().performClick()
-        compose.runOnIdle { check(opened.last() == "https://www.youtube.com/watch?v=odFf2WLrO9I") }
+        compose.runOnIdle { check(opened.last() == seventh.url && opened.first() != opened.last()) }
         compose.onNodeWithTag("post_strength_treadmill_video_search").performScrollTo().performClick()
         compose.runOnIdle { check(opened.last().startsWith("https://www.youtube.com/results?search_query=")) }
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
-        compose.onNodeWithText("Ustaw limit nachylenia").performScrollTo().performClick()
-        compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
+        compose.onNodeWithTag("post_strength_treadmill_limit_edit").performScrollTo().performClick()
+        compose.onNodeWithTag("treadmill_incline_limit").performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         compose.onNodeWithText("Użyj limitu").performClick()
-        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
-        compose.onNodeWithText("Limit nie zwiększa sugestii. Maks. w tym marszu: 1%.").assertExists()
-        compose.onNodeWithText("Limit nachylenia: 12%").performScrollTo().performClick()
+        compose.onNodeWithText(stageLine(plan.withInclineLimit(1).stages.first { it.name == hill.name })).assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_recommended_peak").assertTextEquals("Sugerowany szczyt: 1% • limit: 1%")
+        compose.onNodeWithText("Limit nachylenia: 1%").performScrollTo().performClick()
         compose.onNodeWithText("Użyj sugestii").performClick()
-        compose.onNodeWithText("Pierwszy marsz · 4 min · 2–2,5 km/h · 1%").assertExists()
+        compose.onNodeWithText(stageLine(hill)).assertExists()
+        compose.onNodeWithTag("post_strength_treadmill_recommended_peak").assertTextEquals("Sugerowany szczyt: ${plan.maximumIncline}% • limit: 12%")
         compose.onNodeWithTag("post_strength_treadmill_timer").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_details").performScrollTo().performClick()
         compose.onNodeWithTag("post_strength_treadmill_control").assertDoesNotExist()

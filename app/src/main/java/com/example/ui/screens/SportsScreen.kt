@@ -110,6 +110,13 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showDuplicates by rememberSaveable { mutableStateOf(false) }
     fun saved() { feedback++; viewModel.usability.changed() }
+    val videoActions = PostStrengthVideoActions(
+        onOpened = { workoutId, videoId, title -> sports.openedPostStrengthVideo(workoutId, videoId, title) { saved() } },
+        onConfirmed = { id -> sports.confirmPostStrengthVideo(id) { saved() } },
+        onCancel = { id -> sports.cancelPostStrengthVideo(id) { saved() } },
+        onLink = { key, record -> sports.linkRecordedActivity(key, record) { saved() } },
+        onUnlink = { key -> sports.unlinkRecordedActivity(key) { saved() } },
+    )
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         sports.refresh { viewModel.usability.changed() }
     }
@@ -159,6 +166,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     onAdjustSession = { id, exercise, edit, onCommitted ->
                         sports.adjustWorkout(id, exercise, edit) { onCommitted(); saved() }
                     },
+                    videoActions = videoActions,
                 )
             }
         }
@@ -386,7 +394,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 },
                 onUnlinkActivity = { key -> sports.unlinkRecordedActivity(key) { saved() } },
                 onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } },
-                onRefresh = { sports.refresh { viewModel.usability.changed() } })
+                onRefresh = { sports.refresh { viewModel.usability.changed() } }, videoActions = videoActions)
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
             FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
@@ -405,6 +413,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             Text("Historia aktywności", style = MaterialTheme.typography.titleLarge)
             Text("Zapisane treningi i synchronizacja z Health Connect.",
                 style = MaterialTheme.typography.bodySmall)
+            PostStrengthVideoAttendanceList(data, workouts, today, busy, videoActions, history = true)
         }
         if (activitySection == "recovery" || activitySection == "achievements" || activitySection == "history") item {
             TextButton(onClick = { activitySection = "progress" }) { Text("← Wróć do postępów") }
@@ -905,7 +914,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         onSaveExerciseLoads = { exercise, loads, onSaved -> sports.saveExerciseLoads(exercise, loads) { onSaved(); saved() } },
                         onAdjustSession = { id, exercise, edit, onCommitted ->
                             sports.adjustWorkout(id, exercise, edit) { onCommitted(); saved() }
-                        })
+                        }, videoActions = videoActions)
                 }
             }
         }
