@@ -49,6 +49,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     }
     val restOnly = summary.isRestDay && summary.sessions.isEmpty() && active == null
     val latestStrength = remember(today, workouts) { SportTodaySupport.latestCompletedStrength(today, workouts) }
+    val readiness = remember(today, data, workouts) { SportRecoveryAssessment.estimate(data, today, workouts) }
     var cardioWorkoutId by rememberSaveable(today.toString()) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().testTag("sport5_today_dashboard"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,6 +131,10 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }
                 }
             }
+        }
+        // One compact link to the existing recovery section, no duplicate full card.
+        TextButton(onClick = onRecovery, modifier = Modifier.fillMaxWidth().testTag("sport_today_readiness")) {
+            Text("Regeneracja: ${readiness.recommendation.label}")
         }
         // Optional preparation for the next pending session; never a scheduled/logged activity.
         if (active == null && next != null) SportWarmupGuide(next.plan, busy)

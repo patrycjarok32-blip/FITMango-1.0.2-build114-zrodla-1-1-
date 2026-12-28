@@ -50,8 +50,16 @@ internal fun treadmillRecovery(workout: WorkoutSession, history: List<WorkoutSes
     // This recommendation is for the session that just finished, not today's recovery applied to an old workout.
     if (day != java.time.LocalDate.now()) return null
     val estimate = com.example.viewmodel.SportRecoveryAssessment.estimate(sports, day, history)
-    val latestSleep = sports.daily.filter { it.date == day.toString() && it.sleepMinutes != null }.maxByOrNull { it.readAt }
-    return estimate.takeUnless { it.level == com.example.viewmodel.SportRecoveryAssessment.Level.NO_CLEAR_WARNING && latestSleep?.sleepEstimated != false }
+    // An incomplete step/sleep/training comparison must not be treated as evidence
+    // of full recovery when choosing the treadmill incline.
+    return when (estimate.recommendation) {
+        com.example.viewmodel.SportRecoveryAssessment.Recommendation.UNKNOWN ->
+            estimate.copy(level = com.example.viewmodel.SportRecoveryAssessment.Level.LIMITED)
+        com.example.viewmodel.SportRecoveryAssessment.Recommendation.LIGHT,
+        com.example.viewmodel.SportRecoveryAssessment.Recommendation.REST ->
+            estimate.copy(level = com.example.viewmodel.SportRecoveryAssessment.Level.CAUTION)
+        com.example.viewmodel.SportRecoveryAssessment.Recommendation.NORMAL -> estimate
+    }
 }
 
 internal fun treadmillGuidedPlan(workout: WorkoutSession, history: List<WorkoutSession>,

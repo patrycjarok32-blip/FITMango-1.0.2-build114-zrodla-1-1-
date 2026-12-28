@@ -66,4 +66,97 @@ class SportRecoveryAssessmentTest {
         assertEquals(3, r.activeDays)
         assertEquals(SportRecoveryAssessment.Level.CAUTION, r.level)
     }
+
+    private fun daily(usualSteps: Long = 8000, latestSteps: Long = usualSteps, sleep: Long = 480,
+        todaySteps: Long = 1200): List<ActivityDay> = (0L..14L).map { offset ->
+        ActivityDay(today.minusDays(offset).toString(),
+            steps = when { offset == 0L -> todaySteps; offset in 1L..3L -> latestSteps; else -> usualSteps },
+            sleepMinutes = sleep, readAt = now.toEpochMilli())
+    }
+    private fun recorded(offset: Long, minutes: Long, id: String = "run-$offset",
+        startHour: Int = 9, activity: Int = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING): SportSession {
+        val start = today.minusDays(offset).atTime(startHour, 0).toInstant(ZoneOffset.UTC)
+        return SportSession(id, "Trening", start.toString(), start.plusSeconds(minutes * 60).toString(), "Health Connect",
+            activityType = activity)
+    }
+
+    @Test fun completeComparableReadsAllowNormalTrainingButPartialTodayStepsDoNotChangeTrend() {
+        val data = SportsData(daily = daily(todaySteps = 25000), updated = now.toEpochMilli(),
+            history = listOf(recorded(9, 40), recorded(12, 40), recorded(3, 40), recorded(6, 40)))
+        val r = evaluate(data)
+        assertEquals(SportRecoveryAssessment.Recommendation.NORMAL, r.recommendation)
+        assertTrue(r.stepsEvidence.contains("średnio 8000"))
+        assertTrue(r.stepsEvidence.contains("dziś: 25000 (niepełny dzień)"))
+        assertFalse(r.stepsEvidence.contains("więcej niż zwykle"))
+        assertEquals(r.recommendation, evaluate(data.copy(daily = daily(todaySteps = 100))).recommendation)
+    }
+
+    @Test fun repeatedHigherStepsWithTrainingAndShorterSleepSuggestRest() {
+        val data = SportsData(daily = daily(latestSteps = 12000, sleep = 390), updated = now.toEpochMilli(),
+            history = listOf(recorded(1, 45), recorded(2, 45), recorded(9, 45), recorded(12, 45)))
+        val r = evaluate(data)
+        assertEquals(SportRecoveryAssessment.Recommendation.REST, r.recommendation)
+        assertEquals(SportRecoveryAssessment.Level.CAUTION, r.level)
+        assertTrue(r.stepsEvidence.contains("więcej niż zwykle"))
+        assertTrue(r.cautionReason!!.contains("kroków"))
+    }
+
+    @Test fun sameHigherStepCountsWithoutTrainingDoNotMeanRest() {
+        val r = evaluate(SportsData(daily = daily(latestSteps = 14000), updated = now.toEpochMilli(),
+            history = listOf(recorded(1, 30, activity = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_WALKING),
+                recorded(2, 30, activity = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_WALKING))))
+        assertEquals(SportRecoveryAssessment.Recommendation.NORMAL, r.recommendation)
+        assertTrue(r.stepsEvidence.contains("więcej niż zwykle"))
+    }
+
+    @Test fun unusuallyHighTrainingTimeWithGoodSleepSuggestsLighterOptionNotAutomaticRest() {
+        val data = SportsData(daily = daily(), updated = now.toEpochMilli(),
+            history = listOf(recorded(9, 35), recorded(12, 35), recorded(1, 70), recorded(4, 70)))
+        val r = evaluate(data)
+        assertEquals(SportRecoveryAssessment.Recommendation.LIGHT, r.recommendation)
+        assertTrue(r.trainingEvidence.contains("140 min"))
+        assertTrue(r.trainingEvidence.contains("70 min"))
+    }
+
+    @Test fun missingOrZeroStepsAndStaleTrainingReadDoNotIndicateReadiness() {
+        val rows = daily().map { if (it.date >= today.minusDays(7).toString()) it.copy(steps = 0L) else it }
+        val missing = evaluate(SportsData(daily = rows, updated = now.toEpochMilli()))
+        assertEquals(SportRecoveryAssessment.Recommendation.UNKNOWN, missing.recommendation)
+        assertTrue(missing.stepsEvidence.contains("0/7"))
+        val stale = evaluate(SportsData(daily = daily(), updated = now.minusSeconds(86400).toEpochMilli()))
+        assertEquals(SportRecoveryAssessment.Recommendation.UNKNOWN, stale.recommendation)
+        val estimated = evaluate(SportsData(daily = daily().map { it.copy(sleepEstimated = true) }, updated = now.toEpochMilli()))
+        assertEquals(SportRecoveryAssessment.Recommendation.UNKNOWN, estimated.recommendation)
+    }
+
+    @Test fun trainingComparisonDeduplicatesOverlapsAndExcludesFutureAndUnfinishedPlans() {
+        val record = recorded(1, 60)
+        val overlap = recorded(1, 60, id = "another-kind",
+            activity = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE)
+        val data = SportsData(daily = daily(), updated = now.toEpochMilli(),
+            history = listOf(record, record, overlap, recorded(-1, 60)),
+            plans = listOf(SportPlan(today.minusDays(2).toString(), "PULL", false)))
+        val r = evaluate(data)
+        assertTrue(r.trainingEvidence.contains("60 min (1 dni)"))
+        assertFalse(r.trainingEvidence.contains("120 min"))
+    }
+
+    @Test fun futureReadAndNewestMissingReadingCannotProducePositiveResult() {
+        val rows = daily().filterNot { it.date == today.toString() } + listOf(
+            ActivityDay(today.toString(), steps = 1000, sleepMinutes = 480, readAt = now.minusSeconds(10).toEpochMilli()),
+            ActivityDay(today.toString(), steps = 1000, sleepMinutes = null, readAt = now.toEpochMilli()),
+            ActivityDay(today.toString(), steps = 1000, sleepMinutes = 480, readAt = now.plusSeconds(60).toEpochMilli()))
+        val r = evaluate(SportsData(daily = rows, updated = now.toEpochMilli()))
+        assertEquals(SportRecoveryAssessment.Recommendation.UNKNOWN, r.recommendation)
+        assertTrue(r.sleepEvidence.contains("Brak snu dziś"))
+    }
+
+    @Test fun highStepsAlreadyTodayCanReinforceRecordedTrainingAndPoorSleep() {
+        val data = SportsData(daily = daily(sleep = 390, todaySteps = 16000), updated = now.toEpochMilli(),
+            history = listOf(recorded(0, 45), recorded(1, 45), recorded(9, 45), recorded(12, 45)))
+        val r = evaluate(data)
+        assertEquals(SportRecoveryAssessment.Recommendation.REST, r.recommendation)
+        assertTrue(r.stepsEvidence.contains("dziś już ponad typową pełną dobę"))
+        assertTrue(r.cautionReason!!.contains("kroków"))
+    }
 }

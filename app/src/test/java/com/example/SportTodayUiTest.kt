@@ -263,4 +263,26 @@ class SportTodayUiTest {
         compose.onNodeWithText("Wróć do treningu").performClick()
         compose.runOnIdle { assertEquals(active, resumed); assertEquals(false, started) }
     }
+
+    @Test fun todayOffersAutomaticRecoveryAndDetailsWithoutManualCheckin() {
+        val date = java.time.LocalDate.now()
+        val now = java.time.Instant.now().toEpochMilli()
+        val data = SportsData(daily = listOf(ActivityDay(date.toString(), steps = 3000,
+            sleepMinutes = 300, readAt = now)), updated = now)
+        val details = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (details.value) com.example.ui.components.RecoveryCard(data, date)
+                else SportTodayDashboard(date, data, emptyList(), 3000L, {}, {}, { details.value = true }, {})
+            }
+        } }
+        compose.onNodeWithTag("sport_today_readiness").performScrollTo().assertExists()
+        compose.onNodeWithText("Regeneracja: Rozważ odpoczynek").assertExists()
+        compose.onNodeWithTag("sport_today_readiness").performClick()
+        compose.onNodeWithTag("readiness_recommendation").assertExists()
+        compose.onNodeWithTag("readiness_details").performScrollTo().performClick()
+        compose.onNodeWithTag("readiness_steps_evidence").assertExists()
+        compose.onNodeWithTag("readiness_training_evidence").assertExists()
+        compose.onNodeWithText("Dodaj / popraw samopoczucie", substring = true).assertDoesNotExist()
+    }
 }

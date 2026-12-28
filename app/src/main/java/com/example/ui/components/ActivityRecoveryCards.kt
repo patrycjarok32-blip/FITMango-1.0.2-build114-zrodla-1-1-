@@ -45,6 +45,7 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
     var evidenceExpanded by rememberSaveable(today.toString()) { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport_readiness")) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Szacunek gotowości do treningu", com.example.ui.theme.WaterAccent)
+        Text(readiness.recommendation.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("readiness_recommendation"))
         Text(readiness.message)
         Text(readiness.cautionReason ?: readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { evidenceExpanded = !evidenceExpanded }, modifier = Modifier.testTag("readiness_details")) {
@@ -53,6 +54,9 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
         if (evidenceExpanded) {
             if (readiness.cautionReason != null) Text(readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
             Text(readiness.activityEvidence, style = MaterialTheme.typography.bodySmall)
+            Text(readiness.trainingEvidence, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("readiness_training_evidence"))
+            Text(readiness.stepsEvidence, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("readiness_steps_evidence"))
+            Text("Porównanie 7 pełnych dni z poprzednimi 7; sygnały orientacyjne, nie automatyczna zmiana planu.", style = MaterialTheme.typography.labelSmall)
             Text("Ostatni odczyt: ${sportTime(readiness.readAt)} • szacunek, nie ocena samopoczucia ani diagnoza.", style = MaterialTheme.typography.labelSmall)
         }
     } }
