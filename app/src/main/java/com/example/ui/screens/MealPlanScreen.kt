@@ -117,9 +117,11 @@ private class PlannerRecipeCatalog(val entries: List<RecipeFilterSupport.Indexed
 @Composable
 fun MealPlanScreen(viewModel: DietaViewModel, openQuickAdd: Boolean = false,
     onQuickAddOpened: () -> Unit = {}, onShopping: (() -> Unit)? = null,
-    onLightenRecipe: ((String) -> Unit)? = null, onEffects: (() -> Unit)? = null) {
+    onLightenRecipe: ((String) -> Unit)? = null, onEffects: (() -> Unit)? = null,
+    auditDate: String? = null, onAuditDateOpened: () -> Unit = {}) {
     val sportPlanner: com.example.viewmodel.SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened, onLightenRecipe, onEffects)
+    MealPlanScreen(viewModel, sportPlanner, onShopping, openQuickAdd, onQuickAddOpened, onLightenRecipe, onEffects,
+        auditDate, onAuditDateOpened)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -132,6 +134,8 @@ internal fun MealPlanScreen(
     onQuickAddOpened: () -> Unit = {},
     onLightenRecipe: ((String) -> Unit)? = null,
     onEffects: (() -> Unit)? = null,
+    auditDate: String? = null,
+    onAuditDateOpened: () -> Unit = {},
 ) {
     val mealPlans by viewModel.mealPlans.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
@@ -158,6 +162,14 @@ internal fun MealPlanScreen(
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val today = java.time.LocalDate.parse(currentDate)
     var selectedDayName by rememberSaveable(currentDate) { mutableStateOf(today.toString()) }
+    LaunchedEffect(auditDate) {
+        if (auditDate != null) {
+            runCatching { java.time.LocalDate.parse(auditDate) }.getOrNull()?.let { day ->
+                if (day <= today) selectedDayName = day.toString()
+            }
+            onAuditDateOpened()
+        }
+    }
     val selectedDate = MealPlannerSupport.dateForDay(selectedDayName, today) ?: today
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val reductionPhases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())

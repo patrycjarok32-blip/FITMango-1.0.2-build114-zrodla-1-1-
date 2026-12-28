@@ -3279,7 +3279,7 @@ class DietaViewModel internal constructor(
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 EffectsSupport.save(getApplication<Application>(), settings.copy(
                     lastAdjustment = if (old.targetCalories != calories) date else settings.lastAdjustment,
-                    goalChanged = if (old.goal != goal) date else settings.goalChanged))
+                    goalChanged = if (old.goal != goal) date else settings.goalChanged, reviewCheckpoint = null))
             }
         }
         usability.changed()
@@ -3403,13 +3403,55 @@ class DietaViewModel internal constructor(
             try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.example.data.PersonalDataGate.mutex.withLock {
                     val latest = EffectsSupport.read(getApplication<Application>())
-                    EffectsSupport.save(getApplication<Application>(), settings.copy(lastAdjustment = latest.lastAdjustment, goalChanged = latest.goalChanged))
+                    EffectsSupport.save(getApplication<Application>(), settings.copy(lastAdjustment = latest.lastAdjustment, goalChanged = latest.goalChanged,
+                        targetWeightKg = latest.targetWeightKg, reviewCheckpoint = latest.reviewCheckpoint))
                 }
             }; usability.changed(); onResult(null) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { onResult("Nie udało się zapisać ustawień analizy.") }
         }
     }
+    /** Only the descriptive weight goal changes; never the user's energy goal or nutrition records. */
+    fun saveEffectsTargetWeight(target: Double?, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                com.example.data.PersonalDataGate.mutex.withLock {
+                    val profile = repository.userProfile.first()
+                    require(EffectsGoalJourneySupport.validTarget(target, profile)) { "Sprawdź ustawiony wzrost i cel wagi." }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val current = EffectsSupport.read(getApplication<Application>())
+                        EffectsSupport.save(getApplication<Application>(), current.copy(targetWeightKg = target,
+                            reviewCheckpoint = current.reviewCheckpoint.takeIf { current.targetWeightKg == target }))
+                    }
+                }
+                usability.changed(); onResult(null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(e.message ?: "Nie udało się zapisać celu wagi.") }
+        }
+    }
+
+    fun saveEffectsReviewStep(step: EffectsReviewStep, expected: EffectsSettings, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                com.example.data.PersonalDataGate.mutex.withLock {
+                    val today = java.time.LocalDate.now()
+                    require(dietBreaks.read().none { today in it }) { "Ocena jest wstrzymana na czas przerwy." }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val current = EffectsSupport.read(getApplication<Application>())
+                        require(current.goalChanged == expected.goalChanged && current.lastAdjustment == expected.lastAdjustment &&
+                            current.targetWeightKg == expected.targetWeightKg && current.reviewCheckpoint == expected.reviewCheckpoint) {
+                            "Plan zmienił się. Odśwież analizę."
+                        }
+                        EffectsSupport.save(getApplication<Application>(), current.copy(
+                            reviewCheckpoint = EffectsReviewCheckpoint(today.toString(), step)))
+                    }
+                }
+                usability.changed(); onResult(null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(e.message ?: "Nie udało się zapisać kroku.") }
+        }
+    }
+
     fun setEffectsGoal(goal: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
             try { require(goal in listOf("Redukcja", "Utrzymanie", "Budowanie masy", "Rekompozycja"))
@@ -3418,7 +3460,7 @@ class DietaViewModel internal constructor(
                     if (current.goal != goal) {
                         val settings = EffectsSupport.read(getApplication<Application>())
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            EffectsSupport.save(getApplication<Application>(), settings.copy(goalChanged = java.time.LocalDate.now().toString()))
+                            EffectsSupport.save(getApplication<Application>(), settings.copy(goalChanged = java.time.LocalDate.now().toString(), reviewCheckpoint = null))
                         }
                         try { repository.saveUserProfile(current.copy(goal = goal)) }
                         catch (e: Exception) { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { EffectsSupport.save(getApplication<Application>(), settings) }; throw e }
@@ -3443,7 +3485,7 @@ class DietaViewModel internal constructor(
                 val target = expectedCalories + delta
                 require(target in 1500..15000 && target >= current.targetProtein * 4 + current.targetFat * 9)
                 val carbs = ((target - current.targetProtein * 4 - current.targetFat * 9) / 4).coerceAtLeast(0)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { EffectsSupport.save(getApplication<Application>(), settings.copy(lastAdjustment = java.time.LocalDate.now().toString())) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { EffectsSupport.save(getApplication<Application>(), settings.copy(lastAdjustment = java.time.LocalDate.now().toString(), reviewCheckpoint = null)) }
                 try { repository.saveUserProfile(current.copy(targetCalories = target, targetCarbs = carbs)) }
                 catch (e: Exception) { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { EffectsSupport.save(getApplication<Application>(), settings) }; throw e }
             }; usability.changed(); onResult(null) }
@@ -3529,7 +3571,8 @@ class DietaViewModel internal constructor(
                         oldEnergy != EnergyCalculatorSupport.encode(settings)
                     val nextEffects = if (changed) effects.copy(
                         goalChanged = if (draft.goal == "Rekompozycja" && current?.goal == draft.goal) effects.goalChanged else date,
-                        lastAdjustment = if (current?.targetCalories != plan.calories || (draft.goal == "Rekompozycja" && changed)) date else effects.lastAdjustment) else effects
+                        lastAdjustment = if (current?.targetCalories != plan.calories || (draft.goal == "Rekompozycja" && changed)) date else effects.lastAdjustment,
+                        reviewCheckpoint = null) else effects
                     try {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             check(prefs.edit().putString(EnergyCalculatorSupport.KEY, EnergyCalculatorSupport.encode(settings))

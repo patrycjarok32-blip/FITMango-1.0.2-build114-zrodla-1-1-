@@ -336,7 +336,10 @@ fun MainNavigation(viewModel: DietaViewModel) {
             composable(Screen.MealPlan.route) { entry ->
                 val openQuickAdd by entry.savedStateHandle.getStateFlow("dashboard_quick_add", false)
                     .collectAsStateWithLifecycle()
+                val auditDay by entry.savedStateHandle.getStateFlow<String?>("effects_audit_day", null)
+                    .collectAsStateWithLifecycle()
                 MealPlanScreen(viewModel = viewModel, openQuickAdd = openQuickAdd,
+                    auditDate = auditDay, onAuditDateOpened = { entry.savedStateHandle["effects_audit_day"] = null },
                     onQuickAddOpened = { entry.savedStateHandle["dashboard_quick_add"] = false },
                     onLightenRecipe = openRecipeLightening,
                     onEffects = { navController.navigate("effects") { launchSingleTop = true } },
@@ -412,7 +415,11 @@ fun MainNavigation(viewModel: DietaViewModel) {
                 })
             }
             composable("effects") {
-                EffectsScreen(viewModel, onBack = { navController.popBackStack() }, onProfile = { navController.navigate(Screen.Profile.route) }, onSport = { navController.navigate(Screen.Sport.route) }, onAi = { navController.navigate(Screen.AiCoach.route) }, onMeasurements = { navController.navigate("measurements") }, onPhotos = { navController.navigate("body_photos") })
+                EffectsScreen(viewModel, onBack = { navController.popBackStack() }, onProfile = { navController.navigate(Screen.Profile.route) }, onSport = { navController.navigate(Screen.Sport.route) }, onAi = { navController.navigate(Screen.AiCoach.route) }, onMeasurements = { navController.navigate("measurements") }, onPhotos = { navController.navigate("body_photos") },
+                    onOpenMealDay = { day ->
+                        navController.navigate(Screen.MealPlan.route) { launchSingleTop = true }
+                        navController.currentBackStackEntry?.savedStateHandle?.set("effects_audit_day", day.toString())
+                    })
             }
             composable("body_photos") {
                 ProfileScreen(viewModel = viewModel, initialDetail = "body_photos")

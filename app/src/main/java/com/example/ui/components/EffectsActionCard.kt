@@ -13,19 +13,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.EffectsActionSupport
+import com.example.viewmodel.EffectsCalorieAuditSupport
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Replaces the earlier weekly guidance block, not an additional dashboard. */
 @Composable
-internal fun EffectsActionCard(result: EffectsActionSupport.Result, modifier: Modifier = Modifier) {
+internal fun EffectsActionCard(result: EffectsActionSupport.Result, modifier: Modifier = Modifier,
+    calorieAudit: EffectsCalorieAuditSupport.Result? = null, actionOverride: String? = null,
+    goalJourney: (@Composable () -> Unit)? = null, exportControl: (@Composable () -> Unit)? = null,
+    onOpenMealDay: ((java.time.LocalDate) -> Unit)? = null) {
     val current = result.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     MangoCard(modifier.fillMaxWidth().testTag("effects_weekly_guidance")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Analiza efektów • raport tygodniowy", style = MaterialTheme.typography.titleMedium)
-            Text(result.action, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("effects_action"))
+            Text(actionOverride ?: result.action, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("effects_action"))
             Text(result.evidence, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("effects_evidence"))
             result.recoveryReason?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("effects_recovery_evidence"))
@@ -42,12 +46,17 @@ internal fun EffectsActionCard(result: EffectsActionSupport.Result, modifier: Mo
                     }.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
                 }
             }
+            goalJourney?.invoke()
             if (current != null || result.prior != null) {
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("effects_action_details")) {
                     Text(if (expanded) "Zwiń dane" else "Na czym opiera się ocena?")
                 }
                 if (expanded) {
-                    current?.let { WindowEvidence(it) }
+                    current?.let { w ->
+                        val matchingAudit = calorieAudit?.takeIf { it.from == w.from && it.through == w.through }
+                        WindowEvidence(w, showUnpairedGoalDiff = matchingAudit == null)
+                        matchingAudit?.let { EffectsCalorieAuditDetails(it, onOpenMealDay) }
+                    }
                     result.prior?.let { previous ->
                         Text("Poprzedni etap przed Diet Break", style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.testTag("effects_previous_stage"))
@@ -70,16 +79,17 @@ internal fun EffectsActionCard(result: EffectsActionSupport.Result, modifier: Mo
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
+            exportControl?.invoke()
         }
     }
 }
 
 @Composable
-private fun WindowEvidence(w: EffectsActionSupport.Window) {
+private fun WindowEvidence(w: EffectsActionSupport.Window, showUnpairedGoalDiff: Boolean) {
     Text("Zapis jedzenia: ${kcal(w.meanKcal)} (średnia z dodatnich zatwierdzonych dni). Cel z ostatniego zapisu: ${kcal(w.savedGoal?.toDouble())}.",
         style = MaterialTheme.typography.bodySmall)
     Text("Pełne zatwierdzone zapisy: ${kcal(w.preciseMeanKcal)} • białko: ${w.meanProtein?.roundToInt()?.let { "$it g/dzień" } ?: "brak danych"}.", style = MaterialTheme.typography.bodySmall)
-    w.meanGoalDifference?.let { Text("Średnia różnica od zapisanego celu: ${diff(it, "kcal/dzień", 0)}. To nie wyliczony deficyt.", style = MaterialTheme.typography.bodySmall) }
+    if (showUnpairedGoalDiff) w.meanGoalDifference?.let { Text("Średnia różnica od zapisanego celu: ${diff(it, "kcal/dzień", 0)}. To nie wyliczony deficyt.", style = MaterialTheme.typography.bodySmall) }
     Text("Zatwierdzone: ${w.approvedDays}/${w.calendarDays}; brak posiłków: ${w.missingFoodDays}; bez aktualnego zatwierdzenia: ${w.unapprovedDays}; szacunki lub niepełne wartości: ${w.estimatedDays}. Brak danych nie oznacza zera.",
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("effects_food_audit"))
     if (w.estimatedPortions.isNotEmpty()) Text("Oznaczone szacunki porcji: ${dates(w.estimatedPortions)}.",

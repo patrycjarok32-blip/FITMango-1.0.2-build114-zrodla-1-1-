@@ -185,7 +185,7 @@ fun WeightTrendChart(points: List<WeightPoint>) {
 }
 
 @Composable
-fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -> Unit, onSport: () -> Unit = {}, onAi: () -> Unit = {}, onMeasurements: () -> Unit = {}, onPhotos: () -> Unit = {}) {
+fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -> Unit, onSport: () -> Unit = {}, onAi: () -> Unit = {}, onMeasurements: () -> Unit = {}, onPhotos: () -> Unit = {}, onOpenMealDay: ((LocalDate) -> Unit)? = null) {
     val context = LocalContext.current
     val motion = progressMotionEnabled()
     val weights by viewModel.weightLogs.collectAsStateWithLifecycle()
@@ -212,7 +212,6 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var feedback by remember { mutableIntStateOf(0) }
-    var adjustment by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showGoalPicker by rememberSaveable { mutableStateOf(false) }
     val settings by produceState(EffectsSettings(), revision) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { EffectsSupport.read(context) }.getOrDefault(EffectsSettings()) } }
     val sportsViewModel: SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -235,6 +234,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
     val healthEnergy by viewModel.healthConnect.weeklyEnergy.energy.collectAsStateWithLifecycle()
     val diaryMeals by viewModel.mealPlans.collectAsStateWithLifecycle()
     val diaryIngredients by viewModel.recipeIngredients.collectAsStateWithLifecycle()
+    val auditRecipes by viewModel.recipes.collectAsStateWithLifecycle()
     val actionReport by produceState<EffectsActionSupport.Result?>(null, today, weights, measurements,
         scaleMeasurements, days, confirmations, profile, sports, workouts, settings, dietBreaks,
         phases, healthEnergy, diaryMeals, diaryIngredients) {
@@ -243,6 +243,13 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
             EffectsActionSupport.build(today, ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements),
                 measurements, days, confirmations, profile, sports, workouts, settings, dietBreaks,
                 phases, healthEnergy, diaryMeals, diaryIngredients)
+        }
+    }
+    val calorieAudit by produceState<EffectsCalorieAuditSupport.Result?>(null, actionReport, days, confirmations,
+        diaryMeals, diaryIngredients, auditRecipes, dietPaused) {
+        value = null
+        if (!dietPaused) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            EffectsCalorieAuditSupport.build(actionReport?.current, days, confirmations, diaryMeals, diaryIngredients, auditRecipes)
         }
     }
     var low by rememberSaveable { mutableStateOf("") }; var high by rememberSaveable { mutableStateOf("") }
@@ -287,7 +294,22 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         actionReport?.let { guidance ->
             // Don't briefly show outdated results when a diet break begins.
             if (dietPaused == (guidance.finding == EffectsActionSupport.Finding.PAUSED))
-                item(key = "weekly_effects_action") { EffectsActionCard(guidance) }
+                item(key = "weekly_effects_action") {
+                    val journey = remember(guidance, settings, profile, today, calorieAudit) {
+                        EffectsGoalJourneySupport.build(guidance, settings, profile, today, calorieAudit)
+                    }
+                    EffectsActionCard(guidance, calorieAudit = calorieAudit, actionOverride = journey.step?.instruction, onOpenMealDay = onOpenMealDay,
+                        goalJourney = {
+                            EffectsGoalJourney(journey, profile, busy,
+                                onTarget = { target -> busy = true; viewModel.saveEffectsTargetWeight(target, ::completed) },
+                                onCheckpoint = { step -> busy = true; viewModel.saveEffectsReviewStep(step, settings, ::completed) },
+                                onProfile = onProfile)
+                        }, exportControl = {
+                            DietitianExportControl(today, range, ScaleMeasurementsSupport.withScaleWeights(weights, scaleMeasurements),
+                                measurements, days, confirmations, sports, workouts, dietBreaks, phases, settings, healthEnergy,
+                                diaryMeals, diaryIngredients)
+                        })
+                }
         }
         profile?.takeIf { it.goal == "Rekompozycja" && !dietPaused }?.let { currentProfile ->
             item(key = "recomposition_report") { RecompositionCard(recomposition, currentProfile, onProfile, onMeasurements, onSport) }
@@ -620,11 +642,7 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
                 Text("Cel jedzenia: ${profile?.targetCalories ?: "brak danych"} kcal. Średnia ze wszystkich zatwierdzonych dni (także zaakceptowanych szacunków): ${r.meanCalories?.toInt() ?: "brak danych"} kcal; białko: ${r.meanProtein?.toInt() ?: "brak danych"} g.")
                 Text(EnergyCalculatorSupport.base(profile, energySettings)?.explanation ?: "Uzupełnij poprawny Profil; indywidualne cele ustaw ręcznie.", style = MaterialTheme.typography.bodySmall)
                 r.referenceIntake?.let { Text("Przy stabilnym trendzie średnia spożycia wyniosła ${it.toInt()} kcal. To punkt odniesienia z zapisów, nie pomiar Twojego metabolizmu.") }
-                Text(r.reasons)
-                r.proposedDelta?.let { delta ->
-                    val target = profile?.targetCalories ?: 0
-                    Button(enabled = !busy, onClick = { adjustment = target to delta }, modifier = Modifier.testTag("effects_review_adjustment")) { Text("Rozważ: $target → ${target + delta} kcal") }
-                }
+                Text("Jedna aktualna wskazówka i termin kolejnej oceny są na górze w Analizie efektów. Zmianę celu kalorii, jeśli uzgodniona, ustawiasz w Profilu.", style = MaterialTheme.typography.bodySmall)
                 }
             } }
             item { CollapsibleMangoCard("Podsumowanie wybranego okresu", "effects_week") { Text(r.weeklyText) } }
@@ -650,10 +668,6 @@ fun EffectsScreen(viewModel: DietaViewModel, onBack: () -> Unit, onProfile: () -
         } }
 
     }
-    adjustment?.takeIf { !dietPaused }?.let { (target, delta) -> AlertDialog(onDismissRequest = { if (!busy) adjustment = null }, title = { Text("Zatwierdzić korektę?") },
-        text = { Text("Cel: $target → ${target + delta} kcal. Białko i tłuszcze zachowujemy; węglowodany dopasujemy do nowego celu. Kolejna propozycja pojawi się najwcześniej po 21 dniach nowych obserwacji.") },
-        confirmButton = { TextButton(enabled = !busy, onClick = { busy = true; viewModel.applyEffectsAdjustment(target, delta, range) { completed(it); if (it == null) adjustment = null } }) { Text("Zatwierdź") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { adjustment = null }) { Text("Odrzuć") } }) }
 }
 
 @Composable

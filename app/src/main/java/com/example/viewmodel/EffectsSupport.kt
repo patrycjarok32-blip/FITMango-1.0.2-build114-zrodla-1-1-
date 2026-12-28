@@ -9,7 +9,8 @@ import kotlin.math.abs
 
 data class WellbeingDay(val date: String, val hunger: Int, val energy: Int, val sleepHours: Double?)
 data class EffectsSettings(val low: Double? = null, val high: Double? = null, val wellbeing: List<WellbeingDay> = emptyList(),
-    val lastAdjustment: String? = null, val goalChanged: String? = null, val reductionPlan: ReductionPlan? = null, val cycleStarts: List<String> = emptyList())
+    val lastAdjustment: String? = null, val goalChanged: String? = null, val reductionPlan: ReductionPlan? = null, val cycleStarts: List<String> = emptyList(),
+    val targetWeightKg: Double? = null, val reviewCheckpoint: EffectsReviewCheckpoint? = null)
 data class WeightPoint(val date: String, val kg: Double)
 data class EffectsReport(val points: List<WeightPoint>, val trendKgWeek: Double?, val completeDays: Int, val confirmedDays: Int,
     val partialDays: Int, val loggedDays: Int, val periodDays: Int, val meanCalories: Double?, val meanProtein: Double?,
@@ -21,6 +22,8 @@ object EffectsSupport {
     const val KEY = "effects_v1"
     fun encode(s: EffectsSettings): String = JSONObject().put("low", s.low ?: JSONObject.NULL).put("high", s.high ?: JSONObject.NULL)
         .put("cycleStarts", JSONArray(s.cycleStarts))
+        .put("targetWeightKg", s.targetWeightKg ?: JSONObject.NULL)
+        .put("reviewCheckpoint", s.reviewCheckpoint?.let { JSONObject().put("date", it.date).put("step", it.step.name) } ?: JSONObject.NULL)
         .put("reductionPlan", s.reductionPlan?.let { plan ->
             JSONObject().put("start", plan.start).put("stages", JSONArray().also { a -> plan.stages.forEach {
                 a.put(JSONObject().put("calories", it.calories).put("weeks", it.weeks))
@@ -40,7 +43,11 @@ object EffectsSupport {
                 ReductionPlan(p.getString("start"), (0 until stages.length()).map { i ->
                     val stage = stages.getJSONObject(i); ReductionStage(stage.getInt("calories"), stage.getInt("weeks"))
                 })
-            }, (j.optJSONArray("cycleStarts") ?: JSONArray()).let { c -> (0 until c.length()).map { c.getString(it) } })
+            }, (j.optJSONArray("cycleStarts") ?: JSONArray()).let { c -> (0 until c.length()).map { c.getString(it) } },
+            if (j.isNull("targetWeightKg")) null else j.getDouble("targetWeightKg"),
+            j.optJSONObject("reviewCheckpoint")?.let { EffectsReviewCheckpoint(it.getString("date"), EffectsReviewStep.valueOf(it.getString("step"))) })
+        require(result.targetWeightKg == null || result.targetWeightKg.isFinite() && result.targetWeightKg in 30.0..400.0)
+        result.reviewCheckpoint?.let { LocalDate.parse(it.date) }
         require(result.cycleStarts.size <= 120 && result.cycleStarts.distinct().size == result.cycleStarts.size)
         result.cycleStarts.forEach { LocalDate.parse(it) }
         require((result.low == null && result.high == null) || (result.low != null && result.high != null && result.low.isFinite() && result.high.isFinite() && result.low in 30.0..400.0 && result.high > result.low && result.high <= 400))
