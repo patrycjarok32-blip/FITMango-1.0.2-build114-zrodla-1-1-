@@ -85,8 +85,9 @@ class EffectsCalorieAuditSupportTest {
         val r = build(days, meals = listOf(meal(1, 0, recipeId = 99), meal(2, 1, recipeId = 99)), recipes = listOf(recipe))
         assertEquals(listOf(start), r.rows.map { it.date })
         assertTrue(EffectsCalorieAuditSupport.Issue.UNRESOLVED_QUANTITY in r.rows.single().kinds)
-        assertTrue(r.rows.single().portionDetails.single().contains("oliwa"))
-        assertFalse(r.rows.single().portionDetails.single().contains("sól"))
+        // The shared ingredient parser title-cases display names. Assert the exact
+        // displayed hint, including that the seasoning is not present.
+        assertEquals("Danie 1 – w aktualnych składnikach sprawdź ilość: Oliwa", r.rows.single().portionDetails.single())
         assertEquals(27, r.comparison!!.days)
     }
 
