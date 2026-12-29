@@ -40,7 +40,8 @@ data class OFFNutriments(
     @Json(name = "energy-kcal_100g") val energyKcal100g: Float? = null,
     @Json(name = "proteins_100g") val proteins100g: Float? = null,
     @Json(name = "carbohydrates_100g") val carbohydrates100g: Float? = null,
-    @Json(name = "fat_100g") val fat100g: Float? = null
+    @Json(name = "fat_100g") val fat100g: Float? = null,
+    @Json(name = "fiber_100g") val fiber100g: Float? = null
 )
 
 interface OpenFoodFactsApiService {
@@ -130,6 +131,7 @@ internal object OpenFoodFactsMoshiAdapters {
         var proteins100g: Float? = null
         var carbohydrates100g: Float? = null
         var fat100g: Float? = null
+        var fiber100g: Float? = null
 
         reader.beginObject()
         while (reader.hasNext()) {
@@ -146,6 +148,7 @@ internal object OpenFoodFactsMoshiAdapters {
                 "proteins_100g" -> proteins100g = readFlexibleFloat(reader)
                 "carbohydrates_100g" -> carbohydrates100g = readFlexibleFloat(reader)
                 "fat_100g" -> fat100g = readFlexibleFloat(reader)
+                "fiber_100g" -> fiber100g = readFlexibleFloat(reader)?.takeIf { it <= 100f }
                 else -> reader.skipValue()
             }
         }
@@ -157,7 +160,8 @@ internal object OpenFoodFactsMoshiAdapters {
             energyKcal100g = resolvedKcal,
             proteins100g = proteins100g,
             carbohydrates100g = carbohydrates100g,
-            fat100g = fat100g
+            fat100g = fat100g,
+            fiber100g = fiber100g
         )
     }
 

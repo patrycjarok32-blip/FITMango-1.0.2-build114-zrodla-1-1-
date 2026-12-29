@@ -59,6 +59,8 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
             Text("Porównanie 7 pełnych dni z poprzednimi 7; sygnały orientacyjne, nie automatyczna zmiana planu.", style = MaterialTheme.typography.labelSmall)
             Text("Ostatni odczyt: ${sportTime(readiness.readAt)} • szacunek, nie ocena samopoczucia ani diagnoza.", style = MaterialTheme.typography.labelSmall)
         }
+        HorizontalDivider()
+        MuscleRecoveryMap(data, today, workouts)
     } }
     MangoCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Sen", com.example.ui.theme.WaterAccent)

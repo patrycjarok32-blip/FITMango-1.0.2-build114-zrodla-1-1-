@@ -207,6 +207,20 @@ object SportRecoveryAssessment {
     }
     fun lighterWeek(data: SportsData, today: LocalDate, workouts: List<WorkoutSession> = emptyList(),
         now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): LighterWeek? {
+        // An objective repeated loss of reps under comparable conditions only becomes a
+        // deload suggestion when the recorded context also indicates strain or low recovery.
+        val declines = StrengthPerformanceTrend.declines(data, today, workouts, now, zone)
+        if (declines.isNotEmpty()) {
+            val recovery = estimate(data, today, workouts, now, zone)
+            val supported = declines.firstOrNull {
+                recovery.level == Level.CAUTION || it.recentHighEffort
+            }
+            if (supported != null) {
+                val context = recovery.cautionReason
+                    ?: "W dwóch ostatnich sesjach zapisano duży wysiłek lub mały zapas powtórzeń."
+                return LighterWeek("Powtarzalnie słabszy wynik z 4 porównywalnych sesji. ${supported.evidence} $context")
+            }
+        }
         val nights = nights(data.copy(daily = data.daily.filter { it.readAt == 0L || it.readAt <= now.toEpochMilli() }), today)
         val short = nights.count { it.sleepMinutes!! < 360L }
         val recentShort = nights.any { it.date >= today.minusDays(1).toString() && it.sleepMinutes!! < 360L }

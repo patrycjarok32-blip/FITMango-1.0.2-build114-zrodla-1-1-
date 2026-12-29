@@ -28,7 +28,8 @@ data class SubstituteCandidate(
     val defaultQuantity: Float = 100f,
     val defaultUnit: String = "g",
     val aiReason: String = "",
-    val source: SubstituteOptionMode = SubstituteOptionMode.OPEN_FOOD_FACTS
+    val source: SubstituteOptionMode = SubstituteOptionMode.OPEN_FOOD_FACTS,
+    val fiberPer100g: Float? = null
 ) {
     fun nutritionForQuantity(quantityGramsOrMl: Float): ScaledMealNutrition {
         val ratio = (quantityGramsOrMl.coerceAtLeast(0f)) / 100f
@@ -309,7 +310,8 @@ object IngredientSubstitutionSupport {
             carbsPer100g = nutriments?.carbohydrates100g,
             fatPer100g = nutriments?.fat100g,
             defaultUnit = defaultUnit,
-            source = source
+            source = source,
+            fiberPer100g = nutriments?.fiber100g
         )
     }
 

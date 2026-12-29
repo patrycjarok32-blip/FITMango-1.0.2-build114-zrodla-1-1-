@@ -940,6 +940,14 @@ internal fun MealPlanScreen(
                                             style = MaterialTheme.typography.bodySmall)
                                 } else Text("Wybierz przepisy z bazy lub wygeneruj plan na dzień.", modifier = Modifier.testTag("daily_nutrition_summary"),
                                     style = MaterialTheme.typography.bodySmall)
+                                // Read current saved meal/ingredient data only; historical diary
+                                // snapshots must not be recalculated from later recipe edits.
+                                if (selectedDate == today && selectedBreak == null) {
+                                    com.example.ui.components.DailyDietQualityAssistant(
+                                        date = today, meals = dayMeals, recipes = recipes,
+                                        ingredients = recipeIngredients, targetProtein = profile?.targetProtein,
+                                        paused = false)
+                                }
                             }
                         }
 

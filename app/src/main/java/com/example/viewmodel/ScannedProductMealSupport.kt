@@ -13,7 +13,8 @@ object ScannedProductMealSupport {
         val nutrition = product.nutritionForQuantity(quantity)
         val incomplete = listOf(product.proteinPer100g, product.carbsPer100g, product.fatPer100g).any { it == null }
         return RecipeEntity(title = product.name.trim(), description = "Porcje: 1\n$origin. Ilość: $quantity $unit." +
-            if (incomplete) "\nNiepełne makro w bazie produktu — zera dla brakujących danych nie są potwierdzonymi wartościami." else "",
+            (if (incomplete) "\nNiepełne makro w bazie produktu — zera dla brakujących danych nie są potwierdzonymi wartościami." else "") +
+            MealFiberSupport.scannedMarker(product, unit),
             ingredients = "${product.name.trim()} — ${MealPlannerSupport.formatQuantityNumber(quantity)} $unit",
             instructions = if (label) "Produkt gotowy do spożycia. Wartości z etykiety." else "Produkt gotowy do spożycia. Kod: ${product.barcode}.", calories = nutrition.calories ?: 0,
             protein = nutrition.protein ?: 0, carbs = nutrition.carbs ?: 0, fat = nutrition.fat ?: 0,
