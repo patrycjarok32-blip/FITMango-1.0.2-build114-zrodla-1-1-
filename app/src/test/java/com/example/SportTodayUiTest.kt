@@ -42,6 +42,7 @@ class SportTodayUiTest {
                 }
             }
         }
+        compose.onNodeWithTag("mango_strength_art").assertIsDisplayed()
         compose.onAllNodesWithTag("sport5_start").assertCountEquals(1)
         compose.onNodeWithTag("sport7_add").assertDoesNotExist()
         compose.onNodeWithText("Dodaj sesję", substring = true).assertDoesNotExist()
@@ -57,7 +58,7 @@ class SportTodayUiTest {
         compose.runOnIdle { assertEquals("stretch", opened) }
     }
 
-    @Test fun plannedRestShowsLeafInsteadOfEmptyCompletion() {
+    @Test fun plannedRestShowsMascotInsteadOfEmptyCompletion() {
         val today = LocalDate.parse("2026-12-04")
         compose.setContent {
             MojaDietaAiTheme {
@@ -68,6 +69,8 @@ class SportTodayUiTest {
             }
         }
         compose.onNodeWithTag("sport_rest_day_art").assertExists()
+        compose.onNodeWithTag("mango_rest_day_art").assertExists()
+        compose.onNodeWithTag("mango_strength_art").assertDoesNotExist()
         compose.onNodeWithText("Dziś regeneracja").assertExists()
         compose.onNodeWithTag("sport_today_completion").assertDoesNotExist()
         compose.onNodeWithText("Sesje z planu: 0 / 0").assertDoesNotExist()

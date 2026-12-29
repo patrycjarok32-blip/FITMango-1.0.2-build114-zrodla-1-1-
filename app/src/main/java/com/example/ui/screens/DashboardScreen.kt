@@ -901,7 +901,7 @@ private fun Home3Dashboard(
         "tree".takeIf { layout[HomeDashboardOption.MASCOT] })
     val tileContent: @Composable (String, Modifier) -> Unit = { id, modifier ->
         when (id) {
-            "balance" -> HomeMetricTile("Bilans dnia", com.example.R.drawable.fit_clay_meal,
+            "balance" -> HomeMetricTile("Bilans dnia", com.example.R.drawable.fit_mango_3d_meals,
                 modifier.testTag("home3_calorie_summary")) {
                 if (dietPaused) {
                     Text("Cele kalorii i makro są wstrzymane", style = MaterialTheme.typography.bodySmall)
@@ -943,7 +943,7 @@ private fun Home3Dashboard(
                     modifier = Modifier.heightIn(min = 48.dp).testTag("home3_add_water"),
                     contentPadding = PaddingValues(0.dp)) { Text("+250 ml wody") }
             }
-            "activity" -> HomeMetricTile("Aktywność", com.example.R.drawable.sport_clay_strength,
+            "activity" -> HomeMetricTile("Aktywność", com.example.R.drawable.fit_mango_3d_strength,
                 modifier.testTag("home3_activity_tile"), onOpen = onSport) {
                 val steps = activity.steps?.takeIf { it >= 0 }
                 Text(steps?.let { "${HealthConnectSupport.formatStepsDisplay(it)} kroków" } ?: "Brak danych o krokach",
@@ -957,7 +957,7 @@ private fun Home3Dashboard(
                     Text("Otwórz trening", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            "recovery" -> HomeMetricTile("Regeneracja", com.example.R.drawable.fit_clay_sleep,
+            "recovery" -> HomeMetricTile("Regeneracja", com.example.R.drawable.fit_mango_3d_recovery,
                 modifier.testTag("home3_recovery_tile"), onOpen = onRecoveryDetails) {
                 Text(HealthConnectSupport.formatSleepDurationDisplay(activity.sleepMinutes),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

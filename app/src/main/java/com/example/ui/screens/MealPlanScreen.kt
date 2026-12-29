@@ -678,7 +678,7 @@ internal fun MealPlanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FitMangoAssetIcon(com.example.R.drawable.fit_icon_calendar, modifier = Modifier.size(30.dp))
+                        FitMangoAssetIcon(com.example.R.drawable.fit_mango_3d_meals, modifier = Modifier.size(36.dp).testTag("mango_meals_art"))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Jadłospis", fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)

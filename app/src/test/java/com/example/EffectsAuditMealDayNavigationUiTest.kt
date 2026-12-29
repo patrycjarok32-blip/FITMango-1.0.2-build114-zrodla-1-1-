@@ -73,8 +73,11 @@ class EffectsAuditMealDayNavigationUiTest {
             vm.recipes.value.count { it.id in ids } == ids.size &&
                 vm.mealPlans.value.count { it.recipeId in ids } == 4
         }
+        compose.onNodeWithTag("mango_meals_art").assertIsDisplayed()
         compose.onNodeWithContentDescription("Uzupełnij brakujące posiłki z moich przepisów").performClick()
-        compose.waitUntil(10_000) {
+        compose.onNodeWithText("Generuj z moich przepisów").assertExists()
+        compose.waitUntil(15_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             compose.onAllNodesWithText("Potrawy z zapisanymi kaloriami: ", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }

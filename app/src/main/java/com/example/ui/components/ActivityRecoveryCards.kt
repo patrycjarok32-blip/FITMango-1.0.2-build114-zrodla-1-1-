@@ -6,6 +6,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import com.example.viewmodel.*
@@ -44,7 +45,10 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
     val readiness = remember(data, today, workouts) { SportRecoveryAssessment.estimate(data, today, workouts) }
     var evidenceExpanded by rememberSaveable(today.toString()) { mutableStateOf(false) }
     MangoCard(Modifier.fillMaxWidth().testTag("sport_readiness")) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        SportHeading(androidx.compose.material.icons.Icons.Outlined.Bedtime, "Szacunek gotowości do treningu", com.example.ui.theme.WaterAccent)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FitMangoAssetIcon(com.example.R.drawable.fit_mango_3d_recovery, modifier = Modifier.size(32.dp).testTag("mango_recovery_art"))
+            Text("Szacunek gotowości do treningu", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        }
         Text(readiness.recommendation.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("readiness_recommendation"))
         Text(readiness.message)
         Text(readiness.cautionReason ?: readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)

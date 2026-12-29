@@ -6,6 +6,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EffectsSectionArtworkTest {
+    @Test fun threeMangoMascotsAreDistinctPackagedArtworkNotFallbackIcons() {
+        val resources = listOf(R.drawable.fit_mango_3d_strength, R.drawable.fit_mango_3d_meals, R.drawable.fit_mango_3d_recovery)
+        assertEquals(3, resources.toSet().size)
+        resources.forEach { assertEquals(it, fitMangoDecorativeResource(it)) }
+    }
+
     @Test fun monthlySportPostcardUsesSportMedalNotChefHat() {
         assertEquals(R.drawable.fit_clay_medal, fitMangoDecorativeResource(sectionArtwork("sport_monthly_postcard")))
     }

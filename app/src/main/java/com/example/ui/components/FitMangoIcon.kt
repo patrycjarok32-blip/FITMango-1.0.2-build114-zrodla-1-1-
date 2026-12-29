@@ -125,7 +125,8 @@ internal fun fitMangoDecorativeResource(resource: Int): Int? = when (resource) {
     R.drawable.fit_icon_warning -> null
     R.drawable.fit_clay_walk, R.drawable.fit_clay_sleep, R.drawable.fit_clay_medal,
     R.drawable.fit_ceramic_dashboard, R.drawable.fit_ceramic_meal_plan, R.drawable.fit_ceramic_recipes,
-    R.drawable.fit_ceramic_training, R.drawable.fit_ceramic_profile, R.drawable.fit_mango_medal_mascot -> resource
+    R.drawable.fit_ceramic_training, R.drawable.fit_ceramic_profile, R.drawable.fit_mango_medal_mascot,
+    R.drawable.fit_mango_3d_strength, R.drawable.fit_mango_3d_meals, R.drawable.fit_mango_3d_recovery -> resource
     else -> fitMangoClayResource(resource)
 }
 
@@ -254,7 +255,9 @@ private fun fitMangoLineIcon(resource: Int): ImageVector = when (resource) {
     R.drawable.fit_icon_globe -> Icons.Outlined.Language
     R.drawable.fit_icon_link -> Icons.Outlined.Link
     R.drawable.fit_clay_walk -> Icons.Outlined.DirectionsWalk
-    R.drawable.fit_clay_sleep -> Icons.Outlined.Bedtime
+    R.drawable.fit_clay_sleep, R.drawable.fit_mango_3d_recovery -> Icons.Outlined.Bedtime
+    R.drawable.fit_mango_3d_meals -> Icons.Outlined.RestaurantMenu
+    R.drawable.fit_mango_3d_strength -> Icons.Outlined.FitnessCenter
     R.drawable.fit_ceramic_dashboard -> Icons.Outlined.Home
     R.drawable.fit_ceramic_meal_plan -> Icons.Outlined.CalendarMonth
     R.drawable.fit_ceramic_recipes -> Icons.Outlined.MenuBook

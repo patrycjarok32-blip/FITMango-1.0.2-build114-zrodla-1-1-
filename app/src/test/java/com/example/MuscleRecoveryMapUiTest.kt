@@ -35,6 +35,7 @@ class MuscleRecoveryMapUiTest {
         compose.setContent { MojaDietaAiTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) { RecoveryCard(data, today, listOf(done)) }
         } }
+        compose.onNodeWithTag("mango_recovery_art").assertIsDisplayed()
         compose.onNodeWithTag("muscle_recovery_map").assertExists()
         compose.onNodeWithTag("muscle_recovery_next").assertTextContains("Dół", substring = true)
         compose.onNodeWithTag("muscle_recovery_overlap").assertTextContains("Uda", substring = true)

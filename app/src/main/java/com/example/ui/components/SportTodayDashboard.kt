@@ -56,8 +56,12 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MangoCard(Modifier.fillMaxWidth().testTag("sport_today_next_session")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))),
-                    style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!restOnly) FitMangoAssetIcon(com.example.R.drawable.fit_mango_3d_strength,
+                        modifier = Modifier.size(32.dp).testTag("mango_strength_art"))
+                    Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("pl"))),
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                }
                 if (active != null && activeRow == null) {
                     // A session from another date or outside the day's plan stays resumable.
                     Text("Trening w toku · ${active.title}", style = MaterialTheme.typography.titleSmall)
