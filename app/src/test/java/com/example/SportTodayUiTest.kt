@@ -140,6 +140,24 @@ class SportTodayUiTest {
         compose.runOnIdle { assertEquals(today, selected.value) }
     }
 
+    @Test fun watchReadDisablesOnlyRefreshAndDoesNotBlockStrengthStart() {
+        val date = LocalDate.parse("2026-12-26")
+        val plan = SportPlan(date.toString(), "PUSH", false,
+            listOf(PlannedExercise("Floor press", 3, 10)), sessionId = "push")
+        var started = false
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SportTodayDashboard(date, SportsData(plans = listOf(plan)), emptyList(), null,
+                    {}, {}, {}, {}, busy = false, refreshing = true,
+                    onPrimaryPlan = { _, _ -> started = true }, onRefresh = {})
+            }
+        } }
+        compose.onNodeWithTag("sport_today_watch_refresh").assertIsNotEnabled()
+        compose.onNodeWithText("Odczyt…").assertExists()
+        compose.onNodeWithText("Rozpocznij trening").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(true, started) }
+    }
+
     @Test fun emptyTodayOpensPlanRatherThanManualActivityForm() {
         val date = LocalDate.parse("2026-12-26")
         var openedPlan = false

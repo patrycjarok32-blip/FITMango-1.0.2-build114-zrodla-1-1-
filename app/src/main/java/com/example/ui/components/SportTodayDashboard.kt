@@ -34,10 +34,11 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
     onUnlinkActivity: ((String) -> Unit)? = null,
     onLinkActivity: (String, String) -> Unit = { _, _ -> },
     onRefresh: (() -> Unit)? = null,
-    videoActions: PostStrengthVideoActions? = null) {
+    videoActions: PostStrengthVideoActions? = null,
+    refreshing: Boolean = busy) {
     val summary = remember(today, data, workouts) { SportTodaySupport.build(today, data, workouts) }
     val finishedPlans = summary.sessions.count { it.status == TodaySessionStatus.COMPLETE }
-    val recordedToday = remember(data, today) { ActivityRecoverySupport.daySessions(data, today) }
+    val recordedToday = remember(data.history, today) { ActivityRecoverySupport.daySessions(data, today) }
     val active = summary.activeWorkout
     val next = summary.nextSession
     val activeRow = active?.let { workout ->
@@ -71,7 +72,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                 if (summary.sessions.isEmpty()) {
                     if (!restOnly) Text("Brak zaplanowanej sesji",
                         style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = onPlan, enabled = !busy,
+                    OutlinedButton(onClick = onPlan,
                         modifier = Modifier.fillMaxWidth().then(if (active == null) Modifier.testTag("sport5_start") else Modifier)) {
                         Text("Zobacz plan")
                     }
@@ -163,7 +164,7 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
         // The watch card is the sole measured activity list for today; no duplicate latest
         // record in the sync status and no per-plan link buttons on this overview.
         SportWatchSyncStatus(data, workouts, busy, showLatestRecord = false,
-            onRefresh = onRefresh, onLink = onLinkActivity)
+            onRefresh = onRefresh, onLink = onLinkActivity, refreshing = refreshing)
         if (recordedToday.isNotEmpty()) {
             SportWatchActivities(recordedToday, data, workouts, busy, onUnlinkActivity,
                 compact = true, onLink = onLinkActivity)
@@ -223,9 +224,9 @@ internal fun SportSectionNavigation(selected: String, onSelect: (String) -> Unit
 internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: SportsData, workouts: List<WorkoutSession>,
     onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit) {
     val weekStart = selectedDay.minusDays((selectedDay.dayOfWeek.value - 1).toLong())
-    val dayPlans = data.plans.filter { it.date == selectedDay.toString() }
-    val recordedActivities = ActivityRecoverySupport.daySessions(data, selectedDay)
-    val confirmed = dayPlans.count { PlannedActivityMatching.match(it, data) != null }
+    val dayPlans = remember(data.plans, selectedDay) { data.plans.filter { it.date == selectedDay.toString() } }
+    val recordedActivities = remember(data.history, selectedDay) { ActivityRecoverySupport.daySessions(data, selectedDay) }
+    val confirmed = remember(dayPlans, data) { dayPlans.count { PlannedActivityMatching.match(it, data) != null } }
     val fmt = DateTimeFormatter.ofPattern("dd.MM")
     MangoCard(Modifier.fillMaxWidth().testTag("sport_compact_week")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +245,7 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 (0..6).forEach { offset ->
                     val day = weekStart.plusDays(offset.toLong())
-                    val plans = data.plans.filter { it.date == day.toString() }
+                    val plans = remember(data.plans, day) { data.plans.filter { it.date == day.toString() } }
                     OutlinedCard(onClick = { onSelectDay(day) },
                         colors = CardDefaults.outlinedCardColors(containerColor = if (day == selectedDay)
                             MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),

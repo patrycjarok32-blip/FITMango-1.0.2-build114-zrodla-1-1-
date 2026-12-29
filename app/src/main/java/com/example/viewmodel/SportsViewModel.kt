@@ -30,7 +30,10 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _data = MutableStateFlow(SportsData())
     val data = _data.asStateFlow()
+    // Local edits and watch reads are independent. Only local edits prevent another edit.
     private val _busy = MutableStateFlow(false); val busy = _busy.asStateFlow()
+    private val _refreshing = MutableStateFlow(false); val refreshing = _refreshing.asStateFlow()
+    private val _refreshMessage = MutableStateFlow<String?>(null); val refreshMessage = _refreshMessage.asStateFlow()
     private val _message = MutableStateFlow<String?>(null); val message = _message.asStateFlow()
     private val _workouts = MutableStateFlow<List<WorkoutSession>>(emptyList())
     val workouts = _workouts.asStateFlow()
@@ -119,8 +122,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             if (c.id != challengeId) c else c.copy(workouts = c.workouts.filterNot { it.id == workoutId })
         } }, done)
     private fun loadWorkouts() { viewModelScope.launch(Dispatchers.IO) {
-        runCatching { WorkoutSessionStore.read(getApplication<Application>()) }
-            .onSuccess { _workouts.value = it }
+        runCatching { PersonalDataGate.mutex.withLock {
+            _workouts.value = WorkoutSessionStore.read(getApplication<Application>())
+        } }
             .onFailure { _message.value = "Nie można odczytać zapisanej sesji treningowej." }
     } }
     private fun editWorkout(change: (List<WorkoutSession>) -> List<WorkoutSession>, onSaved: () -> Unit = {}) {
@@ -517,7 +521,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }, onSaved)
     fun refreshIfGranted(onSaved: () -> Unit = {}) {
         viewModelScope.launch {
-            if (_busy.value) return@launch
+            if (_refreshing.value) return@launch
             try {
                 val granted = withContext(Dispatchers.IO) {
                     val cached = SportsSupport.read(getApplication<Application>())
@@ -531,18 +535,29 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun refresh(onSaved: () -> Unit = {}) {
-        if (_busy.value) return
-        _busy.value = true; _message.value = null
+        val manager = HealthConnectManager(getApplication<Application>())
+        refreshWithReaders(manager::readWorkoutHistory, manager::readActivityDays, onSaved)
+    }
+
+    // Readers run off the UI thread and outside the data mutex. The merge takes the
+    // latest persisted snapshot, so starting a session or editing the plan while a
+    // watch read is pending cannot be overwritten by a stale snapshot.
+    internal fun refreshWithReaders(
+        readWorkouts: suspend () -> List<SportSession>,
+        readDays: suspend () -> List<ActivityDay>,
+        onSaved: () -> Unit = {},
+    ) {
+        if (!_refreshing.compareAndSet(false, true)) return
+        _refreshMessage.value = null
         viewModelScope.launch {
             try {
-                val manager = HealthConnectManager(getApplication<Application>())
                 val failures = mutableListOf<String>()
                 suspend fun <T> read(block: suspend () -> T): T? = try { withContext(Dispatchers.IO) { block() } }
                     catch (_: TimeoutCancellationException) { failures.add("Odczyt trwał zbyt długo; zachowano poprzednie dane."); null }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { failures.add(e.message ?: "Odczyt nie powiódł się; zachowano poprzednie dane."); null }
-                val sessions = read { manager.readWorkoutHistory() }
-                val days = read { manager.readActivityDays() }
+                val sessions = read { readWorkouts() }
+                val days = read { readDays() }
                 val autoCount = withContext(Dispatchers.IO) { PersonalDataGate.mutex.withLock {
                     val context = getApplication<Application>()
                     val current = SportsSupport.read(context)
@@ -554,14 +569,14 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     SportsSupport.write(context, value); _data.value = value
                     value.automaticWorkoutLinks.size - current.automaticWorkoutLinks.size
                 } }
-                _message.value = if (autoCount > 0) "Połączono automatycznie: $autoCount. Możesz cofnąć powiązanie na liście aktywności." +
+                _refreshMessage.value = if (autoCount > 0) "Połączono automatycznie: $autoCount. Możesz cofnąć powiązanie na liście aktywności." +
                     (if (failures.isEmpty()) "" else "\n" + failures.distinct().joinToString("\n"))
                     else if (failures.isEmpty()) "Aktywność i sen odświeżone. Brak odczytu nie oznacza braku aktywności." else failures.distinct().joinToString("\n")
                 onSaved()
-            } catch (_: TimeoutCancellationException) { _message.value = "Odczyt treningów trwał zbyt długo. Zachowano historię; spróbuj ponownie." }
+            } catch (_: TimeoutCancellationException) { _refreshMessage.value = "Odczyt treningów trwał zbyt długo. Zachowano historię; spróbuj ponownie." }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { _message.value = e.message ?: "Nie udało się odczytać treningów. Zachowano poprzednią historię." }
-            finally { _busy.value = false }
+            catch (e: Exception) { _refreshMessage.value = e.message ?: "Nie udało się odczytać treningów. Zachowano poprzednią historię." }
+            finally { _refreshing.value = false }
         }
     }
     override fun onCleared() { prefs.unregisterOnSharedPreferenceChangeListener(listener); super.onCleared() }

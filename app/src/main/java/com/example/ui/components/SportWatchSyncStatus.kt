@@ -20,9 +20,13 @@ internal fun SportWatchSyncStatus(
     busy: Boolean,
     showLatestRecord: Boolean = true,
     onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = busy,
     onLink: (String, String) -> Unit,
 ) {
-    val sync = remember(data, workouts) { SportWatchSyncSupport.build(data, workouts) }
+    // Today's card only displays the last read time. Don't sort and match its
+    // entire activity history just to render a timestamp.
+    val sync = if (showLatestRecord) remember(data, workouts) { SportWatchSyncSupport.build(data, workouts) }
+        else remember(data.updated) { SportWatchSync(SportWatchSyncSupport.lastRead(data), null, null, false) }
     val zone = ZoneId.systemDefault()
     val fmt = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm") }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -59,9 +63,9 @@ internal fun SportWatchSyncStatus(
                         onPlayed = { requestedLink = null })
                 }
             }
-            if (onRefresh != null) TextButton(enabled = !busy, onClick = onRefresh,
+            if (onRefresh != null) TextButton(enabled = !busy && !refreshing, onClick = onRefresh,
                 modifier = Modifier.testTag("sport_today_watch_refresh")) {
-                Text(if (busy) "Odczyt…" else "Odśwież")
+                Text(if (refreshing) "Odczyt…" else "Odśwież")
             }
             if (sync.canLink && latest != null) {
                 TextButton(onClick = { pendingId = latest.id }, enabled = !busy,

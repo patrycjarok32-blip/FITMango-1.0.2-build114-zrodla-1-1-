@@ -11,10 +11,12 @@ internal data class SportWatchSync(
 )
 
 internal object SportWatchSyncSupport {
+    // Only updated is assigned when reading exercise sessions succeeds.
+    fun lastRead(data: SportsData, now: Instant = Instant.now()): Instant? =
+        data.updated.takeIf { it > 0L }?.let(Instant::ofEpochMilli)?.takeIf { it <= now }
+
     fun build(data: SportsData, workouts: List<WorkoutSession>, now: Instant = Instant.now()): SportWatchSync {
-        // Only updated is assigned when reading exercise sessions succeeds. healthUpdated is
-        // independent (steps/sleep). Never infer a sync time from the activity's timestamp.
-        val lastRead = data.updated.takeIf { it > 0L }?.let(Instant::ofEpochMilli)?.takeIf { it <= now }
+        val lastRead = lastRead(data, now)
         val imported = data.history.filterNot(ActivityRecoverySupport::manual).filter { record ->
             val start = runCatching { Instant.parse(record.start) }.getOrNull()
             val end = runCatching { Instant.parse(record.end) }.getOrNull()

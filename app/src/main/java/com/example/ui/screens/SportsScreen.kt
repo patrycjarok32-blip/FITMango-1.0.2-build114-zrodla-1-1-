@@ -49,6 +49,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         sports.refreshIfGranted { viewModel.usability.changed() }
     }
     val busy by sports.busy.collectAsStateWithLifecycle()
+    val refreshing by sports.refreshing.collectAsStateWithLifecycle()
+    val refreshMessage by sports.refreshMessage.collectAsStateWithLifecycle()
     val reducedMangoMotion = LocalReducedMangoMotion.current
     val message by sports.message.collectAsStateWithLifecycle()
     val aiBusy by viewModel.effectsAiBusy.collectAsStateWithLifecycle()
@@ -174,25 +176,35 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         return
     }
     val now = remember(data, today) { Instant.now() }
-    val week by produceState(ActivitySummary(0L, 0, 0, 0), data, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.week(data, today, now) } }
+    // Calculate only the analytics needed by the open tab. Opening a local plan
+    // must not launch the full history, calorie report and weekly chart projections.
+    val needsWeekly = activitySection == "achievements" ||
+        (activitySection == "progress" && !showExtras && !showReport)
+    val needsGraphics = activitySection == "history" ||
+        (activitySection == "progress" && showExtendedProgress)
+    val needsReport = activitySection == "progress" && (showReport || showExtendedProgress)
+    val needsHistory = activitySection == "history"
+    val week by produceState(ActivitySummary(0L, 0, 0, 0), data, today, needsWeekly) {
+        if (needsWeekly) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.week(data, today, now) }
+    }
     val progress = ActivityRecoverySupport.progress(data, week)
     val start = SportsSupport.week(today)
-    val graphics by produceState<List<SportGraphicDay>>(emptyList(), data, today) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.days(data, start, now) }
+    val graphics by produceState<List<SportGraphicDay>>(emptyList(), data, today, needsGraphics) {
+        if (needsGraphics) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.days(data, start, now) }
     }
     val dietBreaks by viewModel.dietBreaks.ranges.collectAsStateWithLifecycle(initialValue = emptyList())
     val dietPhases by viewModel.reductionPhases.phases.collectAsStateWithLifecycle(initialValue = emptyList())
     val dietFloor = DietBreak.analysisFloor(dietBreaks, today, dietPhases)
-    val reportNumbers by produceState<SportsReportNumbers?>(null, data, foodDays, confirmations, today, dietFloor) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.report(data, foodDays, confirmations, today, now, analysisFloor = dietFloor) }
+    val reportNumbers by produceState<SportsReportNumbers?>(null, data, foodDays, confirmations, today, dietFloor, needsReport) {
+        if (needsReport) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SportsGraphicsSupport.report(data, foodDays, confirmations, today, now, analysisFloor = dietFloor) }
     }
     // Compare completed weekdays only. Today's partial data is displayed separately.
-    val completed by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start, today.minusDays(1), now) } }
-    val previous by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start.minusWeeks(1), today.minusDays(8), now) } }
-    val visible by produceState<List<SportSession>>(emptyList(), data, today) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.unique(data.history).filter {
+    val completed by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today, needsWeekly) { if (needsWeekly) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start, today.minusDays(1), now) } }
+    val previous by produceState(ActivitySummary(0L, 0, 0, 0), data, start, today, needsWeekly) { if (needsWeekly) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.summary(data, start.minusWeeks(1), today.minusDays(8), now) } }
+    val visible by produceState<List<SportSession>>(emptyList(), data, today, needsHistory) { if (needsHistory) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ActivityRecoverySupport.unique(data.history).filter {
         Instant.parse(it.start).atZone(ZoneId.systemDefault()).toLocalDate() in today.minusDays(29)..today
     }.sortedByDescending { it.start } } }
-    val duplicates by produceState<List<SportSession>>(emptyList(), data) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
+    val duplicates by produceState<List<SportSession>>(emptyList(), data, needsHistory) { if (needsHistory) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
     val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(activitySection, trainingPage, showExtras, showReport) { sectionListState.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp),
@@ -210,6 +222,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
             }
             SuccessFeedback(feedback, "Zapisano")
             message?.let { Text(it, color = GoldAccent) }
+            if (activitySection == "today" || activitySection == "history") refreshMessage?.let { Text(it, color = GoldAccent) }
             permissionError?.let { Text(it, color = ErrorInk) }
 
         }
@@ -394,7 +407,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 },
                 onUnlinkActivity = { key -> sports.unlinkRecordedActivity(key) { saved() } },
                 onLinkActivity = { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } },
-                onRefresh = { sports.refresh { viewModel.usability.changed() } }, videoActions = videoActions)
+                onRefresh = { sports.refresh { viewModel.usability.changed() } }, videoActions = videoActions,
+                refreshing = refreshing)
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
             FreshMangoSportRings(progress.first, progress.second, week.activeDays, ActivityRecoverySupport.unit(data))
@@ -960,7 +974,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         if (activitySection == "recovery") item { StrengthRecoverySuggestion(data, today, onShift = { sports.shiftUpcomingWorkouts(today.toString(), 1) { saved() } }, busy = busy) }
         if (activitySection == "recovery") item { ActivityTodayCard(data, today, current) }
         if (activitySection == "history") item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SportsHistoryControls(busy,
+            SportsHistoryControls(refreshing || busy,
                 onPermissions = { permissionError = null; runCatching { launcher.launch(setOf(
                     HealthPermission.getReadPermission(ExerciseSessionRecord::class), HealthPermission.getReadPermission(DistanceRecord::class),
                     HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class), HealthPermission.getReadPermission(StepsRecord::class),
