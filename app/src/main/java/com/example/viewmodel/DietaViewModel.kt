@@ -79,6 +79,10 @@ class DietaViewModel internal constructor(
     application: Application,
     private val plannerSearchMillis: Long,
     private val plannerRefreshMillis: Long,
+    private val chatGeminiCaller: suspend (String, String) -> Result<String> = { prompt, system ->
+        callGemini(prompt, systemPrompt = system, interactive = true)
+    },
+    private val chatRequestMillis: Long = 45_000L,
 ) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, 7_000L, 2_000L)
 
@@ -190,6 +194,57 @@ class DietaViewModel internal constructor(
 
     private val _isLoadingAi = MutableStateFlow(false)
     val isLoadingAi: StateFlow<Boolean> = _isLoadingAi.asStateFlow()
+    // PDF and recipe imports have their own existing loading flag; do not let
+    // one operation disable or cancel the other when navigating between screens.
+    private val _isChatLoading = MutableStateFlow(false)
+    val isChatLoading = _isChatLoading.asStateFlow()
+    private val _chatRetryPrompt = MutableStateFlow<String?>(null)
+    val chatRetryPrompt = _chatRetryPrompt.asStateFlow()
+    private var chatRequestJob: Job? = null
+    private var currentChatPrompt: String? = null
+
+    fun cancelChatRequest() {
+        val job = chatRequestJob ?: return
+        if (!job.isActive || !_isChatLoading.value) return
+        _chatRetryPrompt.value = currentChatPrompt
+        _chatMessages.value = _chatMessages.value + ChatMessage("assistant", "Przerwano oczekiwanie na odpowiedź.")
+        job.cancel()
+    }
+
+    fun retryChatRequest() {
+        val prompt = _chatRetryPrompt.value ?: return
+        sendChatMessage(prompt)
+    }
+
+    private fun startChatRequest(request: String, operation: suspend () -> List<ChatMessage>) {
+        if (!_isChatLoading.compareAndSet(false, true)) return
+        currentChatPrompt = request
+        _chatRetryPrompt.value = null
+        _chatMessages.value = _chatMessages.value +
+            ChatMessage("user", request.removePrefix("FITMANGO_FULL_ANALYSIS:").trim())
+        chatRequestJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                // Bound the complete chat operation (including context and product lookup).
+                val replies = withTimeoutOrNull(chatRequestMillis) { operation() }
+                coroutineContext.ensureActive()
+                if (replies == null) {
+                    _chatRetryPrompt.value = request
+                    _chatMessages.value = _chatMessages.value + ChatMessage("assistant",
+                        "Mango AI nie odpowiedziało w przewidzianym czasie. Możesz ponowić zapytanie.")
+                } else {
+                    _chatMessages.value = _chatMessages.value + replies
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                _chatRetryPrompt.value = request
+                _chatMessages.value = _chatMessages.value + ChatMessage("assistant",
+                    "Błąd: ${e.message ?: "Nie udało się uzyskać odpowiedzi od AI."}")
+            } finally {
+                currentChatPrompt = null
+                _isChatLoading.value = false
+            }
+        }
+    }
 
     private val _mealPlanError = MutableStateFlow<String?>(null)
     val mealPlanError: StateFlow<String?> = _mealPlanError.asStateFlow()
@@ -225,32 +280,24 @@ class DietaViewModel internal constructor(
     val pdfAnalysisStates: StateFlow<Map<Long, PdfAnalysisState>> = _pdfAnalysisStates.asStateFlow()
 
     fun suggestSavedMealsToday(question: String = "Pomysły na dziś z moich przepisów") {
-        if (_isLoadingAi.value) return
-        _isLoadingAi.value = true
-        _chatMessages.value = _chatMessages.value + ChatMessage("user", question)
-        viewModelScope.launch {
-            try {
-                val today = java.time.LocalDate.now()
-                val available = repository.allRecipes.first()
-                val existing = repository.allMealPlans.first()
-                val profile = repository.userProfile.first()
-                val ingredients = repository.allRecipeIngredients.first()
-                val paused = dietBreaks.read().any { today in it }
-                val hour = java.time.LocalTime.now().hour
-                val preview = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val scope = coroutineContext
-                    MangoMealAdviceSupport.preview(today, hour, available, existing, ingredients, profile, paused,
-                        checkActive = { scope.ensureActive() })
-                }
-                _chatMessages.value = _chatMessages.value + if (preview.meals.isEmpty())
-                    listOf(ChatMessage("assistant", preview.message ?: "Brak dopasowanych propozycji."))
-                else preview.meals.map { meal ->
-                    ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal • ${MealPlannerSupport.formatServingsLabel(meal.servings)}.", meal)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
-                _chatMessages.value = _chatMessages.value + ChatMessage("assistant", e.message ?: "Nie udało się dobrać przepisów.")
-            } finally { _isLoadingAi.value = false }
+        startChatRequest(question) {
+            val today = java.time.LocalDate.now()
+            val available = repository.allRecipes.first()
+            val existing = repository.allMealPlans.first()
+            val profile = repository.userProfile.first()
+            val ingredients = repository.allRecipeIngredients.first()
+            val paused = dietBreaks.read().any { today in it }
+            val hour = java.time.LocalTime.now().hour
+            val preview = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val scope = coroutineContext
+                MangoMealAdviceSupport.preview(today, hour, available, existing, ingredients, profile, paused,
+                    checkActive = { scope.ensureActive() })
+            }
+            if (preview.meals.isEmpty())
+                listOf(ChatMessage("assistant", preview.message ?: "Brak dopasowanych propozycji."))
+            else preview.meals.map { meal ->
+                ChatMessage("assistant", "${meal.mealType}: ${meal.recipeTitle} • ${meal.calories} kcal • ${MealPlannerSupport.formatServingsLabel(meal.servings)}.", meal)
+            }
         }
     }
 
@@ -292,21 +339,19 @@ class DietaViewModel internal constructor(
     }
 
     fun sendChatMessage(prompt: String) {
-        if (prompt.isBlank() || _isLoadingAi.value) return
+        if (prompt.isBlank() || _isChatLoading.value) return
         if (Regex("(?i)(z moich przepisów|z mojej bazy|z zapisanych przepisów|uzupełni.{0,20}jadłospis|uzupełni.{0,20}posiłk|uzupelni.{0,20}jadlospis|zaplanuj.{0,20}posiłk|co.{0,15}zjeść.{0,15}dzisiaj)").containsMatchIn(prompt)) { suggestSavedMealsToday(prompt); return }
-        val currentList = _chatMessages.value.toMutableList()
-        currentList.add(ChatMessage("user", prompt.removePrefix("FITMANGO_FULL_ANALYSIS:").trim()))
-        _chatMessages.value = currentList
-        _isLoadingAi.value = true
-
-        viewModelScope.launch {
-            try {
+        startChatRequest(prompt) {
+            // Room/sports decoding, analysis and key storage/network calls do not
+            // belong on the UI thread. Preserve the same dated evidence and prompt.
+            withContext(Dispatchers.IO) {
                 // Enrich prompt if barcode scanned
                 val enrichedPrompt = if (prompt.startsWith("Zeskanowano produkt o kodzie kreskowym: ")) {
                     val barcode = prompt.substringAfter("Zeskanowano produkt o kodzie kreskowym: ").substringBefore(".")
                     val offProductResult = try {
-                        OpenFoodFactsClient.service.getProductByBarcode(barcode)
-                    } catch (e: Exception) {
+                        withTimeoutOrNull(4_000L) { OpenFoodFactsClient.service.getProductByBarcode(barcode) }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
                         null
                     }
                     if (offProductResult?.status == 1 && offProductResult.product != null) {
@@ -348,8 +393,7 @@ class DietaViewModel internal constructor(
                 val fullAnalysisRequested = prompt.startsWith("FITMANGO_FULL_ANALYSIS:")
                 val analysisFloor = DietBreak.analysisFloor(dietBreaks.read(), java.time.LocalDate.now(), reductionPhases.read())
                 if (fullAnalysisRequested && analysisFloor?.let { it >= java.time.LocalDate.now() } == true) {
-                    currentList.add(ChatMessage("assistant", "Przerwa od diety lub pierwszy dzień po przerwie: poczekaj na zakończone dni nowego etapu. Nie musisz zatwierdzać dni przerwy."))
-                    return@launch
+                    return@withContext listOf(ChatMessage("assistant", "Przerwa od diety lub pierwszy dzień po przerwie: poczekaj na zakończone dni nowego etapu. Nie musisz zatwierdzać dni przerwy."))
                 }
                 val analysisContext = if (fullAnalysisRequested) {
                     val profileSnapshot = repository.userProfile.first()
@@ -383,18 +427,8 @@ class DietaViewModel internal constructor(
                     "W zwykłej rozmowie nie stosuj szablonu przepisu. Odpowiedz konkretnie: maksymalnie trzy krótkie zalecenia, " +
                     "bez powtarzania danych i bez ankiet, jeśli zapisane dane wystarczą. Nie zgaduj brakujących odczytów. " +
                     "Szczegóły podaj na życzenie. Nie zmieniaj celu lub planu bez zgody."
-                val result = callGemini(contextualPrompt, systemPrompt = if (fullAnalysisRequested) ProgressAiContext.SYSTEM else recipeFormat)
-                val response = result.fold(
-                    onSuccess = { it },
-                    onFailure = { err -> "Błąd: ${err.message ?: "Nie udało się uzyskać odpowiedzi od AI."}" }
-                )
-                currentList.add(ChatMessage("assistant", response))
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
-                currentList.add(ChatMessage("assistant", "Błąd: ${e.message ?: "Wystąpił nieoczekiwany wyjątek."}"))
-            } finally {
-                _chatMessages.value = currentList
-                _isLoadingAi.value = false
+                val response = chatGeminiCaller(contextualPrompt, if (fullAnalysisRequested) ProgressAiContext.SYSTEM else recipeFormat).getOrThrow()
+                listOf(ChatMessage("assistant", response))
             }
         }
     }

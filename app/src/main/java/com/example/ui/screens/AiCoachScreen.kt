@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,9 +43,37 @@ fun AiCoachScreen(
     onEffects: () -> Unit = {},
     onBackToSport: (() -> Unit)? = null,
 ) {
+    AiCoachScreenContent(
+        viewModel = viewModel,
+        mangoOnline = com.example.ui.components.rememberMangoOnline(),
+        initialDraft = initialDraft,
+        onInitialDraftConsumed = onInitialDraftConsumed,
+        onBackToMealPlan = onBackToMealPlan,
+        onEffects = onEffects,
+        onBackToSport = onBackToSport
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AiCoachScreenContent(
+    viewModel: DietaViewModel,
+    mangoOnline: Boolean,
+    initialDraft: String = "",
+    onInitialDraftConsumed: () -> Unit = {},
+    onBackToMealPlan: (() -> Unit)? = null,
+    onEffects: () -> Unit = {},
+    onBackToSport: (() -> Unit)? = null,
+) {
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoadingAi.collectAsStateWithLifecycle()
-    val mangoOnline = com.example.ui.components.rememberMangoOnline()
+    val isLoading by viewModel.isChatLoading.collectAsStateWithLifecycle()
+    val retryPrompt by viewModel.chatRetryPrompt.collectAsStateWithLifecycle()
+    val chatListState = rememberLazyListState()
+    LaunchedEffect(messages.size, isLoading, retryPrompt) {
+        if (messages.isNotEmpty()) {
+            chatListState.scrollToItem(messages.lastIndex + if (isLoading || retryPrompt != null) 1 else 0)
+        }
+    }
     var selectedRecipe by remember { mutableStateOf<ChatRecipeSuggestion?>(null) }
     var savedFeedback by remember { mutableIntStateOf(0) }
 
@@ -72,6 +101,7 @@ fun AiCoachScreen(
                 isLoading = isLoading || !mangoOnline,
                 initialDraft = initialDraft,
                 onInitialDraftConsumed = onInitialDraftConsumed,
+                onCancel = if (isLoading) viewModel::cancelChatRequest else null,
             ) { if (mangoOnline) viewModel.sendChatMessage(it) }
         },
         containerColor = DarkBackground
@@ -153,9 +183,11 @@ fun AiCoachScreen(
             }
 
             LazyColumn(
+                state = chatListState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .testTag("chat_list"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 reverseLayout = false
             ) {
@@ -230,8 +262,16 @@ fun AiCoachScreen(
                             modifier = Modifier.padding(8.dp)
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OrangeInk)
-                            Text("Pisze...", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.Bold)
+                            Text("Mango AI przygotowuje odpowiedź…", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.Bold)
                         }
+                    }
+                } else if (retryPrompt != null) {
+                    item {
+                        TextButton(
+                            enabled = mangoOnline,
+                            onClick = viewModel::retryChatRequest,
+                            modifier = Modifier.testTag("chat_retry")
+                        ) { Text("Ponów ostatnie pytanie") }
                     }
                 }
             }
@@ -250,6 +290,7 @@ internal fun ChatComposer(
     isLoading: Boolean,
     initialDraft: String = "",
     onInitialDraftConsumed: () -> Unit = {},
+    onCancel: (() -> Unit)? = null,
     onSend: (String) -> Unit,
 ) {
     var inputMessage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -293,7 +334,11 @@ internal fun ChatComposer(
                             unfocusedTextColor = Cream
                         )
                     )
-                    IconButton(
+                    if (onCancel != null) {
+                        TextButton(onClick = onCancel, modifier = Modifier.testTag("chat_cancel")) {
+                            Text("Przerwij")
+                        }
+                    } else IconButton(
                         enabled = !isLoading,
                         onClick = {
                             if (inputMessage.isNotBlank()) {

@@ -193,6 +193,16 @@ internal fun MealPlanScreen(
             val slots = com.example.viewmodel.LocalFourMealPlanner.planningSlots(recipes)
             com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans, slots)
         }
+        val savedDishCount by produceState<Int?>(initialValue = null, key1 = recipes, key2 = recipeIngredients) {
+            value = null
+            value = withContext(Dispatchers.Default) {
+                val job = currentCoroutineContext()
+                val required = recipes.asSequence().filter(com.example.viewmodel.LocalFourMealPlanner::needsStructuredIngredients)
+                    .map { it.id }.toSet()
+                val rows = recipeIngredients.asSequence().filter { it.recipeId in required }.groupBy { it.recipeId }
+                com.example.viewmodel.LocalFourMealPlanner.savedDishCount(recipes, rows) { job.ensureActive() }
+            }
+        }
         AlertDialog(
             onDismissRequest = { showAiPlanOptions = false },
             title = { Text("Generuj z moich przepisów") },
@@ -206,6 +216,10 @@ internal fun MealPlanScreen(
                         Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
                     }
                     Text("Uzupełnimy tylko puste miejsca, daniami z odpowiedniej kategorii. Dobór uwzględni cele kalorii i makro.")
+                    savedDishCount?.let { count ->
+                        Text("Potrawy z zapisanymi kaloriami: $count. Dobór z całej pasującej bazy.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowRepeats, onCheckedChange = { allowRepeats = it },
                             modifier = Modifier.testTag("planner_allow_repeats"))
@@ -218,8 +232,8 @@ internal fun MealPlanScreen(
                 }
             },
             confirmButton = {
-                Column {
-                    TextButton(enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
                         showAiPlanOptions = false
                         viewModel.generateAiMealPlan(selectedDate.toString(), allowRepeats)
                     }) { Text("Uzupełnij ten dzień") }
@@ -228,19 +242,19 @@ internal fun MealPlanScreen(
                             allowReplacementRepeats = allowRepeats
                             showAiPlanOptions = false
                             showRegenerateOptions = true
-                        }, modifier = Modifier.testTag("planner_regenerate")) { Text("Wygeneruj ponownie") }
+                        }, modifier = Modifier.fillMaxWidth().testTag("planner_regenerate")) { Text("Wygeneruj ponownie") }
                     }
-                    TextButton(enabled = !isLoading, onClick = {
+                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
                         viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3, allowRepeats)
                     }) { Text("Uzupełnij 3 dni") }
-                    TextButton(enabled = !isLoading, onClick = {
+                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
                         showAiPlanOptions = false
                         viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7, allowRepeats)
                     }) { Text("Uzupełnij 7 dni") }
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showAiPlanOptions = false }) { Text("Anuluj") }
                 }
-            },
-            dismissButton = { TextButton(onClick = { showAiPlanOptions = false }) { Text("Anuluj") } }
+            }
         )
     }
 

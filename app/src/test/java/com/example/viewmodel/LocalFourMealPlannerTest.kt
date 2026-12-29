@@ -334,6 +334,67 @@ class LocalFourMealPlannerTest {
         assertEquals(setOf("Obiad"), optedIn.constrainedRepeatSlots)
     }
 
+    @Test fun quickAndDetailedRegenerationRotateThroughTwentyFourDistinctDishesBeforeRepeating() {
+        val lunch = recipes[2].copy(calories = 500)
+        val library = List(24) { index -> lunch.copy(id = 100L + index, title = "Danie obiadowe $index") }
+        val wrongCategory = lunch.copy(id = 500L, title = "Kolacja zamiast obiadu", category = "Kolacja")
+        val product = lunch.copy(id = 501L, title = "Pojedynczy produkt", source = QuickUseSupport.PRODUCT_SOURCE)
+        val duplicate = library.first().copy(id = 502L, title = "  DANIE OBIADOWE 0 ")
+        val all = library + listOf(wrongCategory, product, duplicate)
+        val occupied = LocalFourMealPlanner.SLOTS.filterNot { it == "Obiad" }.map { slot ->
+            MealPlanEntity(dayOfWeek = start.toString(), mealType = slot, recipeTitle = "Zjedzony $slot",
+                calories = 400, isCompleted = true)
+        }
+        val key = LocalFourMealPlanner.historyKey(start, "Obiad")
+        for (quick in listOf(true, false)) {
+            var history = emptyList<String>()
+            var current: MealPlanEntity? = null
+            val titles = mutableSetOf<String>()
+            repeat(library.size) {
+                val withoutCurrent = all.filterNot {
+                    current != null && RecipeCategories.normalized(it.title) == RecipeCategories.normalized(current!!.recipeTitle)
+                }
+                val result = if (quick) LocalFourMealPlanner.generateQuick(start, 1, withoutCurrent, occupied, 1700,
+                    history = mapOf(key to history), allowRepeats = true, onlySlots = setOf("Obiad"))
+                else LocalFourMealPlanner.generateDetailed(start, 1, withoutCurrent, occupied, 1700,
+                    generatedHistory = mapOf(key to history), allowRepeats = true, onlySlots = setOf("Obiad"))
+                val next = result.meals.single()
+                assertEquals("Obiad", next.mealType)
+                assertTrue(next.recipeId in library.map { it.id } + duplicate.id)
+                assertEquals(1700, occupied.sumOf { it.calories } + next.calories)
+                assertTrue("Repeated before exhausting eligible dishes", titles.add(RecipeCategories.normalized(next.recipeTitle)))
+                assertTrue(result.constrainedRepeatSlots.isEmpty())
+                current = next
+                history = LocalFourMealPlanner.rememberRotationTitle(history, next.recipeTitle)
+                history = LocalFourMealPlanner.readRotationHistory(history.joinToString("\n"))
+            }
+            assertEquals(library.size, history.size)
+            val remaining = all.filterNot { RecipeCategories.normalized(it.title) == history.first() }
+            val exhausted = if (quick) LocalFourMealPlanner.generateQuick(start, 1, remaining, occupied, 1700,
+                history = mapOf(key to history), allowRepeats = true, onlySlots = setOf("Obiad"))
+            else LocalFourMealPlanner.generateDetailed(start, 1, remaining, occupied, 1700,
+                generatedHistory = mapOf(key to history), allowRepeats = true, onlySlots = setOf("Obiad"))
+            assertEquals(history.last(), RecipeCategories.normalized(exhausted.meals.single().recipeTitle))
+            assertEquals(setOf("Obiad"), exhausted.constrainedRepeatSlots)
+            val strict = if (quick) LocalFourMealPlanner.generateQuick(start, 1, remaining, occupied, 1700,
+                history = mapOf(key to history), allowRepeats = false, onlySlots = setOf("Obiad"))
+            else LocalFourMealPlanner.generateDetailed(start, 1, remaining, occupied, 1700,
+                generatedHistory = mapOf(key to history), allowRepeats = false, onlySlots = setOf("Obiad"))
+            assertTrue(strict.meals.isEmpty())
+            assertEquals(mapOf("Obiad" to 1), strict.skippedRepeatsBySlot)
+        }
+    }
+
+    @Test fun dialogCountReflectsDistinctEligibleDishesWithSavedCalories() {
+        val dish = recipes[2]
+        val distinct = List(12) { index -> dish.copy(id = 100L + index, title = "Obiad $index") }
+        val duplicate = distinct.first().copy(id = 999L, title = " OBIAD 0 ")
+        val unknown = dish.copy(id = 1000L, calories = 0)
+        val singleProduct = dish.copy(id = 1001L, source = QuickUseSupport.PRODUCT_SOURCE)
+        val uncategorized = dish.copy(id = 1002L, category = "Inne")
+        assertEquals(12, LocalFourMealPlanner.savedDishCount(distinct + listOf(duplicate, unknown, singleProduct, uncategorized), emptyMap()))
+    }
+
     @Test fun explicitlyReportsAForcedRepeatWithoutTreatingOtherCategoriesAsAnAlternative() {
         val lunch = recipes[2]
         val dinner = recipes.last().copy(title = "Makaron na kolację", category = "Dinner", calories = 595)

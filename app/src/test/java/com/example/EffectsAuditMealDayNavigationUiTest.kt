@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.MealPlanEntity
+import com.example.data.RecipeEntity
 import com.example.ui.screens.MealPlanScreen
 import com.example.ui.theme.MojaDietaAiTheme
 import com.example.viewmodel.DietaViewModel
@@ -42,6 +43,47 @@ class EffectsAuditMealDayNavigationUiTest {
     @After fun stop() {
         viewModel?.viewModelScope?.cancel()
         sportViewModel?.viewModelScope?.cancel()
+    }
+
+    @Test fun generationDialogReportsTheLargerLibraryAndKeepsEachActionSeparate() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = AppDatabase.getDatabase(app)
+        val dao = db.dietaDao()
+        val today = LocalDate.now().toString()
+        val ids = runBlocking(Dispatchers.IO) {
+            db.clearAllTables()
+            val breakfasts = listOf("Śniadanie", "II śniadanie", "Kolacja")
+            val all = List(12) { "Obiad" } + breakfasts
+            all.mapIndexed { index, slot ->
+                val title = "Danie testowe $index"
+                val id = dao.insertRecipe(RecipeEntity(title = title, description = "",
+                    ingredients = "Ryż, warzywa", instructions = "Ugotuj", calories = 500,
+                    protein = 25, carbs = 50, fat = 12, category = slot))
+                if (index == 0 || index >= 12) dao.insertMealPlan(MealPlanEntity(dayOfWeek = today,
+                    mealType = slot, recipeId = id, recipeTitle = title, calories = 500))
+                id
+            }
+        }
+        SportsSupport.write(app, SportsData())
+        val vm = DietaViewModel(app).also { viewModel = it }
+        val sport = SportsViewModel(app).also { sportViewModel = it }
+        compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
+        compose.waitUntil(10_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.recipes.value.count { it.id in ids } == ids.size &&
+                vm.mealPlans.value.count { it.recipeId in ids } == 4
+        }
+        compose.onNodeWithContentDescription("Uzupełnij brakujące posiłki z moich przepisów").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Potrawy z zapisanymi kaloriami: ", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Potrawy z zapisanymi kaloriami: 15.", substring = true).assertExists()
+        val actions = listOf("Uzupełnij ten dzień", "Wygeneruj ponownie", "Uzupełnij 3 dni", "Uzupełnij 7 dni", "Anuluj")
+        val bounds = actions.map { label -> compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        bounds.zipWithNext().forEach { (upper, lower) -> assertTrue("Dialog actions overlap", upper.bottom <= lower.top) }
+        compose.onNodeWithText("Anuluj").performClick()
+        compose.onNodeWithText("Generuj z moich przepisów").assertDoesNotExist()
     }
 
     @Test fun targetEntryDateSelectsOnlyThatDayAndIsConsumedExactlyOnce() {

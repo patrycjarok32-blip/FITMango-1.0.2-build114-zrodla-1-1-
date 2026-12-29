@@ -24,7 +24,8 @@ object LocalFourMealPlanner {
     private val portionSizes = listOf(1f, 0.75f, 1.25f, 1.5f, 0.5f, 1.75f, 2f)
     private const val MAX_DAY_OPTIONS = 96
     private const val MAX_CALORIE_BUCKETS = 72
-    internal const val REDO_HISTORY_SIZE = 5
+    // Keep a useful rotation across many regenerations, not just five prior titles.
+    internal const val REDO_HISTORY_SIZE = 48
 
     internal inline fun caloriesForCandidate(recipe: RecipeEntity, compute: () -> Int?): Int =
         recipe.calories.takeIf { it > 0 } ?: (compute()?.coerceAtLeast(0) ?: 0)
@@ -65,6 +66,26 @@ object LocalFourMealPlanner {
             .map { it.category }.distinct().mapNotNull(::primarySlot).toSet()
         if ("Przekąska" !in tagged) return SLOTS
         return PLAN_SLOTS.filter { it != "II śniadanie" || it in tagged }
+    }
+
+    /** Count only distinct eligible dishes with saved calories, using the quick picker's rules.
+     * Estimated/unknown calories are not included in this UI count. */
+    internal fun savedDishCount(
+        recipes: List<RecipeEntity>,
+        ingredientsByRecipe: Map<Long, List<RecipeIngredientEntity>>,
+        checkActive: () -> Unit = {},
+    ): Int {
+        val keys = mutableSetOf<Pair<String, String>>()
+        val categories = mutableMapOf<String, String?>()
+        for (recipe in recipes) {
+            checkActive()
+            if (recipe.id <= 0L || recipe.title.isBlank() || recipe.calories <= 0) continue
+            val slot = if (recipe.category in categories) categories[recipe.category]
+                else primarySlot(recipe.category).also { categories[recipe.category] = it }
+            if (slot != null && isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty()))
+                keys += slot to RecipeCategories.normalized(recipe.title)
+        }
+        return keys.size
     }
 
     fun missingSlots(date: LocalDate, existing: List<MealPlanEntity>, slots: List<String> = SLOTS): List<String> =
@@ -199,6 +220,10 @@ object LocalFourMealPlanner {
                 val share = shares.getValue(slot)
                 val ideal = maxOf((target - total) * share / weight.coerceAtLeast(share), target * share * .35)
                 weight -= share
+                // If a small category is exhausted, prefer old over just-used suggestions
+                // among equally suitable portions, even when all history dates are identical.
+                val redo = history[historyKey(date, slot)].orEmpty()
+                val redoRanks = redo.withIndex().associate { (index, title) -> title to index }
                 var best: Pick? = null
                 for (candidate in candidates) {
                     checkActive()
@@ -206,6 +231,7 @@ object LocalFourMealPlanner {
                     val nearest = seen[candidate.key]?.minOfOrNull { abs(day - it) }
                     val repeat = duplicate || (nearest != null && nearest <= ROTATION_DAYS)
                     if (repeat && !allowRepeats) continue
+                    val redoCost = redoRanks[candidate.key]?.let { (redo.size - it) * 0.5 } ?: 0.0
                     for ((size, calories) in candidate.portions) {
                         val tier = when {
                             duplicate -> 3
@@ -215,7 +241,7 @@ object LocalFourMealPlanner {
                             else -> 2
                         }
                         val score = abs(calories - ideal) + abs(size - 1f) * 2.0 +
-                            (if (repeat) 45.0 + (ROTATION_DAYS + 1L - (nearest ?: ROTATION_DAYS)) else 0.0) - (preferenceBonusByRecipe[candidate.recipe.id] ?: 0).coerceIn(0, 15)
+                            (if (repeat) 45.0 + (ROTATION_DAYS + 1L - (nearest ?: ROTATION_DAYS)) + redoCost else 0.0) - (preferenceBonusByRecipe[candidate.recipe.id] ?: 0).coerceIn(0, 15)
                         val previous = best
                         if (previous == null || tier < previous.tier || (tier == previous.tier &&
                                 (score < previous.score || (score == previous.score && candidate.recipe.id < previous.candidate.recipe.id)))) {
