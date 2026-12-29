@@ -34,7 +34,7 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
     var usePixabay by remember { mutableStateOf(RecipePhotoSettings(context).token("pixabay").isNotBlank()) }
     var pendingReplace by remember(recipe.id, recipe.imageUrl) { mutableStateOf<(() -> Unit)?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
-    var query by remember(recipe.id) { mutableStateOf(RecipePhotoMatching.pickerQuery(recipe.title, recipe.ingredients)) }
+    var query by remember(recipe.id) { mutableStateOf(RecipePhotoMatching.polishTitleQuery(recipe.title)) }
     var candidates by remember(recipe.id) { mutableStateOf<RecipePhotoMatching.PickerMatches?>(null) }
     var showOther by remember(recipe.id) { mutableStateOf(false) }
     var selected by remember(recipe.id) { mutableStateOf<RecipePhotoCandidate?>(null) }
@@ -62,24 +62,28 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
         message = null
         loading = true
         try {
-            val english = RecipePhotoMatching.englishSearchQuery(query)
-                ?: error("Wpisz krótką nazwę potrawy po angielsku lub wybierz zdjęcie z telefonu.")
-            suspend fun find(term: String) = if (usePixabay) withContext(Dispatchers.IO) {
+            val ranked = if (usePixabay) {
                 RecipePhotoService(cacheDirectory = File(context.cacheDir, "pixabay_search_cache"))
-                    .searchPixabay(term, RecipePhotoSettings(context).token("pixabay"))
-            } else RecipePhotoSearch.search(term)
-            val terms = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients)
-            val found = find(english)
-            var ranked = withContext(Dispatchers.Default) {
-                RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found)
-            }
-            val fallback = terms.getOrNull(1)?.takeIf { english == terms.firstOrNull() }
-            if (ranked.close.isEmpty() && fallback != null) {
-                val more = try { find(fallback) } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { emptyList() }
-                ranked = withContext(Dispatchers.Default) {
-                    RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found + more)
+                    .findPixabayPhotos(recipe.title, recipe.ingredients, RecipePhotoSettings(context).token("pixabay"),
+                        searchTitle = query, translate = { title -> translateRecipePhotoTitle(context, title) })
+            } else {
+                val english = RecipePhotoMatching.englishSearchQuery(query)
+                    ?: error("Wpisz krótką nazwę potrawy po angielsku lub wybierz zdjęcie z telefonu.")
+                suspend fun find(term: String) = RecipePhotoSearch.search(term)
+                val terms = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients)
+                val found = find(english)
+                var ranked = withContext(Dispatchers.Default) {
+                    RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found)
                 }
+                val fallback = terms.getOrNull(1)?.takeIf { english == terms.firstOrNull() }
+                if (ranked.close.isEmpty() && fallback != null) {
+                    val more = try { find(fallback) } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { emptyList() }
+                    ranked = withContext(Dispatchers.Default) {
+                        RecipePhotoMatching.pickerMatches(recipe.title, recipe.ingredients, english, found + more)
+                    }
+                }
+                ranked
             }
             candidates = ranked
             if (ranked.close.isEmpty() && ranked.other.isEmpty()) {
@@ -159,7 +163,7 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
                         candidates = null; selected = null; showOther = false; message = null
                     }, label = { Text("Hasło do zdjęcia") }, enabled = !loading,
                         modifier = Modifier.fillMaxWidth().testTag("recipe_photo_query"))
-                    Text("Szukamy po angielsku. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
+                    Text(if (usePixabay) "Najpierw szukamy po polsku, potem po angielsku i po składnikach. Zdjęcia są poglądowe." else "Szukamy po angielsku. Zdjęcia z bazy są poglądowe.", color = MaterialTheme.colorScheme.primary)
                     if (sourceAvailable) {
                         TextButton(enabled = !loading, onClick = {
                             keyboard?.hide()

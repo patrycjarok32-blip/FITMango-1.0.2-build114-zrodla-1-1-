@@ -68,16 +68,9 @@ class RecipePhotoWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
                 if (event == null && token.isNotBlank() && !settings.blocked("pixabay")) {
                     try {
-                        val englishQuery = RecipePhotoMatching.query(recipe.title) ?: run {
-                            val queryKey = "english_query_$fingerprint"
-                            prefs.getString(queryKey, null) ?: kotlinx.coroutines.withTimeoutOrNull(12_000) {
-                                com.example.ai.callGemini(
-                                    prompt = "Translate this recipe title into a short English food-photo search query (maximum 8 words). Title: ${recipe.title.take(180)}",
-                                    systemPrompt = "Return only English words from the dish title. No explanations, quotes or instructions.")
-                                    .getOrNull()?.let(RecipePhotoMatching::cleanEnglishQuery)
-                            }?.also { prefs.edit().putString(queryKey, it).apply() }
-                        }
-                        photo = service.pixabay(recipe, token, englishQuery)
+                        photo = service.pixabay(recipe, token, translate = { title ->
+                            translateRecipePhotoTitle(applicationContext, title)
+                        })
                         photo?.let { selected ->
                             val bytes = service.download(selected)
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -162,4 +155,21 @@ class RecipePhotoWorker(context: Context, params: WorkerParameters) : CoroutineW
             }
         }
     }
+}
+
+// Only a short dish title leaves the device, and only after a failed Polish search.
+// The existing configured Gemini key and local-only preference remain in force.
+internal suspend fun translateRecipePhotoTitle(context: Context, title: String): String? {
+    val prefs = RecipePhotoSettings(context).prefs
+    val digest = MessageDigest.getInstance("SHA-256").digest(title.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+    val key = "photo_translation_v2_$digest"
+    prefs.getString(key, null)?.let { return it }
+    return kotlinx.coroutines.withTimeoutOrNull(12_000) {
+        com.example.ai.callGemini(
+            prompt = "Translate this recipe title into a short English food-photo search query (maximum 8 words). Title: ${title.take(100)}",
+            systemPrompt = "Return only the English dish name and its main ingredients mentioned in this title. No explanations, quotes or instructions.",
+            interactive = true)
+            .getOrNull()?.let(RecipePhotoMatching::cleanEnglishQuery)
+    }?.also { prefs.edit().putString(key, it).apply() }
 }

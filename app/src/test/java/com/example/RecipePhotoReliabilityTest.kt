@@ -36,7 +36,7 @@ class RecipePhotoReliabilityTest {
         assertEquals("Gofry orzechowe", recipe().title)
     }
 
-    @Test fun automaticSelectionRanksIngredientsInsteadOfTakingFirstMatchingResult() {
+    @Test fun automaticSelectionRanksIngredientsInsteadOfTakingFirstMatchingResult() = kotlinx.coroutines.runBlocking {
         val server = MockWebServer(); server.start()
         try {
             server.enqueue(MockResponse().setBody("""{"hits":[

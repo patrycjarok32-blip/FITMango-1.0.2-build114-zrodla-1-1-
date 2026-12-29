@@ -20,15 +20,19 @@ import java.io.File
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class Build38RegressionTest {
-    @Test fun polishRecipeUsesEnglishSearchAndKeepsItsTitle() {
+    @Test fun polishRecipeFallsBackToEnglishAndKeepsItsTitle() = kotlinx.coroutines.runBlocking {
         val server = MockWebServer()
         server.start()
         try {
+            server.enqueue(MockResponse().setBody("""{"hits":[]}"""))
             server.enqueue(MockResponse().setBody("""{"hits":[{"tags":"sorrel soup, food", "webformatURL":"https://cdn.pixabay.com/photo/soup.jpg", "pageURL":"https://pixabay.com/photos/soup-123/", "user":"cook"}]}"""))
             val recipe = RecipeEntity(title = "Zupa szczawiowa", description = "", ingredients = "szczaw",
                 instructions = "Gotuj", calories = 100, protein = 3, carbs = 10, fat = 5, category = "Obiad")
             val result = RecipePhotoService(pixabayBase = server.url("/").toString()).pixabay(recipe, "test")
             assertNotNull(result)
+            val first = server.takeRequest()
+            assertEquals("Zupa szczawiowa", first.requestUrl!!.queryParameter("q"))
+            assertEquals("pl", first.requestUrl!!.queryParameter("lang"))
             val request = server.takeRequest()
             assertEquals("soup sorrel", request.requestUrl!!.queryParameter("q"))
             assertEquals("en", request.requestUrl!!.queryParameter("lang"))

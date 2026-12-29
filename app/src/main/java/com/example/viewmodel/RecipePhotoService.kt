@@ -25,6 +25,10 @@ class RecipePhotoService(
     private val cacheDirectory: File? = null,
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
+    private val searchClient = client.newBuilder()
+        .callTimeout(if (client.callTimeoutMillis == 0) 15_000L else minOf(client.callTimeoutMillis.toLong(), 15_000L), TimeUnit.MILLISECONDS)
+        .build()
+
     companion object {
         private val requestLock = Any()
         private var nextRequestNanos = 0L
@@ -34,34 +38,84 @@ class RecipePhotoService(
             nextRequestNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(650)
         }
     }
-    fun pixabay(recipe: RecipeEntity, token: String, englishQuery: String? = null): AutomaticPhoto? {
-        val queries = RecipePhotoMatching.titleFirstQueries(recipe.title, recipe.ingredients, englishQuery)
-        val identity = queries.firstOrNull() ?: return null
-        for (query in queries) {
-            val photo = RecipePhotoMatching.bestTitleMatch(identity, query, searchPixabay(query, token)) ?: continue
-            return AutomaticPhoto(photo.imageUrl, "Zdjęcie: poglądowe Pixabay; ${photo.author}; ${photo.pageUrl}; ${photo.licenseUrl}", false)
+    suspend fun pixabay(recipe: RecipeEntity, token: String, englishQuery: String? = null,
+        translate: suspend (String) -> String? = { null }): AutomaticPhoto? {
+        val photo = findPixabayPhotos(recipe.title, recipe.ingredients, token,
+            translate = { title -> englishQuery ?: translate(title) }).close.firstOrNull() ?: return null
+        return AutomaticPhoto(photo.imageUrl, "Zdjęcie: poglądowe Pixabay; ${photo.author}; ${photo.pageUrl}; ${photo.licenseUrl}", false)
+    }
+
+    /** One shared search for automatic photos and the manual picker. Translation is lazy:
+     * a good Polish result needs neither an English network request nor a Gemini call.
+     * Metadata remains an estimate, with unconfirmed results separate from close matches.
+     */
+    suspend fun findPixabayPhotos(title: String, recipeIngredients: String, token: String,
+        searchTitle: String = title, translate: suspend (String) -> String? = { null }): RecipePhotoMatching.PickerMatches {
+        val original = RecipePhotoMatching.polishTitleQuery(searchTitle)
+        require(original.length >= 2) { "Wpisz nazwę potrawy (2–100 znaków)." }
+        val sameTitle = RecipePhotoMatching.polishTitleQuery(title).equals(original, ignoreCase = true)
+        val known = RecipePhotoMatching.query(title)
+        val requested = RecipePhotoMatching.query(searchTitle)
+        val collected = mutableListOf<RecipePhotoCandidate>()
+        fun result(close: List<RecipePhotoCandidate>): RecipePhotoMatching.PickerMatches {
+            val accepted = close.distinctBy { it.imageUrl }
+            val urls = accepted.map { it.imageUrl }.toSet()
+            val other = collected.filter { it.imageUrl !in urls && RecipePhotoMatching.allowedMetadata(it.title) }
+                .distinctBy { it.imageUrl }
+            return RecipePhotoMatching.PickerMatches(accepted, other)
         }
-        return null
+        suspend fun search(query: String, language: String): List<RecipePhotoCandidate> =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                searchPixabay(query, token, language)
+            }.also { collected.addAll(it) }
+        fun close(candidates: List<RecipePhotoCandidate>, identity: String?, requestedTerms: String?, polish: Boolean) =
+            RecipePhotoMatching.localizedPickerMatches(title, searchTitle, recipeIngredients, identity, requestedTerms, candidates, polish)
+
+        val polish = search(original, "pl")
+        val first = close(polish, known, requested, true)
+        if (first.isNotEmpty()) return result(first)
+
+        val english = requested ?: RecipePhotoMatching.englishSearchQuery(searchTitle)
+            ?.takeIf { RecipePhotoMatching.looksEnglishFoodQuery(it) }
+            ?: translate(original)?.let(RecipePhotoMatching::cleanEnglishQuery)
+        val identity = known ?: english?.takeIf { sameTitle }
+        if (english != null) {
+            val found = search(english, "en")
+            val matches = close(polish + found, identity, english, false)
+            if (matches.isNotEmpty()) return result(matches)
+            // Expand only after both title searches fail, and retain the original dish identity.
+            val expanded = RecipePhotoMatching.titleFirstQueries(title, recipeIngredients, identity)
+                .getOrNull(1)?.takeIf { english != it && (sameTitle || (known != null && requested == known)) }
+            if (expanded != null) {
+                val more = search(expanded, "en")
+                val fallback = close(more, identity, expanded, false)
+                if (fallback.isNotEmpty()) return result(fallback)
+            }
+        }
+        return result(emptyList())
     }
 
     /** Cache even empty searches for 24 hours; download only the selected photo. */
-    fun searchPixabay(query: String, token: String): List<RecipePhotoCandidate> {
+    fun searchPixabay(query: String, token: String, language: String = "en"): List<RecipePhotoCandidate> {
+        require(language in setOf("pl", "en"))
         require(token.isNotBlank()) { "Dodaj darmowy klucz Pixabay w Profilu." }
         val text = query.trim().take(100)
         require(text.length >= 2) { "Wpisz nazwę potrawy (2–100 znaków)." }
-        val digest = MessageDigest.getInstance("SHA-256").digest((pixabayBase + "|" + token.trim() + "|" + text).toByteArray())
+        // Keep existing English cache keys valid; Polish has its own namespace.
+        val cacheKey = pixabayBase + "|" + token.trim() + "|" + (if (language == "en") text else "lang=pl|$text")
+        val digest = MessageDigest.getInstance("SHA-256").digest(cacheKey.toByteArray())
             .joinToString("") { "%02x".format(it) }
         val cache = cacheDirectory?.let { File(it, "$digest.json") }
         val cached = cache?.takeIf { it.isFile && now() - it.lastModified() in 0 until 24 * 60 * 60 * 1000L }
             ?.let { runCatching { it.readText().takeIf { value -> JSONObject(value).has("hits") } }.getOrNull() }
         val json = cached ?: run {
             val url = pixabayBase.toHttpUrl().newBuilder().addQueryParameter("key", token.trim())
-                .addQueryParameter("q", text).addQueryParameter("lang", "en")
+                .addQueryParameter("q", text).addQueryParameter("lang", language)
                 .addQueryParameter("image_type", "photo").addQueryParameter("category", "food")
                 .addQueryParameter("safesearch", "true").addQueryParameter("orientation", "horizontal")
                 .addQueryParameter("per_page", "20").build()
             paceSearch()
-            val result = executeText(Request.Builder().url(url).build(), "pixabay")
+            val result = executeText(Request.Builder().url(url).build(), "pixabay", searchClient)
             require(JSONObject(result).has("hits")) { "Nieprawidłowa odpowiedź Pixabay." }
             cache?.let { target ->
                 runCatching {
@@ -164,7 +218,7 @@ class RecipePhotoService(
     }
     private fun authorized(builder: Request.Builder, token: String): Request.Builder =
         if (token.isBlank()) builder else builder.header("Authorization", "Bearer $token")
-    private fun executeText(request: Request, provider: String): String = client.newCall(request).execute().use {
+    private fun executeText(request: Request, provider: String, http: OkHttpClient = client): String = http.newCall(request).execute().use {
         checkStatus(it.code, provider)
         val body = it.body ?: throw IOException("Pusta odpowiedź")
         val bytes = body.byteStream().use { stream -> readLimited(stream, 256 * 1024) }
@@ -286,6 +340,60 @@ object RecipePhotoMatching {
                 .thenByDescending { score(query, it.title, recipeIngredients) })
         val (close, other) = ranked.partition { matchesEnglish(identity, it.title) && matchesEnglish(query, it.title) }
         return PickerMatches(close, other)
+    }
+
+    /** The API accepts UTF-8 Polish titles. Drop only trailing serving counts, not dish details. */
+    internal fun polishTitleQuery(title: String): String = title.trim()
+        .replace(Regex("\\s*\\(\\s*\\d+\\s*(porcji|porcje|porcja|servings?)\\s*\\)\\s*$", RegexOption.IGNORE_CASE), "")
+        .trim().take(100)
+
+    internal fun allowedMetadata(value: String): Boolean = !forbiddenMetadata(value) &&
+        !Regex("\\b(surow\\w*|opakowan\\w*|szyld\\w*|reklam\\w*|ilustracj\\w*|plakat\\w*)\\b")
+            .containsMatchIn(normalize(value))
+
+    // Translate known Polish metadata stems without corrupting English words such as pineapple.
+    private fun localizedMetadata(value: String): String {
+        val text = normalize(value)
+        val polishStems = setOf("gofr", "pulpety", "klops", "pierog", "szakszuk", "gulasz", "placusz", "placki", "racuch",
+            "szarlot", "ciasto", "sernik", "zapiekank", "kotlet", "koktajl", "chleb", "omlet", "jajeczn", "owsiank",
+            "platki", "nalesnik", "salat", "kanapk", "tost", "zupa", "makaron", "frytk", "ryz", "losos", "kurcz",
+            "awokado", "szpin", "jabl", "brokul", "pomidor", "ziemniac", "ziemniak", "szczawi", "szczaw", "gruszk",
+            "banan", "dyni", "pieczark", "grzyb", "marchew", "truskaw", "wolow", "orzech", "malin", "fasol", "cukini",
+            "ciecierzyc", "indyk", "borow", "czekolad")
+        val aliases = (dishes + ingredients).mapNotNull { (names, term) ->
+            if (names.any { name -> name in polishStems &&
+                    Regex("(?<![a-z])" + Regex.escape(name) + "[a-z]*").containsMatchIn(text) }) term else null
+        }.distinct()
+        val plated = if (Regex("\\b(danie|potrawa|talerz\\w*|gotowan\\w*|pieczon\\w*|smazon\\w*)\\b").containsMatchIn(text)) " meal plate" else ""
+        return "$value ${aliases.joinToString(" ")}$plated"
+    }
+
+    internal fun looksEnglishFoodQuery(value: String): Boolean =
+        cleanEnglishQuery(value) != null && (dishes.any { (_, term) ->
+            term.split(' ').all { containsFoodWord(value, it) }
+        } || ingredients.any { (_, term) -> containsFoodWord(value, term) })
+
+    internal fun localizedPickerMatches(title: String, searchTitle: String, recipeIngredients: String,
+        identity: String?, requested: String?, candidates: List<RecipePhotoCandidate>, polish: Boolean): List<RecipePhotoCandidate> {
+        fun words(value: String) = normalize(value).split(Regex("[^a-z0-9]+"))
+            .filter { it.length > 2 && it !in setOf("oraz", "dla", "with", "and", "porcji", "porcje") }.distinct()
+        val titleWords = words(polishTitleQuery(title))
+        val requestedWords = words(polishTitleQuery(searchTitle))
+        fun originalMatch(value: String): Boolean {
+            val tagWords = words(value)
+            return titleWords.isNotEmpty() && requestedWords.isNotEmpty() &&
+                titleWords.all { it in tagWords } && requestedWords.all { it in tagWords } &&
+                (titleWords.size >= 2 || Regex("\\b(danie|potrawa|talerz\\w*|meal|plate|cooked|gotowan\\w*)\\b")
+                    .containsMatchIn(normalize(value)))
+        }
+        return candidates.filter { photo ->
+            if (!allowedMetadata(photo.title)) false else {
+                val metadata = localizedMetadata(photo.title)
+                val translatedMatch = identity != null && requested != null &&
+                    matchesEnglish(identity, metadata) && matchesEnglish(requested, metadata)
+                translatedMatch || (polish && originalMatch(photo.title))
+            }
+        }.distinctBy { it.imageUrl }.sortedByDescending { score(identity.orEmpty(), localizedMetadata(it.title), recipeIngredients) }
     }
 
     fun cleanEnglishQuery(text: String): String? = text.trim().lowercase().takeIf {
