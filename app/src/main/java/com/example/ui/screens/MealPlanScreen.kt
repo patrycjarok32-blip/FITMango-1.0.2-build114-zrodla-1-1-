@@ -193,21 +193,45 @@ internal fun MealPlanScreen(
             val slots = com.example.viewmodel.LocalFourMealPlanner.planningSlots(recipes)
             com.example.viewmodel.LocalFourMealPlanner.missingSlots(selectedDate, mealPlans, slots)
         }
-        val savedDishCount by produceState<Int?>(initialValue = null, key1 = recipes, key2 = recipeIngredients) {
-            value = null
-            value = withContext(Dispatchers.Default) {
-                val job = currentCoroutineContext()
-                val required = recipes.asSequence().filter(com.example.viewmodel.LocalFourMealPlanner::needsStructuredIngredients)
+        // A small catalogue can be counted immediately. Keep larger ingredient
+        // libraries off the UI thread and capture their immutable snapshots.
+        val recipeSnapshot = recipes
+        val ingredientSnapshot = recipeIngredients
+        val smallCatalogue = recipeSnapshot.size <= 64 && ingredientSnapshot.size <= 1000 &&
+            recipeSnapshot.all { it.ingredients.length + it.instructions.length + it.description.length <= 12000 }
+        val savedDishCount = if (smallCatalogue) {
+            remember(recipeSnapshot, ingredientSnapshot) {
+                val required = recipeSnapshot.asSequence().filter(com.example.viewmodel.LocalFourMealPlanner::needsStructuredIngredients)
                     .map { it.id }.toSet()
-                val rows = recipeIngredients.asSequence().filter { it.recipeId in required }.groupBy { it.recipeId }
-                com.example.viewmodel.LocalFourMealPlanner.savedDishCount(recipes, rows) { job.ensureActive() }
+                val rows = ingredientSnapshot.asSequence().filter { it.recipeId in required }.groupBy { it.recipeId }
+                com.example.viewmodel.LocalFourMealPlanner.savedDishCount(recipeSnapshot, rows)
             }
+        } else {
+            val count by produceState<Int?>(initialValue = null, key1 = recipeSnapshot, key2 = ingredientSnapshot) {
+                value = null
+                value = withContext(Dispatchers.Default) {
+                    val job = currentCoroutineContext()
+                    val required = recipeSnapshot.asSequence().filter(com.example.viewmodel.LocalFourMealPlanner::needsStructuredIngredients)
+                        .map { it.id }.toSet()
+                    val rows = ingredientSnapshot.asSequence().filter { it.recipeId in required }.groupBy { it.recipeId }
+                    com.example.viewmodel.LocalFourMealPlanner.savedDishCount(recipeSnapshot, rows) { job.ensureActive() }
+                }
+            }
+            count
         }
-        AlertDialog(
-            onDismissRequest = { showAiPlanOptions = false },
-            title = { Text("Generuj z moich przepisów") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // One scrollable surface: even large font sizes cannot cause the
+        // dismiss action and regenerate action to occupy the same row.
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showAiPlanOptions = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("planner_generation_dialog"),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Generuj z moich przepisów", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     if (selectedBreak != null) {
                         Text("W wybranym dniu trwa przerwa od diety.")
                     } else if (missing.isEmpty()) {
@@ -216,10 +240,10 @@ internal fun MealPlanScreen(
                         Text("Brakuje: ${missing.joinToString(", ")}.", fontWeight = FontWeight.SemiBold)
                     }
                     Text("Uzupełnimy tylko puste miejsca, daniami z odpowiedniej kategorii. Dobór uwzględni cele kalorii i makro.")
-                    savedDishCount?.let { count ->
-                        Text("Potrawy z zapisanymi kaloriami: $count. Dobór z całej pasującej bazy.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
+                    Text(savedDishCount?.let { "Potrawy z zapisanymi kaloriami: $it. Dobór z całej pasującej bazy." }
+                        ?: "Sprawdzam liczbę potraw z zapisanymi kaloriami…",
+                        modifier = Modifier.testTag("planner_saved_dish_count"),
+                        style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowRepeats, onCheckedChange = { allowRepeats = it },
                             modifier = Modifier.testTag("planner_allow_repeats"))
@@ -229,33 +253,31 @@ internal fun MealPlanScreen(
                     if (com.example.viewmodel.DietBreak.pausedDays(dietBreaks, selectedDate, 7).isNotEmpty()) {
                         Text("Przy planowaniu kilku dni pominiemy dni przerwy.")
                     }
-                }
-            },
-            confirmButton = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
-                        showAiPlanOptions = false
-                        viewModel.generateAiMealPlan(selectedDate.toString(), allowRepeats)
-                    }) { Text("Uzupełnij ten dzień") }
-                    if (replaceable.isNotEmpty() && selectedBreak == null && selectedDate.toString() !in closedDates) {
-                        TextButton(enabled = !isLoading, onClick = {
-                            allowReplacementRepeats = allowRepeats
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading && selectedBreak == null && missing.isNotEmpty(), onClick = {
                             showAiPlanOptions = false
-                            showRegenerateOptions = true
-                        }, modifier = Modifier.fillMaxWidth().testTag("planner_regenerate")) { Text("Wygeneruj ponownie") }
+                            viewModel.generateAiMealPlan(selectedDate.toString(), allowRepeats)
+                        }) { Text("Uzupełnij ten dzień") }
+                        if (replaceable.isNotEmpty() && selectedBreak == null && selectedDate.toString() !in closedDates) {
+                            TextButton(enabled = !isLoading, onClick = {
+                                allowReplacementRepeats = allowRepeats
+                                showAiPlanOptions = false
+                                showRegenerateOptions = true
+                            }, modifier = Modifier.fillMaxWidth().testTag("planner_regenerate")) { Text("Wygeneruj ponownie") }
+                        }
+                        TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
+                            showAiPlanOptions = false
+                            viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3, allowRepeats)
+                        }) { Text("Uzupełnij 3 dni") }
+                        TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
+                            showAiPlanOptions = false
+                            viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7, allowRepeats)
+                        }) { Text("Uzupełnij 7 dni") }
+                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showAiPlanOptions = false }) { Text("Anuluj") }
                     }
-                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
-                        showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 3, allowRepeats)
-                    }) { Text("Uzupełnij 3 dni") }
-                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !isLoading, onClick = {
-                        showAiPlanOptions = false
-                        viewModel.generateAiMultiDayPlan(selectedDate.toString(), 7, allowRepeats)
-                    }) { Text("Uzupełnij 7 dni") }
-                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showAiPlanOptions = false }) { Text("Anuluj") }
                 }
             }
-        )
+        }
     }
 
     if (showRegenerateOptions) {

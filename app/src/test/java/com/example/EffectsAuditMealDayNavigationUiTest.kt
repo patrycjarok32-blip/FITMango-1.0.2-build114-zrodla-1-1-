@@ -76,12 +76,11 @@ class EffectsAuditMealDayNavigationUiTest {
         compose.onNodeWithTag("mango_meals_art").assertIsDisplayed()
         compose.onNodeWithContentDescription("Uzupełnij brakujące posiłki z moich przepisów").performClick()
         compose.onNodeWithText("Generuj z moich przepisów").assertExists()
-        compose.waitUntil(15_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.onAllNodesWithText("Potrawy z zapisanymi kaloriami: ", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Potrawy z zapisanymi kaloriami: 15.", substring = true).assertExists()
+        // The fixture is a small catalogue, so the real dialog reports its
+        // exact count immediately, using the same predicate as the planner.
+        compose.onNodeWithTag("planner_saved_dish_count")
+            .assertTextContains("Potrawy z zapisanymi kaloriami: 15.", substring = true)
+            .assertIsDisplayed()
         val actions = listOf("Uzupełnij ten dzień", "Wygeneruj ponownie", "Uzupełnij 3 dni", "Uzupełnij 7 dni", "Anuluj")
         val bounds = actions.map { label -> compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         bounds.zipWithNext().forEach { (upper, lower) -> assertTrue("Dialog actions overlap", upper.bottom <= lower.top) }
