@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -17,12 +18,24 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w360dp-h800dp")
 class SportPlanDuringSyncUiTest {
     @get:Rule val compose = createComposeRule()
+
+    // IO returns to Android's paused main looper; advancing only the Compose
+    // animation clock doesn't guarantee that a ViewModel continuation executes.
+    private fun awaitState(description: String, ready: () -> Boolean) {
+        val deadline = System.nanoTime() + 15_000_000_000L
+        while (!ready() && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue(description, ready())
+    }
 
     @Test fun planAndSessionOpenAndLocalSaveSurvivesWhileWatchReadIsSuspended() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -47,7 +60,7 @@ class SportPlanDuringSyncUiTest {
                 readDays = { listOf(ActivityDay(today.toString(), steps = 293)) }
             )
             compose.setContent { MojaDietaAiTheme { SportsScreen(diet, {}, sports) } }
-            compose.waitUntil(10_000L) { sports.data.value.plans == listOf(plan) }
+            awaitState("Local plan did not load") { sports.data.value.plans == listOf(plan) }
             assertTrue(sports.refreshing.value)
             assertFalse(sports.busy.value)
             compose.onNodeWithText("Zobacz plan").assertIsEnabled().performClick()
@@ -62,11 +75,14 @@ class SportPlanDuringSyncUiTest {
             // The existing plan edit path must not silently drop a write during sync.
             val editSaved = java.util.concurrent.atomic.AtomicBoolean(false)
             compose.runOnIdle { sports.plan(today.toString(), "PUSH test", false) { editSaved.set(true) } }
-            compose.waitUntil(10_000L) { !sports.busy.value && sports.data.value.plans.any { it.title == "PUSH test" } }
-            assertTrue(editSaved.get())
+            awaitState("Local save did not finish while watch read was suspended") { !sports.busy.value }
+            assertTrue("Local plan save callback missing: ${sports.message.value}", editSaved.get())
+            assertTrue("Local saved plan missing from state", sports.data.value.plans.any { it.title == "PUSH test" })
+            assertTrue("Local plan must already be on disk during watch read",
+                SportsSupport.read(app).plans.any { it.title == "PUSH test" })
             assertTrue(sports.refreshing.value)
             release.complete(Unit)
-            compose.waitUntil(10_000L) { !sports.refreshing.value }
+            awaitState("Health Connect merge did not finish") { !sports.refreshing.value }
             val saved = SportsSupport.read(app)
             assertEquals(setOf("PULL test", "PUSH test"), saved.plans.map { it.title }.toSet())
             assertEquals(listOf(record), saved.history)
