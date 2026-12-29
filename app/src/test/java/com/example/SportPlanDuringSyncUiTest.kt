@@ -60,8 +60,10 @@ class SportPlanDuringSyncUiTest {
             compose.onNodeWithText("Zaplanowane sesje (1)").assertExists()
             assertTrue(sports.refreshing.value)
             // The existing plan edit path must not silently drop a write during sync.
-            compose.runOnIdle { sports.plan(today.toString(), "PUSH test", false) }
+            val editSaved = java.util.concurrent.atomic.AtomicBoolean(false)
+            compose.runOnIdle { sports.plan(today.toString(), "PUSH test", false) { editSaved.set(true) } }
             compose.waitUntil(10_000L) { !sports.busy.value && sports.data.value.plans.any { it.title == "PUSH test" } }
+            assertTrue(editSaved.get())
             assertTrue(sports.refreshing.value)
             release.complete(Unit)
             compose.waitUntil(10_000L) { !sports.refreshing.value }
