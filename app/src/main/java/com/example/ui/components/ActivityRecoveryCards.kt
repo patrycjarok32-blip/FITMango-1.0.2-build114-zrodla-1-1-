@@ -73,5 +73,7 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
         }
         if (chart.isNotEmpty()) SportSleepChart(chart)
         Text(ActivityRecoverySupport.recovery(data, today), style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        MangoSleepCard(data, today, workouts)
     } }
 }

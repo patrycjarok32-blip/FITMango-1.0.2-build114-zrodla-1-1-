@@ -6,12 +6,17 @@ internal object WorkoutSetSupport {
                             val workoutId: String? = null, val rir: Int? = null)
 
     fun previousActualLoad(sports: SportsData, workouts: List<WorkoutSession>, exercise: String,
-                           active: WorkoutSession): PreviousLoad? {
-        val journal = lastKnownSet(sports, exercise, active)?.let {
+                           active: WorkoutSession): PreviousLoad? =
+        previousActualLoadBefore(sports, workouts, exercise, active.date, active.started, active.id)
+
+    /** Preparation view can inspect the same actual history without manufacturing an active session. */
+    fun previousActualLoadBefore(sports: SportsData, workouts: List<WorkoutSession>, exercise: String,
+                                 date: String, before: Long, excludingId: String? = null): PreviousLoad? {
+        val journal = lastKnownSetBefore(sports, exercise, date, before)?.let {
             PreviousLoad(it.date, it.time, it.kg, it.reps)
         }
         val history = workouts.asSequence()
-            .filter { it.id != active.id && it.ended > 0L && it.ended <= active.started && it.date <= active.date }
+            .filter { it.id != excludingId && it.ended > 0L && it.ended <= before && it.date <= date }
             .mapNotNull { workout ->
                 val last = workout.entries.filter {
                     it.done && it.exercise.trim().equals(exercise.trim(), ignoreCase = true) &&
@@ -38,10 +43,13 @@ internal object WorkoutSetSupport {
     }
 
     fun lastKnownSet(sports: SportsData, exercise: String, session: WorkoutSession): SportSet? =
+        lastKnownSetBefore(sports, exercise, session.date, session.started)
+
+    private fun lastKnownSetBefore(sports: SportsData, exercise: String, date: String, before: Long): SportSet? =
         sports.sets.asSequence()
             .filter { it.exercise.trim().equals(exercise.trim(), ignoreCase = true) }
             .filter { it.kg.isFinite() && it.kg >= 0 && it.reps > 0 }
-            .filter { it.date < session.date || (it.date == session.date && it.time in 1L until session.started) }
+            .filter { it.date < date || (it.date == date && it.time in 1L until before) }
             .maxWithOrNull(compareBy<SportSet> { it.date }.thenBy { it.time })
 
     fun restSeconds(sports: SportsData, session: WorkoutSession, exercise: String): Int {

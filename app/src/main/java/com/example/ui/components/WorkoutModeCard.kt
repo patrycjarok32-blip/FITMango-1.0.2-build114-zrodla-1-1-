@@ -1,10 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -136,6 +140,9 @@ fun WorkoutModeCard(
             }
             if (plan != null && !plan.rest && plan.exercises.isNotEmpty() && (!savedHere || showStartAgain)) {
                 Text("${plan.title} • ${plan.exercises.size} ćwiczeń • ${plan.exercises.sumOf { it.sets }} serii")
+                MangoStrengthPreparation(plan, progressionDay, currentDay, workouts, sports,
+                    recoveryForCoach.takeIf { progressionDay == currentDay })
+                StrengthPlanPreview(plan)
                 Button(onClick = { onStart(plan) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("▶ Rozpocznij trening")
                 }
@@ -244,20 +251,37 @@ fun WorkoutModeCard(
             }
             if (!allCompleted) Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("TERAZ ĆWICZYSZ", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SportBadge(SportGlyph.STRENGTH, selected = true)
-                        Text(selected.orEmpty(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.padding(10.dp).testTag("workout_compact_player"),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        selected?.let { name ->
+                            Box(Modifier.width(84.dp).testTag("workout_inline_illustration")) {
+                                Column(Modifier.testTag("workout_illustration_toggle").clickable(
+                                    onClickLabel = if (showIllustration) "Ukryj ilustrację" else "Powiększ ilustrację",
+                                    onClick = { showIllustration = !showIllustration }),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CompactExerciseIllustration(name, Modifier.size(76.dp))
+                                    Text(if (showIllustration) "Zwiń" else "Powiększ", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text(selected.orEmpty(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            selected?.let { Text(TrainingMapSupport.groupFor(it).label,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.testTag("workout_target_muscle")) }
+                            Text(latestActual?.let { "Ostatni ciężar: ${StrengthLoadProgression.kg(it.kg)} kg × ${it.reps} powt." }
+                                ?: "Ostatni ciężar: brak zapisu",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.testTag("workout_last_load"))
+                            Text("Ostatni zapas: ${latestActual?.rir?.let { "RIR " + StrengthLoadProgression.rirLabel(it) } ?: "nie oceniono"}",
+                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("workout_last_rir"))
+                        }
                     }
-                    Text(latestActual?.let { "Ostatni ciężar: ${StrengthLoadProgression.kg(it.kg)} kg × ${it.reps} powt." }
-                        ?: "Ostatni ciężar: brak zapisu",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.testTag("workout_last_load"))
-                    Text("Ostatni zapas: ${latestActual?.rir?.let { "RIR " + StrengthLoadProgression.rirLabel(it) } ?: "nie oceniono"}",
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("workout_last_rir"))
-                    Text("Ćwiczenie ${exercises.indexOf(selected) + 1} z ${exercises.size}", style = MaterialTheme.typography.labelLarge)
                     if (selected != null) {
                         val goal = remember(sports.plans, active.entries, active.plannedSessionId, active.date, selected) {
                             WorkoutSetSupport.activeGoal(sports, active, selected)
@@ -272,9 +296,13 @@ fun WorkoutModeCard(
                                 currentRir = active.entries.filter { it.exercise == selected && it.done }.mapNotNull { it.rir }.minOrNull(),
                                 availableLoads = sports.availableExerciseLoads,
                                  recovery = recoveryForCoach.takeIf { activeDay == currentDay })
-                            if (onSaveExerciseLoads != null) AvailableStrengthLoadsCard(selected,
-                                AvailableStrengthLoads.forExercise(sports, selected), busy, onSaveExerciseLoads)
                         }
+                        if (showIllustration) WorkoutOfflineIllustration(selected)
+                        else if (ExerciseLibraryImageSource.openArtExercise(selected))
+                            Text("Frog Pump: Alex Mollard / Open Exercise Art • CC BY-SA 4.0",
+                                style = MaterialTheme.typography.labelSmall)
+                        else if (CuratedExercisePhotos.illustrationAsset(selected, 0) != null)
+                            Text(CuratedExercisePhotos.REPDB_CREDIT, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -300,19 +328,21 @@ fun WorkoutModeCard(
                 val lastInSession = active.entries.filter { it.exercise == entry.exercise && it.done && it.number < entry.number }
                     .maxByOrNull { it.number }
                 var kg by rememberSaveable(active.id, nextEntry, entry.exercise) {
-                    mutableStateOf(lastInSession?.kg?.toString() ?: if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: "0")
+                    mutableStateOf(lastInSession?.kg?.toString() ?: if (entry.kg > 0.0) entry.kg.toString() else prior?.kg?.toString() ?: latestActual?.kg?.toString() ?: "0")
                 }
                 var reps by rememberSaveable(active.id, nextEntry, entry.exercise) {
-                    mutableStateOf(lastInSession?.reps?.toString() ?: prior?.reps?.toString() ?: entry.reps.toString())
+                    mutableStateOf(lastInSession?.reps?.toString() ?: prior?.reps?.toString() ?: latestActual?.reps?.toString() ?: entry.reps.toString())
                 }
                 val exerciseEntries = active.entries.filter { it.exercise == entry.exercise }
                 Text("Seria ${entry.number} z ${exerciseEntries.size} • zapisano ${exerciseEntries.count { it.done }}",
                     style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(kg, { kg = it }, label = { Text("kg") },
-                        modifier = Modifier.weight(1f), singleLine = true)
+                        modifier = Modifier.weight(1f).testTag("workout_set_kg"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(reps, { reps = it }, label = { Text("Powtórzenia") },
-                        modifier = Modifier.weight(1f), singleLine = true)
+                        modifier = Modifier.weight(1f).testTag("workout_set_reps"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 var rir by rememberSaveable(active.id, nextEntry, entry.exercise) { mutableStateOf<Int?>(null) }
                 var chooseRir by remember(active.id, nextEntry, entry.exercise) { mutableStateOf(false) }
@@ -343,18 +373,29 @@ fun WorkoutModeCard(
                 }
                 val weight = kg.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
                 val count = reps.toIntOrNull()?.takeIf { it in 1..1000 }
+                val restSeconds = WorkoutSetSupport.restSeconds(sports, active, entry.exercise)
+                Text(if (restSeconds > 0) "Po zapisie: automatyczna przerwa ${restSeconds} s" else "W planie nie ustawiono przerwy",
+                    modifier = Modifier.testTag("workout_set_rest_target"), style = MaterialTheme.typography.labelSmall)
                 Button(onClick = {
                     if (weight != null && count != null) {
                         val committed: () -> Unit = {
                             committedSetIndex = nextEntry
-                            startRest(WorkoutSetSupport.restSeconds(sports, active, entry.exercise))
+                            startRest(restSeconds)
                         }
                         if (onEntryWithRir != null) onEntryWithRir(active.id, nextEntry, count, weight, true, rir, committed)
                         else onEntry(active.id, nextEntry, count, weight, true, committed)
                     }
                 }, enabled = !busy && weight != null && count != null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("workout_save_set")) {
+                    Icon(Icons.Outlined.Check, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
                     Text("Zapisz serię")
+                }
+            }
+            if (selected != null && !allCompleted && onSaveExerciseLoads != null) {
+                key(active.id, selected) {
+                    AvailableStrengthLoadsCard(selected, AvailableStrengthLoads.forExercise(sports, selected), busy,
+                        onSaveExerciseLoads)
                 }
             }
             if (onAppendSet != null) {
@@ -433,10 +474,6 @@ fun WorkoutModeCard(
                     })
             }
             if (selected != null && !allCompleted) {
-                TextButton(onClick = { showIllustration = !showIllustration }, modifier = Modifier.testTag("workout_illustration_toggle")) {
-                    Text(if (showIllustration) "Ukryj ilustrację" else "Pokaż ilustrację ćwiczenia")
-                }
-                if (showIllustration) WorkoutOfflineIllustration(selected)
                 OutlinedButton(onClick = { showTechnique = true }, modifier = Modifier.fillMaxWidth()
                     .testTag("workout_open_offline_technique")) {
                     Icon(Icons.Outlined.Image, contentDescription = null)

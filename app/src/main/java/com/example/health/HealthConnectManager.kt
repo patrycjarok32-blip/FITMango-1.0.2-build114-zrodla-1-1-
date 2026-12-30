@@ -148,7 +148,8 @@ class HealthConnectManager(private val context: Context) : HealthConnectReader {
             val sleep = SleepReadSupport.summarize(sameWakeDate, end, zone)
             val sleepSource = sleep?.source.orEmpty()
             com.example.viewmodel.ActivityDay(day.toString(), steps, sleep?.minutes, sleep?.estimated ?: false,
-                (if (stepsAllowed) "Kroki: Health Connect (priorytety źródeł); sen: " else "Kroki: brak uprawnienia; sen: ") + sleepSource.ifBlank { "brak odczytu" }, now.toEpochMilli())
+                (if (stepsAllowed) "Kroki: Health Connect (priorytety źródeł); sen: " else "Kroki: brak uprawnienia; sen: ") + sleepSource.ifBlank { "brak odczytu" }, now.toEpochMilli(),
+                sleep?.start?.toEpochMilli(), sleep?.end?.toEpochMilli())
         }
     }
 

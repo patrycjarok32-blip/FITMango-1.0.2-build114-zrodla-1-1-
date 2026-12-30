@@ -372,7 +372,8 @@ object SportsSupport {
         } })
         .put("daily", JSONArray().also { a -> data.daily.forEach { d -> a.put(JSONObject().put("date", d.date)
             .put("steps", d.steps ?: JSONObject.NULL).put("sleep", d.sleepMinutes ?: JSONObject.NULL)
-            .put("sleepEstimated", d.sleepEstimated).put("sources", d.sources).put("readAt", d.readAt)) } })
+            .put("sleepEstimated", d.sleepEstimated).put("sources", d.sources).put("readAt", d.readAt)
+            .put("sleepStartMillis", d.sleepStartMillis ?: JSONObject.NULL).put("sleepEndMillis", d.sleepEndMillis ?: JSONObject.NULL)) } })
         .put("recovery", JSONArray().also { a -> data.recovery.forEach { d -> a.put(JSONObject().put("date", d.date)
             .put("energy", d.energy).put("fatigue", d.fatigue)) } })
         .put("sets", JSONArray().also { array -> data.sets.forEach { s -> array.put(JSONObject().put("id", s.id).put("date", s.date)
@@ -401,7 +402,9 @@ object SportsSupport {
             json.optLong("updated", 0), json.optInt("goal", 3),
             rows("daily").map { ActivityDay(it.getString("date"), if (it.isNull("steps")) null else it.getLong("steps"),
                 if (it.isNull("sleep")) null else it.getLong("sleep"), it.optBoolean("sleepEstimated", false),
-                it.optString("sources", "Health Connect"), it.optLong("readAt", 0)) },
+                it.optString("sources", "Health Connect"), it.optLong("readAt", 0),
+                if (it.isNull("sleepStartMillis")) null else it.getLong("sleepStartMillis"),
+                if (it.isNull("sleepEndMillis")) null else it.getLong("sleepEndMillis")) },
             rows("recovery").map { RecoveryCheck(it.getString("date"), it.getInt("energy"), it.getInt("fatigue")) },
             json.optString("goalMode", "days"), json.optInt("minuteGoal", 150), json.optInt("walkGoal", 3),
             json.optLong("healthUpdated", 0), json.optString("readNote", ""),
@@ -450,7 +453,9 @@ object SportsSupport {
         require(data.daily.size <= 400 && data.recovery.size <= 730)
         require(data.daily.map { it.date }.distinct().size == data.daily.size && data.recovery.map { it.date }.distinct().size == data.recovery.size)
         data.daily.forEach { LocalDate.parse(it.date); require((it.steps == null || it.steps in 0..1000000L) &&
-            (it.sleepMinutes == null || it.sleepMinutes in 1..1440L) && it.readAt >= 0 && it.sources.length <= 2000) }
+            (it.sleepMinutes == null || it.sleepMinutes in 1..1440L) && it.readAt >= 0 && it.sources.length <= 2000)
+            require((it.sleepStartMillis == null && it.sleepEndMillis == null) ||
+                (it.sleepStartMillis != null && it.sleepEndMillis != null && it.sleepStartMillis >= 0 && it.sleepEndMillis > it.sleepStartMillis)) }
         data.recovery.forEach { LocalDate.parse(it.date); require(it.energy in 1..5 && it.fatigue in 1..5) }
         require(data.sets.map { it.id }.distinct().size == data.sets.size && data.plans.filter { it.sessionId.isNotBlank() }.map { it.sessionId }.distinct().size == data.plans.count { it.sessionId.isNotBlank() } && data.plans.filter { it.sessionId.isBlank() }.map { it.date }.distinct().size == data.plans.count { it.sessionId.isBlank() })
         require(data.history.map { it.id }.distinct().size == data.history.size)

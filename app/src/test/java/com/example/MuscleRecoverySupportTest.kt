@@ -85,6 +85,21 @@ class MuscleRecoverySupportTest {
         assertEquals("4 d", r.row(TrainingMapGroup.THIGHS).elapsed(now))
     }
 
+    @Test fun mirroredSetsCountOnceAndDistinctIdenticalSetsInOneSessionRemainSeparate() {
+        val latest = saved("two", 4, listOf(set("Goblet squat"), set("Goblet squat").copy(number = 2))).copy(title = "LEGS")
+        val date = today.toString()
+        val mirror = listOf(
+            SportSet("a", date, "Goblet squat", 10, 0.0, latest.ended),
+            SportSet("b", date, "Goblet squat", 10, 0.0, latest.ended),
+            SportSet("c", date, "Goblet squat", 7, 5.0, atHours(8).toEpochMilli()))
+        val row = evaluate(SportsData(sets = mirror), listOf(latest, latest)).row(TrainingMapGroup.THIGHS)
+        assertEquals(3, row.recentSets)
+        assertEquals(2, row.latestSets)
+        assertEquals("LEGS", row.latestSession)
+        assertEquals(listOf("Goblet squat"), row.latestExercises)
+        assertEquals("Niedawno trenowane • oceń zmęczenie", row.readiness(now))
+    }
+
     @Test fun differentSpecificCategoriesRemainDistinct() {
         val latest = saved("done", 4, listOf(set("Uginanie na biceps")))
         val next = SportPlan(today.toString(), "Triceps", false,

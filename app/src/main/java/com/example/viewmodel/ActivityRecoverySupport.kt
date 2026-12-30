@@ -9,7 +9,8 @@ import java.util.Locale
 
 /** Nullable reads remain unknown. Sleep belongs to its wake date, not its start date. */
 data class ActivityDay(val date: String, val steps: Long? = null, val sleepMinutes: Long? = null,
-    val sleepEstimated: Boolean = false, val sources: String = "Health Connect", val readAt: Long = 0)
+    val sleepEstimated: Boolean = false, val sources: String = "Health Connect", val readAt: Long = 0,
+    val sleepStartMillis: Long? = null, val sleepEndMillis: Long? = null)
 data class RecoveryCheck(val date: String, val energy: Int, val fatigue: Int)
 data class ActivitySummary(val minutes: Long, val activeDays: Int, val walks: Int, val sessions: Int)
 
@@ -99,8 +100,24 @@ object ActivityRecoverySupport {
     fun mergeImported(current: SportsData, imported: List<SportSession>?, days: List<ActivityDay>?, readAt: Long, note: String): SportsData = current.copy(
         history = if (imported == null) current.history else mergeHistory(current.history, imported),
         updated = if (imported == null) current.updated else readAt,
-        daily = if (days == null) current.daily else (current.daily.filter { old -> days.none { it.date == old.date } } + days)
-            .sortedByDescending { it.date }.take(400),
+        daily = if (days == null) current.daily else {
+            val previous = current.daily.associateBy { it.date }
+            val updatedDays = days.map { row ->
+                val old = previous[row.date]
+                // Losing permission or a temporary empty read must not erase an observed night.
+                // Keep the old read time and identify it as retained, rather than claiming a new
+                // sleep measurement. A new valid sleep record replaces its entire time pair.
+                if (row.sleepMinutes == null && old?.sleepMinutes != null) row.copy(
+                    sleepMinutes = old.sleepMinutes, sleepEstimated = old.sleepEstimated,
+                    sleepStartMillis = old.sleepStartMillis, sleepEndMillis = old.sleepEndMillis,
+                    readAt = old.readAt,
+                    sources = (row.sources + " • Sen zachowany z poprzedniego odczytu: " +
+                        old.sources.substringBefore(" • Sen zachowany z poprzedniego odczytu: ")).take(2000))
+                else row
+            }
+            (current.daily.filter { old -> days.none { it.date == old.date } } + updatedDays)
+                .sortedByDescending { it.date }.take(400)
+        },
         healthUpdated = if (days == null) current.healthUpdated else readAt,
         readNote = note.take(2000))
     fun duplicateCount(sessions: List<SportSession>) = sessions.size - unique(sessions).size

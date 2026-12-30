@@ -18,7 +18,18 @@ internal object MuscleRecoverySupport {
         val lastRecorded: Instant?,
         val inNextPlan: Boolean,
         val closeRepeat: Boolean,
+        val recentSets: Int = 0,
+        val latestSets: Int = 0,
+        val latestSession: String? = null,
+        val latestExercises: List<String> = emptyList(),
     ) {
+        fun recent(now: Instant) = lastRecorded?.let { Duration.between(it, now).toHours() < 24 } == true
+        fun readiness(now: Instant): String = when {
+            closeRepeat -> "Krótki odstęp przed kolejną sesją"
+            recent(now) -> "Niedawno trenowane • oceń zmęczenie"
+            lastRecorded != null -> "Dłuższy odstęp • gotowość nieznana"
+            else -> "Brak danych o obciążeniu"
+        }
         fun elapsed(now: Instant): String = lastRecorded?.let { time ->
             val hours = Duration.between(time, now).toHours().coerceAtLeast(0)
             when {
@@ -52,37 +63,21 @@ internal object MuscleRecoverySupport {
         now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): MapData {
         val nowMillis = now.toEpochMilli()
         val firstDay = today.minusDays(13)
-        val observed = mutableMapOf<TrainingMapGroup, Instant>()
-        var unmapped = false
-        fun record(name: String, time: Instant) {
-            if (time > now || time.atZone(zone).toLocalDate() !in firstDay..today) return
-            val group = TrainingMapSupport.groupFor(name)
-            if (group == TrainingMapGroup.UNKNOWN) {
-                unmapped = true
-                return
+        val recent = RecordedStrengthHistory.rows(data.sets, workouts, today, now, firstDay.minusDays(1))
+            .filter { entry ->
+                if (entry.time <= 0L) return@filter false
+                val recordedDay = Instant.ofEpochMilli(entry.time).atZone(zone).toLocalDate()
+                // A late journal save is not proof of an exercise timestamp. A completed
+                // workout can span midnight, so its known end time remains valid.
+                recordedDay in firstDay..today && (entry.sessionId != null || recordedDay == entry.day)
             }
-            if (observed[group]?.let { it >= time } != true) observed[group] = time
-        }
-
-        // Sets have no per-set timestamp in a saved session. Use the session end, and
-        // label the result "od zapisu", not the time since the last repetition.
+            .groupBy { TrainingMapSupport.groupFor(it.exercise) }
+        val unmapped = TrainingMapGroup.UNKNOWN in recent
+        val observed = recent.filterKeys { it != TrainingMapGroup.UNKNOWN }
         val completed = workouts.filter { w ->
             w.started > 0L && w.ended >= w.started && w.ended <= nowMillis &&
                 date(w.date)?.let { it <= today } == true && w.entries.any(::validDone)
         }.sortedByDescending { it.ended }.distinctBy { it.id }
-        completed.forEach { w ->
-            val end = Instant.ofEpochMilli(w.ended)
-            w.entries.filter(::validDone).forEach { record(it.exercise, end) }
-        }
-        // Journal entries mirror completed sessions and may also contain earlier independent
-        // records. Taking a timestamp maximum (not counting sets twice) is robust to that.
-        // A historical entry saved later is not proof of the time the exercise was performed.
-        data.sets.filter { set ->
-            set.time in 1L..nowMillis && validSet(set.exercise, set.reps, set.kg)
-        }.forEach { set ->
-            val time = Instant.ofEpochMilli(set.time)
-            if (date(set.date) == time.atZone(zone).toLocalDate()) record(set.exercise, time)
-        }
 
         val active = workouts.filter { w ->
             w.started in 1L..nowMillis && w.ended == 0L && date(w.date)?.let { it <= today } == true
@@ -102,13 +97,18 @@ internal object MuscleRecoverySupport {
         // Broad library categories are displayed when used without inventing individual muscles.
         val visibleGroups = basic + observed.keys + (nextGroups - TrainingMapGroup.UNKNOWN)
         val rows = visibleGroups.map { group ->
-            val last = observed[group]
+            val history = observed[group].orEmpty()
+            val latestTime = history.maxOfOrNull { it.time }
+            val last = latestTime?.let(Instant::ofEpochMilli)
+            val latest = history.filter { it.time == latestTime }
             val next = group in nextGroups
             // Plans know the calendar day, not an exact start hour. A repeated category on
             // the same/next calendar day is a cue to consider fatigue, never a "48h rule".
             val close = next && last != null && planDate != null &&
                 planDate <= last.atZone(zone).toLocalDate().plusDays(1)
-            Row(group, last, next, close)
+            Row(group, last, next, close, history.size, latest.size,
+                latest.mapNotNull { it.sessionTitle }.distinct().singleOrNull(),
+                latest.map { it.exercise }.distinct().take(4))
         }.sortedWith(compareByDescending<Row> { it.closeRepeat }
             .thenByDescending { it.lastRecorded }.thenByDescending { it.inNextPlan }.thenBy { it.group.ordinal })
         return MapData(rows, nextPlan, unmapped, TrainingMapGroup.UNKNOWN in nextGroups, now)

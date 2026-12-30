@@ -222,6 +222,7 @@ class WorkoutModeCardTest {
         fun stageLine(stage: com.example.viewmodel.PostStrengthTreadmill.Stage) =
             "${stage.name} · ${stage.minutes} min · ${stage.speed} km/h · ${stage.incline}"
         compose.onNodeWithTag("post_strength_treadmill_variant").assertTextEquals(plan.variant.label)
+        compose.onNodeWithTag("mango_post_strength_cue").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_control").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_video_open").assertDoesNotExist()
         compose.onNodeWithTag("post_strength_treadmill_details").performScrollTo().performClick()

@@ -116,6 +116,8 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                                     Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "Szczegóły sesji")
                                 }
                                 if (resume || start) {
+                                    if (start && row.plan.exercises.isNotEmpty())
+                                        MangoStrengthPreparation(row.plan, today, today, workouts, data, readiness)
                                     if (resume && active != null) Text(
                                         "Zapisano ${active.entries.count { it.done }} / ${active.entries.size} serii",
                                         style = MaterialTheme.typography.bodySmall)
@@ -269,15 +271,18 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
             }
             if (dayPlans.isEmpty())
                 Text("Brak zaplanowanych treningów", style = MaterialTheme.typography.bodyMedium)
-            dayPlans.forEach { plan ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)), diameter = 24.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(if (plan.rest) "Regeneracja" else plan.title, style = MaterialTheme.typography.titleSmall)
-                        Text(listOfNotNull(plan.category.takeUnless { plan.rest }, plan.targetDistanceKm?.let { "$it km" },
-                            plan.targetMinutes?.let { "$it min" }, MangoWorkoutInsights.plannedStatus(plan, data, workouts))
-                            .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            dayPlans.forEachIndexed { planIndex, plan ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SportBadge(if (plan.rest) SportGlyph.REST else sportGlyph(SportTodaySupport.kind(plan)), diameter = 24.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (plan.rest) "Regeneracja" else plan.title, style = MaterialTheme.typography.titleSmall)
+                            Text(listOfNotNull(plan.category.takeUnless { plan.rest }, plan.targetDistanceKm?.let { "$it km" },
+                                plan.targetMinutes?.let { "$it min" }, MangoWorkoutInsights.plannedStatus(plan, data, workouts))
+                                .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
+                    key(plan.sessionId, plan.title, plan.date, planIndex) { StrengthPlanPreview(plan) }
                 }
             }
             if (recordedActivities.isNotEmpty()) Text("Z dziennika / zegarka: ${recordedActivities.size} • powiązane z planem: $confirmed",

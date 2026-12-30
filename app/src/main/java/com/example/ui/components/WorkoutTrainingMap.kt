@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.viewmodel.WorkoutSession
 
@@ -126,18 +128,22 @@ internal fun WorkoutTrainingMapHistory(workouts: List<WorkoutSession>) {
 }
 
 @Composable
-private fun TrainingSilhouette(
+internal fun TrainingSilhouette(
     back: Boolean,
     available: Set<TrainingMapGroup>,
     selected: TrainingMapGroup,
     onSelect: (TrainingMapGroup) -> Unit,
+    regionColors: Map<TrainingMapGroup, androidx.compose.ui.graphics.Color> = emptyMap(),
+    tag: String = "training_map_silhouette",
 ) {
     val regions = if (back) backRegions else frontRegions
     val currentSelect by rememberUpdatedState(onSelect)
     val colors = MaterialTheme.colorScheme
     Canvas(
         Modifier.size(width = 162.dp, height = 226.dp)
-            .testTag(if (back) "training_map_silhouette_back" else "training_map_silhouette_front")
+            .testTag(if (back) tag + "_back" else tag + "_front")
+            .semantics { contentDescription = (if (back) "Sylwetka od tyłu" else "Sylwetka od przodu") +
+                ". Wybierz również partię przyciskiem poniżej." }
             .pointerInput(regions, available) {
                 detectTapGestures { pos ->
                     val x = pos.x / size.width
@@ -156,7 +162,7 @@ private fun TrainingSilhouette(
         val h = size.height
         fun point(x: Float, y: Float) = Offset(w * x, h * y)
         fun extent(x: Float, y: Float) = Size(w * x, h * y)
-        val silhouette = if (selected == TrainingMapGroup.WHOLE_BODY) colors.primaryContainer else colors.surfaceVariant
+        val silhouette = if (selected == TrainingMapGroup.WHOLE_BODY && regionColors.isEmpty()) colors.primaryContainer else colors.surfaceVariant
         val shade = Brush.verticalGradient(listOf(silhouette, colors.outlineVariant), endY = h)
         drawOval(shade, topLeft = point(.408f, .025f), size = extent(.184f, .135f))
         drawRoundRect(shade, topLeft = point(.459f, .141f), size = extent(.082f, .087f), cornerRadius = CornerRadius(w * .04f))
@@ -169,12 +175,16 @@ private fun TrainingSilhouette(
                 strokeWidth = w * .142f, cap = StrokeCap.Round)
         }
         for (r in regions) {
-            val color = when {
+            val color = regionColors[r.group] ?: when {
                 r.group == selected -> colors.primary
                 r.group in available -> colors.tertiary
                 else -> colors.surface.copy(alpha = .34f)
             }
-            drawOval(color, topLeft = point(r.x - r.width / 2, r.y - r.height / 2), size = extent(r.width, r.height))
+            val topLeft = point(r.x - r.width / 2, r.y - r.height / 2)
+            val regionSize = extent(r.width, r.height)
+            drawOval(color, topLeft = topLeft, size = regionSize)
+            if (regionColors.isNotEmpty() && r.group == selected) drawOval(colors.onSurface,
+                topLeft = topLeft, size = regionSize, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
         }
     }
 }

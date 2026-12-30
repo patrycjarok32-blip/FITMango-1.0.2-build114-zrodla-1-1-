@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.ui.components.RecoveryCard
@@ -43,6 +44,19 @@ class MuscleRecoveryMapUiTest {
         compose.onNodeWithTag("muscle_recovery_expand").performScrollTo().performClick()
         compose.onNodeWithTag("muscle_recovery_row_THIGHS").assertExists()
         compose.onNodeWithTag("muscle_recovery_row_CHEST").assertExists()
+        compose.onNodeWithTag("muscle_recovery_selected").assertTextEquals("Uda")
+        compose.onNodeWithTag("muscle_recovery_sets").assertTextContains("Ostatnie 14 dni: 1 seria", substring = true)
+        compose.onNodeWithTag("muscle_recovery_back").performScrollTo().performClick()
+        compose.onNodeWithTag("muscle_recovery_silhouette_back").performScrollTo().performTouchInput {
+            click(Offset(width * .42f, height * .317f))
+        }
+        compose.onNodeWithTag("muscle_recovery_selected").assertTextEquals("Plecy")
+        compose.onNodeWithTag("muscle_recovery_status").assertTextEquals("Brak danych o obciążeniu")
+        compose.onNodeWithTag("muscle_recovery_front").performScrollTo().performClick()
+        compose.onNodeWithTag("muscle_recovery_silhouette_front").performScrollTo().performTouchInput {
+            click(Offset(width * .426f, height * .632f))
+        }
+        compose.onNodeWithTag("muscle_recovery_selected").assertTextEquals("Uda")
         compose.onNodeWithText("Brak zapisu nie oznacza odpoczynku", substring = true).assertExists()
         compose.onNodeWithText("Dodaj / popraw samopoczucie", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("muscle_recovery_expand").performScrollTo().performClick()

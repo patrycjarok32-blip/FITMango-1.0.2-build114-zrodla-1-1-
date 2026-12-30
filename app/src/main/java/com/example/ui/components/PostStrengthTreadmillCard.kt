@@ -116,8 +116,9 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
                     }
                     if (!details) TextButton(onClick = { dismissed = true; onDismiss() }) { Text("Pomiń") }
                 }
-                if (!expanded) Text("Marsz w aplikacji (20 min) lub film z trenerem. Bieżnię ustawiasz ręcznie.",
-                    style = MaterialTheme.typography.bodySmall)
+                if (!expanded) Text("Mango Trener: " + MangoStrengthSessionCue.after(suggestedPlan) +
+                    " Bieżnię ustawiasz ręcznie.", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("mango_post_strength_cue"))
             }
             if (expanded) {
                 if (attendance == null) {

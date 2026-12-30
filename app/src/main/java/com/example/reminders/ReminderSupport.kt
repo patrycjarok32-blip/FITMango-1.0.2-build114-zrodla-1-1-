@@ -78,7 +78,7 @@ object ReminderSupport {
     }
     fun schedule(context: Context, cancelDisabled: Boolean = false) {
         val s = read(context)
-        if (!s.water && !s.creatine && !s.day && !s.weight && !s.activity && !s.weekly) {
+        if (!s.water && !s.creatine && !s.day && !s.weight && !s.activity && !s.weekly && !com.example.sleep.MangoSleepPreferences.read(context).reminderEnabled) {
             if (cancelDisabled && prefs(context).getBoolean("scheduled", false)) {
                 WorkManager.getInstance(context).cancelUniqueWork(WORK)
                 prefs(context).edit().putBoolean("scheduled", false).apply()

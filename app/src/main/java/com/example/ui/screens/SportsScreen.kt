@@ -207,7 +207,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     val duplicates by produceState<List<SportSession>>(emptyList(), data, needsHistory) { if (needsHistory) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
     val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(activitySection, trainingPage, showExtras, showReport) { sectionListState.scrollToItem(0) }
-    LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp),
+    LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp)
+        .testTag("sport_sections_list"),
         state = sectionListState, verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
         item {
@@ -263,6 +264,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Raport tygodnia") }
                 }
             }
+        }
+        if (activitySection == "progress" && !showExtras && !showReport) item {
+            UnifiedSportProgressChart(viewModel, data, workouts, today)
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
             val monthStart = today.withDayOfMonth(1)

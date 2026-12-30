@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,31 +49,99 @@ internal fun MuscleRecoveryMap(data: SportsData, today: LocalDate, workouts: Lis
         Text(if (expanded) "Zwiń mapę partii" else "Rozwiń mapę partii")
     }
     if (expanded) {
+        RecoveryPartDetails(map)
         if (map.nextPlan == null) Text("Brak kolejnego treningu z rozpisanymi ćwiczeniami.", style = MaterialTheme.typography.bodySmall)
         Text("Czas od zapisu w ostatnich 14 dniach. Krótki odstęp oznacza powtórzenie kategorii ćwiczeń w tym samym lub kolejnym dniu kalendarzowym.",
             style = MaterialTheme.typography.bodySmall)
-        map.rows.forEach { row ->
-            Surface(color = if (row.closeRepeat) MaterialTheme.colorScheme.tertiaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (row.closeRepeat) MaterialTheme.colorScheme.onTertiaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth().testTag("muscle_recovery_row_" + row.group.name)) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(row.group.label, style = MaterialTheme.typography.bodyMedium)
-                        if (row.inNextPlan) Text(if (row.closeRepeat) "W kolejnym planie • krótki odstęp" else "W kolejnym planie",
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                    Text(row.elapsed(map.now), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
         if (map.hasUnmappedHistory || map.hasUnmappedPlan)
             Text("Część ćwiczeń bez przypisanej partii; nie zgadujemy ich obciążenia.",
                 style = MaterialTheme.typography.bodySmall)
         Text("To historia kategorii i wskazówka, nie pomiar regeneracji. Sam zapis z zegarka bez serii nie pozwala określić partii. Brak zapisu nie oznacza odpoczynku; plan pozostaje bez zmian.",
             style = MaterialTheme.typography.labelSmall)
     }
+}
+
+
+/** Both silhouette tapping and accessible group buttons select one evidence detail.
+ * Broad groups remain separate buttons; we don't assign them to individual muscles. */
+@Composable
+private fun RecoveryPartDetails(map: MuscleRecoverySupport.MapData) {
+    val colors = MaterialTheme.colorScheme
+    val latest = map.recorded.maxByOrNull { it.lastRecorded!! }
+    val default = latest?.group ?: map.rows.firstOrNull { it.inNextPlan }?.group ?: TrainingMapGroup.CHEST
+    var groupName by rememberSaveable { mutableStateOf(default.name) }
+    val chosen = map.rows.firstOrNull { it.group.name == groupName } ?: map.rows.first { it.group == default }
+    val backGroups = setOf(TrainingMapGroup.BACK, TrainingMapGroup.TRICEPS, TrainingMapGroup.GLUTES)
+    val frontGroups = setOf(TrainingMapGroup.CHEST, TrainingMapGroup.BICEPS, TrainingMapGroup.CORE)
+    var back by rememberSaveable { mutableStateOf(chosen.group in backGroups) }
+    fun select(group: TrainingMapGroup) {
+        groupName = group.name
+        if (group in backGroups) back = true
+        if (group in frontGroups) back = false
+    }
+    fun color(row: MuscleRecoverySupport.Row): Color = when {
+        row.closeRepeat || row.recent(map.now) -> colors.tertiary
+        row.lastRecorded != null -> colors.primary
+        else -> colors.outlineVariant
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !back, onClick = { back = false }, label = { Text("Przód") },
+            modifier = Modifier.testTag("muscle_recovery_front"))
+        FilterChip(selected = back, onClick = { back = true }, label = { Text("Tył") },
+            modifier = Modifier.testTag("muscle_recovery_back"))
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TrainingSilhouette(back, map.rows.map { it.group }.toSet(), chosen.group, ::select,
+            regionColors = map.rows.associate { it.group to color(it) }, tag = "muscle_recovery_silhouette")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        RecoveryLegend(colors.tertiary, "Niedawno lub krótki odstęp w planie")
+        RecoveryLegend(colors.primary, "Zapis starszy niż 24 godziny")
+        RecoveryLegend(colors.outlineVariant, "Brak zapisu")
+    }
+    Text("Wybierz partię na sylwetce lub z listy.", style = MaterialTheme.typography.labelMedium)
+    if (map.rows.any { it.group in setOf(TrainingMapGroup.ARMS, TrainingMapGroup.WHOLE_BODY) })
+        Text("Szerokie kategorie są dostępne z listy; nie przypisujemy ich do pojedynczych mięśni.",
+            style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        map.rows.forEach { row ->
+            FilterChip(selected = row.group == chosen.group, onClick = { select(row.group) },
+                modifier = Modifier.testTag("muscle_recovery_row_" + row.group.name),
+                label = { Text(row.group.label + if (row.recentSets > 0) " · " + row.recentSets else "") })
+        }
+    }
+    Surface(color = colors.surfaceVariant, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(chosen.group.label, style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.testTag("muscle_recovery_selected"))
+            Text(chosen.readiness(map.now), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("muscle_recovery_status"))
+            if (chosen.lastRecorded != null) {
+                Text("Od ostatniego zapisu: ${chosen.elapsed(map.now)}", style = MaterialTheme.typography.bodySmall)
+                chosen.latestSession?.let { Text("Ostatnia sesja: $it", style = MaterialTheme.typography.bodySmall) }
+                Text("Ostatni zapis: ${setsLabel(chosen.latestSets)} • Ostatnie 14 dni: ${setsLabel(chosen.recentSets)}",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("muscle_recovery_sets"))
+                if (chosen.latestExercises.isNotEmpty()) Text(chosen.latestExercises.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall)
+            } else Text("Nie można oszacować gotowości tej partii bez zapisanych serii.",
+                style = MaterialTheme.typography.bodySmall)
+            if (chosen.inNextPlan) Text("Ta partia jest w kolejnym planie.",
+                style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun RecoveryLegend(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(12.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun setsLabel(count: Int): String = "$count " + when {
+    count == 1 -> "seria"
+    count % 100 !in 12..14 && count % 10 in 2..4 -> "serie"
+    else -> "serii"
 }
