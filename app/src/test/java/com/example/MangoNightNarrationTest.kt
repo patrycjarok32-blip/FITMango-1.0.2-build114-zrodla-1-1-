@@ -45,10 +45,14 @@ class MangoNightNarrationTest {
         assertNull(MangoNarrationSupport.offlinePolishVoice(emptyList()))
     }
 
-    @Test fun scriptsAreLocalCompleteAndOfferBothCategories() {
-        assertEquals(6, MangoNarration.entries.size)
-        assertEquals(3, MangoNarration.entries.count { it.category == MangoNarrationCategory.GUIDED })
-        assertEquals(3, MangoNarration.entries.count { it.category == MangoNarrationCategory.STORY })
+    @Test fun scriptsAreLocalCompleteAndOfferAllFourCategories() {
+        assertEquals(20, MangoNarration.entries.size)
+        assertEquals(20, MangoNarration.entries.map { it.title }.distinct().size)
+        assertEquals(20, MangoNarration.entries.map { it.segments.joinToString() }.distinct().size)
+        assertEquals(5, MangoNarration.entries.count { it.category == MangoNarrationCategory.GUIDED })
+        assertEquals(6, MangoNarration.entries.count { it.category == MangoNarrationCategory.STORY })
+        assertEquals(4, MangoNarration.entries.count { it.category == MangoNarrationCategory.VISUALIZATION })
+        assertEquals(5, MangoNarration.entries.count { it.category == MangoNarrationCategory.MIND })
         MangoNarration.entries.forEach { item ->
             assertTrue(item.segments.size >= 5)
             assertTrue(item.segments.all { it.text.length in 25..4000 && it.pauseAfterMillis in 2000L..15000L })

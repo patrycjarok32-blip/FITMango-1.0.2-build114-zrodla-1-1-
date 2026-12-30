@@ -98,4 +98,30 @@ class MangoNightNarrationUiTest {
             MangoSleepPreferences.savePreset(context, old)
         }
     }
+
+    @Test fun expandedLibraryOffersTwentySessionsWithoutShowingEveryTitleOrStartingAudio() {
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                RecoveryCard(SportsData(), LocalDate.now())
+            }
+        } }
+        compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+        compose.onNodeWithText("Po polsku • 20 sesji").performScrollTo().assertExists()
+        compose.onNodeWithTag("mango_narration_expand").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_category_MIND").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_category_count").assertTextContains("5 narracji", substring = true)
+        compose.onNodeWithTag("mango_narration_select_NIGHT_RETURN").assertDoesNotExist()
+        compose.onNodeWithTag("mango_narration_more").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_select_NIGHT_RETURN").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_read").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_text").assertExists()
+        assertNull(MangoNarrationPlayback.session.value)
+        compose.onNodeWithTag("mango_narration_more").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_select_NIGHT_RETURN").assertExists()
+        compose.onNodeWithTag("mango_narration_select_UNFINISHED").assertDoesNotExist()
+        compose.onNodeWithTag("mango_narration_category_VISUALIZATION").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_narration_category_count").assertTextContains("4 narracje", substring = true)
+        compose.onNodeWithTag("mango_narration_text").assertDoesNotExist()
+        assertNull(MangoNarrationPlayback.session.value)
+    }
 }

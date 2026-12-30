@@ -94,11 +94,15 @@ internal fun MangoNarrationLibrary(ambientBusy: Boolean, silentGuideBusy: Boolea
     var category by rememberSaveable { mutableStateOf(MangoNarrationCategory.GUIDED.name) }
     var selected by rememberSaveable { mutableStateOf(MangoNarration.MUSCLES.name) }
     var reading by rememberSaveable { mutableStateOf(false) }
-    val chosen = MangoNarration.valueOf(selected)
+    var showAllInCategory by rememberSaveable { mutableStateOf(false) }
+    val kind = MangoNarrationCategory.entries.firstOrNull { it.name == category } ?: MangoNarrationCategory.GUIDED
+    val options = remember(kind) { MangoNarration.entries.filter { it.category == kind } }
+    val chosen = options.firstOrNull { it.name == selected } ?: options.first()
+    val visible = if (showAllInCategory) options else options.take(3).let { if (chosen in it) it else it.take(2) + chosen }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Relaks prowadzony i opowieści", style = MaterialTheme.typography.titleMedium)
-            Text(if (active != null) "Narracja • ${active?.narration?.title.orEmpty()}" else "Po polsku • 6 sesji",
+            Text(if (active != null) "Narracja • ${active?.narration?.title.orEmpty()}" else "Po polsku • ${MangoNarration.entries.size} sesji",
                 style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("mango_narration_expand")) {
@@ -116,21 +120,36 @@ internal fun MangoNarrationLibrary(ambientBusy: Boolean, silentGuideBusy: Boolea
     if (!expanded) return
     Text("Wybierz sesję. Głos działa tylko z zainstalowanym polskim głosem offline Androida. Tekst jest dostępny zawsze.",
         style = MaterialTheme.typography.bodySmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        MangoNarrationCategory.entries.forEach { kind ->
-            FilterChip(selected = category == kind.name, onClick = {
-                category = kind.name
-                selected = MangoNarration.entries.first { it.category == kind }.name
-                reading = false
-            }, label = { Text(if (kind == MangoNarrationCategory.GUIDED) "Relaks" else "Opowieści") },
-                modifier = Modifier.weight(1f).testTag("mango_narration_category_" + kind.name))
+    MangoNarrationCategory.entries.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            row.forEach { option ->
+                val label = when (option) {
+                    MangoNarrationCategory.GUIDED -> "Relaks"
+                    MangoNarrationCategory.STORY -> "Opowieści"
+                    MangoNarrationCategory.VISUALIZATION -> "Wizualizacje"
+                    MangoNarrationCategory.MIND -> "Spokojne myśli"
+                }
+                FilterChip(selected = kind == option, onClick = {
+                    category = option.name
+                    selected = MangoNarration.entries.first { it.category == option }.name
+                    reading = false
+                    showAllInCategory = false
+                }, label = { Text(label) }, modifier = Modifier.weight(1f)
+                    .testTag("mango_narration_category_" + option.name))
+            }
         }
     }
-    MangoNarration.entries.filter { it.category.name == category }.forEach { story ->
+    Text("${options.size} ${if (options.size == 4) "narracje" else "narracji"} • ${kind.label}", style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("mango_narration_category_count"))
+    visible.forEach { story ->
         OutlinedButton(onClick = { selected = story.name; reading = false },
             modifier = Modifier.fillMaxWidth().testTag("mango_narration_select_" + story.name)) {
             Text((if (chosen == story) "✓ " else "") + story.title)
         }
+    }
+    if (options.size > 3) TextButton(onClick = { showAllInCategory = !showAllInCategory },
+        modifier = Modifier.testTag("mango_narration_more")) {
+        Text(if (showAllInCategory) "Pokaż mniej" else "Pokaż pozostałe (${options.size - 3})")
     }
     Text(chosen.description, style = MaterialTheme.typography.bodySmall)
     if (ambientBusy || silentGuideBusy) Text("Najpierw zakończ poprzednią sesję relaksu.", style = MaterialTheme.typography.bodySmall)
