@@ -113,7 +113,7 @@ class MangoSleepSupportTest {
             repeat(40) { generator.fill(buffer, scene.mix, 1f, false, 1000L) }
             assertTrue(buffer.any { sample -> sample.toInt() != 0 })
             assertTrue(buffer.all { sample -> sample.toInt() in -8500..8500 })
-            generator.fill(buffer, it.mix, 0f, false, 2000L)
+            generator.fill(buffer, scene.mix, 0f, false, 2000L)
             assertTrue(buffer.all { sample -> sample.toInt() == 0 })
         }
     }
