@@ -11,10 +11,24 @@
         <include .../>
         <exclude .../>
         -->
+        <!-- These private media and local archives may contain body progress photos.
+             Use the password-encrypted manual export to transfer them. -->
+        <exclude domain="file" path="body-photos" />
+        <exclude domain="file" path="restored-files" />
+        <exclude domain="file" path="fitmango-automatic.zip" />
+        <exclude domain="file" path="fitmango-automatic.tmp" />
+        <exclude domain="file" path="fitmango-before-restore.zip" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="MangoFitSecurePrefs.xml" />
         <exclude domain="sharedpref" path="RecipePhotoSettings.xml" />        <exclude domain="sharedpref" path="FITMangoMealProductDrafts.xml" />
+        <!-- These private media and local archives may contain body progress photos.
+             Use the password-encrypted manual export to transfer them. -->
+        <exclude domain="file" path="body-photos" />
+        <exclude domain="file" path="restored-files" />
+        <exclude domain="file" path="fitmango-automatic.zip" />
+        <exclude domain="file" path="fitmango-automatic.tmp" />
+        <exclude domain="file" path="fitmango-before-restore.zip" />
     </device-transfer>
     <!--
     <device-transfer>

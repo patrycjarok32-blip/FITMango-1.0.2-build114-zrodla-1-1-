@@ -181,7 +181,12 @@ fun ProfileScreen(
         },
         "history" to "Ostatnie zmiany posiłków i pomiarów • cofanie",
         "measurements" to (bodyMeasurements.maxByOrNull { it.id }?.let { "Ostatni zapis: ${it.date} • ${bodyMeasurements.size} pomiarów" } ?: "Dodaj pierwszy pomiar"),
-        "body_photos" to (bodyPhotos.maxByOrNull { it.id }?.let { "${bodyPhotos.size} zestawów • ostatni: ${it.date}" } ?: "Dodaj pierwszy zestaw zdjęć"),
+        "body_photos" to (bodyPhotos.maxWithOrNull(compareBy<com.example.data.BodyPhotoEntity> { row ->
+            runCatching { java.time.LocalDate.parse(row.date) }.getOrElse {
+                runCatching { java.time.LocalDate.parse(row.date, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")) }
+                    .getOrDefault(java.time.LocalDate.MIN)
+            }
+        }.thenBy { it.id })?.let { "${bodyPhotos.size} zestawów • ostatni: ${it.date}" } ?: "Dodaj pierwszy zestaw zdjęć"),
         "renpho" to (latestScale?.let { "Ostatni pomiar: $it" } ?: "Brak zapisanych danych składu ciała"),
         "effects" to (effectsSettings.reductionPlan?.let { "Plan: ${it.stages.size} etapów • ${it.stages.sumOf { stage -> stage.weeks }} tygodni" } ?: "Trend wagi, bilans i plan etapów redukcji"),
         "nutrition_week_review" to "Ocena ostatnich 7 zakończonych dni",
@@ -660,11 +665,7 @@ fun ProfileScreen(
             // Body Silhouette Photos
             if (detail == "body_photos" || detail == "body_photos_new") item {
                 CollapsibleMangoCard(title = "Zdjęcia sylwetki", sectionId = "body_photos") {
-                    BodyPhotosCard(bodyPhotos,
-                        onSave = { front, side, back, date, done -> viewModel.addBodyPhoto(front, side, back, date, done) },
-                        onReplace = { id, angle, uri, done -> viewModel.replaceBodyPhoto(id, angle, uri, done) },
-                        onDelete = { id, done -> viewModel.deleteBodyPhoto(id, done) },
-                        onSecureLegacy = { viewModel.secureLegacyBodyPhotos() }, newFirst = detail == "body_photos_new")
+                    BodyPhotosWithData(viewModel, newFirst = detail == "body_photos_new")
                 }
             }
         }

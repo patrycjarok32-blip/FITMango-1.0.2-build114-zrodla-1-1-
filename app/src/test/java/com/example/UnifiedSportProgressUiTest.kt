@@ -83,6 +83,13 @@ class UnifiedSportProgressUiTest {
             compose.onNodeWithTag("unified_progress_exercise").assertTextContains("Goblet squat", substring = true)
             compose.onNodeWithTag("sport_sections_list").performScrollToNode(hasTestTag("strength_progress_card"))
             compose.onNodeWithTag("strength_progress_details").assertExists()
+            compose.onNodeWithTag("sport_sections_list").performScrollToNode(hasTestTag("sport_body_progress"))
+            compose.onNodeWithTag("sport_body_progress").performClick()
+            compose.onNodeWithTag("body_progress_screen").assertExists()
+            compose.onNodeWithTag("unified_sport_progress").assertDoesNotExist()
+            compose.onNodeWithTag("body_progress_back").performClick()
+            compose.onNodeWithTag("sport_sections_list").performScrollToNode(hasTestTag("unified_sport_progress"))
+            compose.onNodeWithTag("unified_sport_progress").assertExists()
         } finally { compose.runOnIdle { store.clear() } }
     }
 }

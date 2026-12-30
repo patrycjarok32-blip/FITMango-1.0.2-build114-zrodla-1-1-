@@ -352,7 +352,7 @@ class BackupService internal constructor(
     // Call while Health Connect / photo writers are paused by the coordinator.
     suspend fun restore(prepared: PreparedBackup): String = withContext(Dispatchers.IO) {
         validate(prepared.archive)
-        val previous = File.createTempFile("previous-data-", ".zip", context.filesDir)
+        val previous = File.createTempFile("previous-data-", ".zip", context.cacheDir)
         val target = File(context.filesDir, "restored-files/${UUID.randomUUID()}")
         var committed = false
         try {

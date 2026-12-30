@@ -12,4 +12,11 @@
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>
 -->
+    <!-- These private media and local archives may contain body progress photos.
+         Use the password-encrypted manual export to transfer them. -->
+    <exclude domain="file" path="body-photos" />
+    <exclude domain="file" path="restored-files" />
+    <exclude domain="file" path="fitmango-automatic.zip" />
+    <exclude domain="file" path="fitmango-automatic.tmp" />
+    <exclude domain="file" path="fitmango-before-restore.zip" />
 </full-backup-content>

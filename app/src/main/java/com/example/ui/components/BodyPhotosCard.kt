@@ -37,6 +37,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.BodyPhotoEntity
+import com.example.data.BodyMeasurementEntity
+import com.example.data.WeightLogEntity
+import com.example.viewmodel.ScaleMeasurement
+import com.example.viewmodel.BodyPhotoProgressSupport
 import com.example.ui.theme.*
 import com.example.viewmodel.BodyPhotoAngle
 import com.example.viewmodel.photo
@@ -46,7 +50,10 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
     onSave: (String, String, String, String, (String?) -> Unit) -> Unit,
     onReplace: (Long, BodyPhotoAngle, String, (String?) -> Unit) -> Unit,
     onDelete: (Long, (String?) -> Unit) -> Unit,
-    onSecureLegacy: () -> Unit, newFirst: Boolean = false) {
+    onSecureLegacy: () -> Unit, newFirst: Boolean = false,
+    measurements: List<BodyMeasurementEntity> = emptyList(),
+    weightLogs: List<WeightLogEntity> = emptyList(),
+    scaleMeasurements: List<ScaleMeasurement> = emptyList()) {
     val context = LocalContext.current
     var front by rememberSaveable { mutableStateOf("") }
     var side by rememberSaveable { mutableStateOf("") }
@@ -66,22 +73,35 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
     var aiResult by remember { mutableStateOf<String?>(null) }
     var aiBusy by remember { mutableStateOf(false) }
     val aiScope = rememberCoroutineScope()
-    val ordered = remember(photos) { photos.sortedByDescending { it.id } }
-    val pair = selected.mapNotNull { id -> photos.find { it.id == id } }.sortedBy { it.id }
+    val ordered = remember(photos) { BodyPhotoProgressSupport.newestFirst(photos) }
+    val pair = ordered.filter { it.id in selected }.asReversed()
+    var cameraAngle by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraTarget by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun assignDraft(angle: BodyPhotoAngle, uri: String) {
+        val previous = when (angle) { BodyPhotoAngle.FRONT -> front; BodyPhotoAngle.SIDE -> side; BodyPhotoAngle.BACK -> back }
+        if (previous != uri) BodyPhotoCaptureDrafts.discard(context, previous)
+        when (angle) { BodyPhotoAngle.FRONT -> front = uri; BodyPhotoAngle.SIDE -> side = uri; BodyPhotoAngle.BACK -> back = uri }
+    }
+    fun assign(uri: String, angle: BodyPhotoAngle, id: Long?) {
+        if (id == null) assignDraft(angle, uri)
+        else {
+            busy = true; message = null
+            onReplace(id, angle, uri) { error ->
+                BodyPhotoCaptureDrafts.discard(context, uri)
+                busy = false; message = error ?: "Zdjęcie zapisane w zestawie."
+            }
+        }
+    }
+    fun capture(id: Long?, angle: BodyPhotoAngle) {
+        cameraTarget = id; cameraAngle = angle.name
+    }
     LaunchedEffect(Unit) { onSecureLegacy() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             val angle = BodyPhotoAngle.valueOf(angleName)
             val id = targetId
-            if (id == null) when (angle) {
-                BodyPhotoAngle.FRONT -> front = uri.toString()
-                BodyPhotoAngle.SIDE -> side = uri.toString()
-                BodyPhotoAngle.BACK -> back = uri.toString()
-            } else {
-                busy = true; message = null
-                onReplace(id, angle, uri.toString()) { error -> busy = false; message = error ?: "Zdjęcie zapisane w zestawie." }
-            }
+            assign(uri.toString(), angle, id)
         }
         targetId = null
     }
@@ -101,15 +121,18 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
         }, modifier = Modifier.fillMaxWidth().testTag("body_photo_date_picker")) {
             Text("Data zdjęć: " + selectedDate.format(DateTimeFormatter.ofPattern("dd.MM.uuuu")) + " • Zmień")
         }
-        Text("Możesz zapisać jeden, dwa lub trzy widoki. Zdjęcia zostaną skopiowane do pamięci aplikacji.", style = MaterialTheme.typography.bodySmall)
+        Text("Możesz zapisać jeden, dwa lub trzy widoki. Aparat ma siatkę, samowyzwalacz i opcję zasłonięcia twarzy przed zapisem. Własne zdjęcia z galerii zapisujemy bez zmian.", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BodyPhotoAngle.entries.forEach { angle ->
                 val uri = when (angle) { BodyPhotoAngle.FRONT -> front; BodyPhotoAngle.SIDE -> side; BodyPhotoAngle.BACK -> back }
                 Column(Modifier.weight(1f)) {
                     BodyPhotoTile(uri, "Nowe zdjęcie • ${angle.label}", Modifier.fillMaxWidth().aspectRatio(.8f), enabled = !busy) { choose(null, angle) }
-                    TextButton(enabled = !busy, onClick = { choose(null, angle) }, contentPadding = PaddingValues(0.dp)) { Text(angle.label) }
+                    Text(angle.label, style = MaterialTheme.typography.labelMedium)
+                    TextButton(enabled = !busy, onClick = { capture(null, angle) }, contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.testTag("body_photo_camera_new_${angle.name}")) { Text("Aparat", style = MaterialTheme.typography.labelSmall) }
+                    TextButton(enabled = !busy, onClick = { choose(null, angle) }, contentPadding = PaddingValues(0.dp)) { Text("Galeria", style = MaterialTheme.typography.labelSmall) }
                     if (uri.isNotBlank()) TextButton(enabled = !busy, onClick = {
-                        when (angle) { BodyPhotoAngle.FRONT -> front = ""; BodyPhotoAngle.SIDE -> side = ""; BodyPhotoAngle.BACK -> back = "" }
+                        assignDraft(angle, "")
                     }, contentPadding = PaddingValues(0.dp)) { Text("Wyczyść", style = MaterialTheme.typography.labelSmall) }
                 }
             }
@@ -117,9 +140,10 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
         if (listOf(front, side, back).any { it.isNotBlank() }) {
             Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("body_photos_save"), onClick = {
                 busy = true; message = null
+                val draftUris = listOf(front, side, back)
                 onSave(front, side, back, photoDate) { error ->
                     busy = false
-                    if (error == null) { front = ""; side = ""; back = ""; photoDate = LocalDate.now().toString(); visible = maxOf(visible, 4) }
+                    if (error == null) { draftUris.forEach { BodyPhotoCaptureDrafts.discard(context, it) }; front = ""; side = ""; back = ""; photoDate = LocalDate.now().toString(); visible = maxOf(visible, 4) }
                     message = error ?: "Zestaw zapisany w historii zdjęć."
                 }
             }) { Text(if (busy) "Zapisywanie…" else "Zapisz zestaw zdjęć") }
@@ -127,14 +151,19 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Twoje zdjęcia sylwetki", style = MaterialTheme.typography.titleMedium)
-        Text("Otwórz miniaturę, aby zobaczyć pełne zdjęcie. Wybierz dwa zestawy do porównania.", style = MaterialTheme.typography.bodySmall)
+        Text("Zdjęcia są lokalne. Wybierz dwie daty, aby porównać ten sam widok bez wysyłania zdjęć.", style = MaterialTheme.typography.bodySmall)
         message?.let { Text(it, modifier = Modifier.testTag("body_photo_message")) }
         if (newFirst) composer()
-        Text("Zapisane zestawy: ${photos.size}", style = MaterialTheme.typography.titleSmall)
+        Text("Oś czasu", style = MaterialTheme.typography.titleSmall)
+        Text("Zapisane zestawy: ${photos.size}", style = MaterialTheme.typography.labelMedium)
+        if (ordered.size >= 2) OutlinedButton(enabled = !busy, onClick = {
+            selected = ordered.take(2).map { it.id }; comparing = true
+        }, modifier = Modifier.fillMaxWidth().testTag("body_photos_latest_compare")) { Text("Porównaj dwa najnowsze zestawy") }
         if (photos.isEmpty()) Text("Nie masz jeszcze zapisanych zestawów. Dodaj pierwsze zdjęcie w formularzu nowego zestawu.")
         ordered.take(visible).forEach { row ->
             Column(Modifier.fillMaxWidth().testTag("body_photo_set_${row.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(row.date, style = MaterialTheme.typography.titleSmall)
+                Text(BodyPhotoProgressSupport.displayDate(row.date), style = MaterialTheme.typography.titleSmall)
+                BodyPhotoSameDateDetails(row, measurements, weightLogs, scaleMeasurements)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BodyPhotoAngle.entries.forEach { angle ->
                         Column(Modifier.weight(1f)) {
@@ -145,7 +174,11 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
                             Text(angle.label, style = MaterialTheme.typography.labelMedium)
                             TextButton(enabled = !busy, onClick = { choose(row.id, angle) }, contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier.testTag("body_photo_replace_${row.id}_${angle.name}")) {
-                                Text(if (row.photo(angle).isBlank()) "Dodaj" else "Wybierz ponownie", style = MaterialTheme.typography.labelSmall)
+                                Text(if (row.photo(angle).isBlank()) "Dodaj z galerii" else "Wybierz ponownie", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(enabled = !busy, onClick = { capture(row.id, angle) }, contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.testTag("body_photo_camera_${row.id}_${angle.name}")) {
+                                Text("Aparat", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -163,7 +196,7 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
             Text("Pokaż starsze (${photos.size - visible})")
         }
         if (photos.size >= 2) Button(enabled = pair.size == 2 && !busy, onClick = { comparing = true }, modifier = Modifier.testTag("body_photos_compare")) {
-            Text("Porównaj sylwetkę: przód, bok i tył (${pair.size}/2)")
+            Text("Porównaj wybrane daty (${pair.size}/2)")
         }
         if (pair.size == 2) {
             OutlinedButton(enabled = !aiBusy, onClick = { aiExplicitApproval = false; aiConsent = true },
@@ -177,44 +210,24 @@ fun BodyPhotosCard(photos: List<BodyPhotoEntity>,
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text("Jeśli stare zdjęcie jest niedostępne, wskaż je ponownie przy właściwym widoku — data i pozostałe zdjęcia zestawu zostaną zachowane.", style = MaterialTheme.typography.bodySmall)
     }
+    cameraAngle?.let { name ->
+        val angle = BodyPhotoAngle.valueOf(name)
+        val id = cameraTarget
+        BodyPhotoCaptureDialog(angle, onCaptured = { uri ->
+            cameraAngle = null; cameraTarget = null
+            assign(uri, angle, id)
+        }, onDismiss = { cameraAngle = null; cameraTarget = null })
+    }
     if (comparing && pair.size == 2) {
         BodyPhotoViewer("Porównanie sylwetki", onClose = { comparing = false }) {
-            Text("Zdjęcia z dwóch dat są ustawione obok siebie, osobno dla każdego widoku. Porównanie odbywa się lokalnie, bez wysyłania do AI.",
-                style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { row ->
-                    Text(row.date, modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall)
-                }
-            }
-            BodyPhotoAngle.entries.forEach { angle ->
-                Text(angle.label, style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { row ->
-                        Column(Modifier.weight(1f)) {
-                            BodyPhotoTile(
-                                row.photo(angle), "${angle.label} • ${row.date}",
-                                Modifier.fillMaxWidth().aspectRatio(.72f), fit = true
-                            ) {
-                                if (row.photo(angle).isNotBlank()) {
-                                    preview = row.photo(angle) to "${angle.label} • ${row.date}"
-                                }
-                            }
-                            Text(row.date, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                HorizontalDivider()
-            }
-            Text("Dotknij zdjęcia, aby obejrzeć je w powiększeniu. Zmiany pozy i odległości od aparatu mogą wpływać na porównanie.",
-                style = MaterialTheme.typography.bodySmall)
+            BodyPhotoComparison(pair) { uri, label -> preview = uri to label }
         }
     }
     if (aiConsent && pair.size == 2) AlertDialog(
         onDismissRequest = { if (!aiBusy) { aiConsent = false; aiExplicitApproval = false } },
         title = { Text("Zgoda na analizę zdjęć przez Gemini") },
         text = { Column {
-            Text("Wybrane zdjęcia przód/bok/tył zostaną przesłane do Google Gemini tylko dla tej analizy. To wrażliwe zdjęcia sylwetki. Zwykłe porównanie zdjęć pozostaje lokalne.")
+            Text("Wybrane zdjęcia przód/bok/tył zostaną przesłane do Google Gemini tylko dla tej analizy. To wrażliwe zdjęcia sylwetki. Zwykłe porównanie zdjęć pozostaje lokalne. Maska podglądu ani ręczne dopasowanie nie zmieniają zapisanych zdjęć wysyłanych do AI.")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = aiExplicitApproval, onCheckedChange = { aiExplicitApproval = it })
                 Text("Zgadzam się na jednorazowe wysłanie wybranych zdjęć do Gemini")
@@ -300,7 +313,11 @@ private fun bodyPhotoComparisonJpeg(context: android.content.Context, pair: List
                 }
                 if (bitmap != null) {
                     val cell = android.graphics.Rect(col * 450, row * 450, (col + 1) * 450, (row + 1) * 450)
-                    canvas.drawBitmap(bitmap, null, cell, paint)
+                    val scale = minOf(cell.width().toFloat() / bitmap.width, cell.height().toFloat() / bitmap.height)
+                    val w = bitmap.width * scale; val h = bitmap.height * scale
+                    val fitted = android.graphics.RectF(cell.centerX() - w / 2, cell.centerY() - h / 2,
+                        cell.centerX() + w / 2, cell.centerY() + h / 2)
+                    canvas.drawBitmap(bitmap, null, fitted, paint)
                     bitmap.recycle()
                 }
             }

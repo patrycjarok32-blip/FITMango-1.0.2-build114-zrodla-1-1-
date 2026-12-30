@@ -68,9 +68,9 @@ fun BackupSettingsCard(viewModel: DietaViewModel) {
             Text("Ostatnia kopia do pliku: ${backup.status.date(backupStatus.lastExport)}")
             Text("Kopia automatyczna na telefonie: ${backup.status.date(backupStatus.lastAutomatic)}")
             Row { Switch(backupStatus.automatic, { backup.status.automatic(it) }); Text("Automatyczna kopia lokalna") }
-            Text("Kopia lokalna pozostaje na telefonie. Eksport zewnętrzny zapisz osobno.", style = MaterialTheme.typography.bodySmall)
+            Text("Kopia lokalna pozostaje na telefonie. Zawiera także zapisane zdjęcia sylwetki. Do przeniesienia zdjęć poza telefon wybierz kopię szyfrowaną hasłem.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = { saveLocal.launch("FITMango-kopia-${java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))}.zip") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Zapisz kopię lokalną do pliku") }
-            Text("Wybierz Pobrane (Downloads) lub własny folder. Kopia bez hasła — przechowuj ją prywatnie.", style = MaterialTheme.typography.bodySmall)
+            Text("Kopia bez hasła może zawierać prywatne zdjęcia sylwetki. Jeśli eksportujesz ją świadomie, przechowuj ją prywatnie; zalecamy kopię szyfrowaną.", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { backup.saveAutomaticNow() }, enabled = !busy) { Text("Zapisz tylko kopię wewnętrzną") }
             lastLocalExport?.let { uri ->
                 val info = remember(uri) {
@@ -102,7 +102,7 @@ fun BackupSettingsCard(viewModel: DietaViewModel) {
                     enabled = !busy, modifier = Modifier.testTag("backup_export_automatic")) {
                     Text("Eksportuj kopię automatyczną")
                 }
-                Text("Wybierz Pobrane (Downloads), Dysk Google lub inne dostępne miejsce. Ta kopia nie jest szyfrowana hasłem — przechowuj ją prywatnie.", style = MaterialTheme.typography.bodySmall)
+                Text("Ta kopia bez hasła może zawierać zdjęcia sylwetki. Wybierz prywatne miejsce lub zamiast tego utwórz kopię szyfrowaną.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { backup.prepareAutomatic() }, enabled = !busy) { Text("Przywróć kopię automatyczną") }
             }
             HorizontalDivider()

@@ -105,6 +105,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     }
     var showReport by rememberSaveable { mutableStateOf(false) }
     var showExtras by rememberSaveable { mutableStateOf(false) }
+    var showBodyProgress by rememberSaveable { mutableStateOf(false) }
     var showSportNutrition by rememberSaveable { mutableStateOf(false) }
     var editGoal by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableIntStateOf(0) }
@@ -175,6 +176,12 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         return
     }
+    // This is a subpage of Postępy, not a second photo database or another
+    // main navigation tab. Do not calculate the training charts behind it.
+    if (activitySection == "progress" && showBodyProgress) {
+        BodyPhotoProgressScreen(viewModel, onBack = { showBodyProgress = false })
+        return
+    }
     val now = remember(data, today) { Instant.now() }
     // Calculate only the analytics needed by the open tab. Opening a local plan
     // must not launch the full history, calorie report and weekly chart projections.
@@ -242,6 +249,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 }
                 showExtras = false
                 showReport = false
+                showBodyProgress = false
             }
         }
         if (activitySection == "progress" && !showExtras && !showReport) item {
@@ -262,6 +270,13 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     OutlinedButton(onClick = { showReport = true; showExtras = false },
                         modifier = Modifier.weight(1f).testTag("sport_report_shortcut"),
                         contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Raport tygodnia") }
+                }
+                OutlinedButton(onClick = { showBodyProgress = true },
+                    modifier = Modifier.fillMaxWidth().testTag("sport_body_progress"),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sylwetka • zdjęcia i pomiary")
                 }
             }
         }
