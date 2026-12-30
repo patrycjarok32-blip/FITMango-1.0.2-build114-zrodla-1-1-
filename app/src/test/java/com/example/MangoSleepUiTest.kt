@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.platform.LocalContext
 import com.example.sleep.MangoRelaxScene
 import com.example.sleep.MangoSleepAudioService
@@ -64,17 +66,22 @@ class MangoSleepUiTest {
     @Test fun relaxationScenesAndSilentBreathingUseExplicitActionsAndKeepFavorite() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val starts = mutableListOf<android.content.Intent>()
-        val context = object : android.content.ContextWrapper(app) {
+        fun fakeContext(base: Context) = object : android.content.ContextWrapper(base) {
             override fun startForegroundService(service: android.content.Intent?): android.content.ComponentName {
                 starts.add(requireNotNull(service))
                 return android.content.ComponentName(app, MangoSleepAudioService::class.java)
             }
             override fun stopService(name: android.content.Intent?): Boolean = true
         }
+        val context = fakeContext(app)
         val favorite = MangoSleepPreferences.preset(context)
         try {
             compose.setContent {
-                CompositionLocalProvider(LocalContext provides context) { MojaDietaAiTheme {
+                val activityContext = LocalContext.current
+                val owner = requireNotNull(LocalActivityResultRegistryOwner.current)
+                val wrapped = remember(activityContext) { fakeContext(activityContext) }
+                CompositionLocalProvider(LocalContext provides wrapped,
+                    LocalActivityResultRegistryOwner provides owner) { MojaDietaAiTheme {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         RecoveryCard(SportsData(), LocalDate.now())
                     }

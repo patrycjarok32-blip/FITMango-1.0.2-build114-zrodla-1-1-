@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
@@ -32,7 +34,7 @@ class MangoNightNarrationUiTest {
     @Test fun recoveryNightModeAndLibraryRequireExplicitTapsAndKeepControl() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val starts = mutableListOf<android.content.Intent>()
-        val context = object : android.content.ContextWrapper(app) {
+        fun fakeContext(base: Context) = object : android.content.ContextWrapper(base) {
             override fun startForegroundService(service: android.content.Intent?): android.content.ComponentName {
                 val intent = requireNotNull(service)
                 starts.add(intent)
@@ -40,12 +42,17 @@ class MangoNightNarrationUiTest {
             }
             override fun stopService(name: android.content.Intent?): Boolean = true
         }
+        val context = fakeContext(app)
         val old = MangoSleepPreferences.preset(context)
         val favorite = MangoSleepPreset(MangoRelaxScene.OCEAN.mix, 45, 5)
         MangoSleepPreferences.savePreset(context, favorite)
         try {
             compose.setContent {
-                CompositionLocalProvider(LocalContext provides context) { MojaDietaAiTheme {
+                val activityContext = LocalContext.current
+                val owner = requireNotNull(LocalActivityResultRegistryOwner.current)
+                val wrapped = remember(activityContext) { fakeContext(activityContext) }
+                CompositionLocalProvider(LocalContext provides wrapped,
+                    LocalActivityResultRegistryOwner provides owner) { MojaDietaAiTheme {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         RecoveryCard(SportsData(), LocalDate.now())
                     }
