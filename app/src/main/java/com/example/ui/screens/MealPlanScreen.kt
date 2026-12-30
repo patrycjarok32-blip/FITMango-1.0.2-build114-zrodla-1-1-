@@ -511,9 +511,17 @@ internal fun MealPlanScreen(
             plannerListState.scrollToItem(0)
         }
     }
-    var previousEatenCount by remember(selectedDayName) { mutableStateOf(eatenMeals.size) }
-    LaunchedEffect(selectedDayName, eatenMeals.size) {
-        if (eatenMeals.size > previousEatenCount) {
+    // Room loads the diary asynchronously. Existing completed entries must not
+    // scroll the balance card offscreen merely because the first emission arrives.
+    // Advance only when an already visible planned row becomes eaten.
+    val remainingMealIds = remember(remainingMeals) { remainingMeals.map { it.id }.toSet() }
+    val eatenMealIds = remember(eatenMeals) { eatenMeals.map { it.id }.toSet() }
+    var previousRemainingMealIds by remember(selectedDayName) { mutableStateOf(remainingMealIds) }
+    LaunchedEffect(selectedDayName, remainingMealIds, eatenMealIds) {
+        val advance = com.example.viewmodel.MealQueueSupport.shouldAdvanceAfterCompletion(
+            previousRemainingMealIds, eatenMealIds)
+        previousRemainingMealIds = remainingMealIds
+        if (advance) {
             if (!reducedMotion) androidx.compose.animation.core.Animatable(0f).animateTo(1f, androidx.compose.animation.core.tween(230))
             androidx.compose.runtime.withFrameNanos { }
             val nextCategory = remainingMeals.firstOrNull()?.mealType
@@ -526,7 +534,6 @@ internal fun MealPlanScreen(
             val index = target.coerceAtMost((plannerListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             if (reducedMotion) plannerListState.scrollToItem(index) else plannerListState.animateScrollToItem(index)
         }
-        previousEatenCount = eatenMeals.size
     }
 
     // Dialog states
