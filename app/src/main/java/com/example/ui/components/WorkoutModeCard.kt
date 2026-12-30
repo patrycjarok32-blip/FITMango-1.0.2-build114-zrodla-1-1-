@@ -274,6 +274,13 @@ fun WorkoutModeCard(
                             selected?.let { Text(TrainingMapSupport.groupFor(it).label,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.testTag("workout_target_muscle")) }
+                            selected?.let {
+                                val media = ExerciseLibraryImageSource.mediaExercise(
+                                    androidx.compose.ui.platform.LocalContext.current, it)
+                                ExerciseLibraryImageSource.mediaCaption(media)?.let { caption ->
+                                    Text(caption, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                             Text(latestActual?.let { "Ostatni ciężar: ${StrengthLoadProgression.kg(it.kg)} kg × ${it.reps} powt." }
                                 ?: "Ostatni ciężar: brak zapisu",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -298,11 +305,20 @@ fun WorkoutModeCard(
                                  recovery = recoveryForCoach.takeIf { activeDay == currentDay })
                         }
                         if (showIllustration) WorkoutOfflineIllustration(selected)
-                        else if (ExerciseLibraryImageSource.openArtExercise(selected))
-                            Text("Frog Pump: Alex Mollard / Open Exercise Art • CC BY-SA 4.0",
-                                style = MaterialTheme.typography.labelSmall)
-                        else if (CuratedExercisePhotos.illustrationAsset(selected, 0) != null)
-                            Text(CuratedExercisePhotos.REPDB_CREDIT, style = MaterialTheme.typography.labelSmall)
+                        else {
+                            val media = ExerciseLibraryImageSource.mediaExercise(
+                                androidx.compose.ui.platform.LocalContext.current, selected)
+                            when {
+                                MangoExerciseDiagrams.has(media) ->
+                                    Text(MangoExerciseDiagrams.CREDIT, style = MaterialTheme.typography.labelSmall)
+                                ExerciseLibraryImageSource.openArtExercise(media) ->
+                                    Text("Frog Pump: Alex Mollard / Open Exercise Art • CC BY-SA 4.0",
+                                        style = MaterialTheme.typography.labelSmall)
+                                CuratedExercisePhotos.illustrationAsset(media, 0) != null ->
+                                    Text(CuratedExercisePhotos.REPDB_CREDIT, style = MaterialTheme.typography.labelSmall)
+                                else -> Unit
+                            }
+                        }
                     }
                 }
             }
@@ -734,12 +750,12 @@ fun WorkoutModeCard(
 @Composable
 private fun WorkoutOfflineIllustration(exercise: String) {
     val context = LocalContext.current
-    val picture by produceState<android.graphics.Bitmap?>(null, exercise) {
+    val media = ExerciseLibraryImageSource.mediaExercise(context, exercise)
+    val picture by produceState<android.graphics.Bitmap?>(null, exercise, media) {
         value = null
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val selectedVariant = context.getSharedPreferences("FITMangoTechniqueVariants", 0).getString(exercise, null)
             (0..1).firstNotNullOfOrNull { step ->
-                ExerciseLibraryImageSource.technique(context, exercise, selectedVariant ?: exercise, step)
+                ExerciseLibraryImageSource.technique(context, exercise, media, step)
             } ?: ExerciseLibraryImageSource.preview(context, exercise)
         }
     }

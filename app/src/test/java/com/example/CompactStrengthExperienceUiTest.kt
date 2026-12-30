@@ -137,4 +137,56 @@ class CompactStrengthExperienceUiTest {
         compose.onNodeWithText("▶ Rozpocznij trening").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(plan, started); assertEquals(0, writes) }
     }
+    @Test fun homeLegsWeekPlanLoadsAllSixActualOfflineIllustrations() {
+        val day = LocalDate.parse("2026-12-30")
+        val exercises = ImportedTrainingPrograms.all.first { it.id == "home" }.days
+            .first { it.title == "LEGS — dom" }.exercises
+        val plan = SportPlan(day.toString(), "LEGS — dom", false, exercises, sessionId = "visual-legs")
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SportWeekPanel(day, day, SportsData(plans = listOf(plan)), emptyList(), {}, {})
+                }
+            }
+        }
+        compose.waitUntil(15_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("compact_exercise_real_image", useUnmergedTree = true).fetchSemanticsNodes().size == 3
+        }
+        compose.onNodeWithContentDescription("Ilustracja offline: Zakroki (na stronę)", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("strength_plan_expand").performScrollTo().performClick()
+        compose.waitUntil(15_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("compact_exercise_real_image", useUnmergedTree = true).fetchSemanticsNodes().size == 6
+        }
+        compose.onNodeWithContentDescription("Ilustracja offline: Odwodzenie z mini band", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Brak zdjęcia").assertCountEquals(0)
+    }
+
+    @Test fun activeMiniBandExerciseShowsItsOwnOfflinePicture() {
+        val day = LocalDate.now()
+        val exercise = "Odwodzenie z mini band"
+        val plan = SportPlan(day.toString(), "LEGS — dom", false, listOf(PlannedExercise(exercise, 2, 12)),
+            sessionId = "mini-band")
+        val active = WorkoutSession("mini-band-session", day.toString(), plan.title, 300L,
+            listOf(WorkoutEntry(exercise, 1, 12, 0.0, false), WorkoutEntry(exercise, 2, 12, 0.0, false)),
+            plannedSessionId = plan.sessionId)
+        compose.setContent {
+            MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    WorkoutModeCard(day.toString(), plan, listOf(active), SportsData(plans = listOf(plan)), false,
+                        onStart = {}, onEntry = { _, _, _, _, _, _ -> }, onFinish = { _, _, _ -> },
+                        onPause = { _, _ -> }, onDiscard = {}, onReplaceExercise = { _, _, _ -> })
+                }
+            }
+        }
+        compose.waitUntil(15_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("compact_exercise_real_image", useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("compact_exercise_real_image", useUnmergedTree = true)
+            .assertContentDescriptionEquals("Ilustracja offline: Odwodzenie z mini band")
+        compose.onNodeWithText("Mini band • stojąc").assertExists()
+    }
+
 }

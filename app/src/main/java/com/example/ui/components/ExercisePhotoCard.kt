@@ -72,7 +72,16 @@ internal fun ExercisePhotoCard(exercise: String, modifier: Modifier = Modifier) 
         }
     }
     val bitmap = remember(exercise, stage, refresh) { ExercisePhotoStore.load(context, exercise, stage) }
-    val curatedUrl = CuratedExercisePhotos.url(exercise, stage)
+    val media = ExerciseLibraryImageSource.mediaExercise(context, exercise)
+    val bundled by produceState<android.graphics.Bitmap?>(null, media, stage, refresh) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ExerciseLibraryImageSource.packaged(context, media, stage)
+        }
+    }
+    val curatedUrl = CuratedExercisePhotos.url(media, stage)
+        .takeUnless { ExerciseLibraryImageSource.hasOffline(media, stage) }
+    val displayed = bitmap ?: bundled
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Galeria ćwiczenia", style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -84,10 +93,10 @@ internal fun ExercisePhotoCard(exercise: String, modifier: Modifier = Modifier) 
         Surface(shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.fillMaxWidth().height(152.dp)
-                .clickable { if (bitmap != null || curatedUrl != null) expanded = true else picker.launch("image/*") }) {
+                .clickable { if (displayed != null || curatedUrl != null) expanded = true else picker.launch("image/*") }) {
             Box(contentAlignment = Alignment.Center) {
-                if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Zdjęcie ćwiczenia $exercise",
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (displayed != null) Image(displayed.asImageBitmap(), contentDescription = "Ilustracja ćwiczenia $exercise",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (curatedUrl != null) AsyncImage(model = curatedUrl,
                     contentDescription = "Fotografia poglądowa: $exercise",
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -97,7 +106,11 @@ internal fun ExercisePhotoCard(exercise: String, modifier: Modifier = Modifier) 
                 }
             }
         }
-        if (bitmap == null && curatedUrl != null) Text(CuratedExercisePhotos.CREDIT,
+        if (bitmap == null && bundled != null) {
+            ExerciseLibraryImageSource.mediaCaption(media)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+            ExerciseLibraryImageCredit(media)
+        } else if (bitmap == null && curatedUrl != null) Text(
+            if (curatedUrl.endsWith(".webp")) CuratedExercisePhotos.REPDB_CREDIT else CuratedExercisePhotos.CREDIT,
             style = MaterialTheme.typography.labelSmall)
         TextButton(onClick = { picker.launch("image/*") }) {
             Text(if (bitmap == null) "📷 Wybierz zdjęcie" else "📷 Zmień zdjęcie")
@@ -113,9 +126,9 @@ internal fun ExercisePhotoCard(exercise: String, modifier: Modifier = Modifier) 
         ExercisePhotoFinder(exercise, stage = stage, onSaved = { refresh++ })
         if (error) Text("Nie udało się zapisać zdjęcia.", color = MaterialTheme.colorScheme.error)
     }
-    if (expanded && (bitmap != null || curatedUrl != null)) AlertDialog(onDismissRequest = { expanded = false },
+    if (expanded && (displayed != null || curatedUrl != null)) AlertDialog(onDismissRequest = { expanded = false },
         title = { Text(exercise) },
-        text = { if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = exercise,
+        text = { if (displayed != null) Image(displayed.asImageBitmap(), contentDescription = exercise,
             modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
             else AsyncImage(model = curatedUrl, contentDescription = exercise,
                 modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) },

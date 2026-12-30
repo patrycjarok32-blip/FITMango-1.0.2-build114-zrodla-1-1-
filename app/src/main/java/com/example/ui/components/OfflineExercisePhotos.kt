@@ -101,10 +101,10 @@ fun OfflineExercisePhotoStep(exercise: String, step: Int, onChanged: () -> Unit 
 internal fun WorkoutTechniquePhotos(exercise: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("FITMangoTechniqueVariants", android.content.Context.MODE_PRIVATE) }
-    val variants = if (exercise.trim().equals("Wyprost biodra (na stronę)", ignoreCase = true))
-        listOf("Wyprost biodra na wyciągu", "Wyprost biodra z gumą", "Wyprost biodra w klęku")
-        else emptyList()
-    var selected by remember(exercise) { mutableStateOf(prefs.getString(exercise, null)?.takeIf { it in variants }) }
+    val variants = ExerciseLibraryImageSource.variants(exercise)
+    var selected by remember(exercise) {
+        mutableStateOf(ExerciseLibraryImageSource.mediaExercise(context, exercise))
+    }
     if (variants.isNotEmpty()) {
         Text("Wybierz wariant ćwiczenia, aby zobaczyć właściwą technikę.")
         variants.forEach { variant ->
@@ -112,9 +112,8 @@ internal fun WorkoutTechniquePhotos(exercise: String) {
                 Text(if (selected == variant) "✓ $variant" else variant)
             }
         }
-        if (selected == null) return
     }
-    WorkoutTechniquePhotoContent(exercise, selected ?: exercise)
+    WorkoutTechniquePhotoContent(exercise, selected)
 }
 
 @Composable
@@ -144,6 +143,13 @@ private fun WorkoutTechniquePhotoContent(exercise: String, mediaExercise: String
     }
     Column(modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExerciseLibraryImageSource.mediaCaption(mediaExercise)?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium)
+        }
+        if (MangoExerciseDiagrams.equipmentOnly(mediaExercise)) {
+            Text("Nazwa ćwiczenia nie określa ruchu. Pokazano wyłącznie sprzęt; wybierz własne zdjęcie w szczegółach.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (frames == null) {
             Text("Wczytywanie ilustracji…", style = MaterialTheme.typography.bodySmall)
         } else if (first != null || second != null) {
@@ -167,7 +173,8 @@ private fun WorkoutTechniquePhotoContent(exercise: String, mediaExercise: String
                     }
                 }
             } else {
-                Text("Ilustracja poglądowa • offline", style = MaterialTheme.typography.labelLarge)
+                Text(if (MangoExerciseDiagrams.equipmentOnly(mediaExercise)) "Sprzęt • offline" else "Ilustracja poglądowa • offline",
+                    style = MaterialTheme.typography.labelLarge)
                 (first ?: second)?.let { TechniqueFrame(it, mediaExercise, if (first != null) 0 else 1, single = true) }
             }
             ExerciseLibraryImageCredit(mediaExercise)

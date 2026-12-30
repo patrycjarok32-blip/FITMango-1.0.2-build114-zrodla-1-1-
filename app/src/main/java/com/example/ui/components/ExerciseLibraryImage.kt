@@ -33,7 +33,41 @@ internal object ExerciseLibraryImageSource {
         else -> CuratedExercisePhotos.illustrationAsset(exercise, stage)?.let { "repdb/$it" }
     }
 
+    fun hasOffline(exercise: String, stage: Int = 0): Boolean =
+        MangoExerciseDiagrams.has(exercise, stage) || assetPath(exercise, stage) != null
+
+    /** Exact, user-selected variant wins, but a home-safe example is available
+     * before a selection. Do not reinterpret arbitrary saved/custom names. */
+    fun variants(exercise: String): List<String> = when (CuratedExercisePhotos.mediaKey(exercise)) {
+        "wyprost biodra" -> listOf("Wyprost biodra z gumą", "Wyprost biodra w klęku", "Wyprost biodra na wyciągu")
+        "narciarz" -> listOf("Narciarz z gumą", "Narciarz na wyciągu")
+        "odwodzenie z mini band" -> listOf("Odwodzenie mini band stojąc", "Odwodzenie mini band siedząc")
+        "kick back" -> listOf("Wyprost biodra w klęku", "Wyprost biodra z gumą", "Wyprost biodra na wyciągu")
+        else -> emptyList()
+    }
+
+    fun mediaExercise(context: Context, exercise: String): String {
+        val allowed = variants(exercise)
+        if (allowed.isEmpty()) return exercise
+        val selected = context.getSharedPreferences("FITMangoTechniqueVariants", Context.MODE_PRIVATE)
+            .getString(exercise, null)
+        return selected?.takeIf { it in allowed } ?: allowed.first()
+    }
+
+    fun mediaCaption(exercise: String): String? = MangoExerciseDiagrams.label(exercise)
+        ?: when (CuratedExercisePhotos.mediaKey(exercise)) {
+            "odwodzenie mini band stojąc", "odwodzenie z mini band" -> "Mini band • stojąc"
+            "odwodzenie mini band siedząc" -> "Mini band • siedząc"
+            "wyprost biodra w klęku" -> "Wariant w klęku"
+            "wyprost biodra na wyciągu" -> "Wariant na wyciągu"
+            "narciarz na wyciągu" -> "Wariant na wyciągu"
+            "floor press" -> "Wariant z hantlami"
+            "wiosłowanie w opadzie tułowia" -> "Wariant z hantlami"
+            else -> null
+        }
+
     fun packaged(context: Context, exercise: String, stage: Int, thumbnail: Boolean = false): Bitmap? {
+        MangoExerciseDiagrams.draw(exercise, stage, thumbnail)?.let { return it }
         val asset = assetPath(exercise, stage) ?: return null
         val options = BitmapFactory.Options().apply { inSampleSize = if (thumbnail) 4 else 1 }
         return runCatching {
@@ -53,7 +87,7 @@ internal object ExerciseLibraryImageSource {
             ?: ExercisePhotoStore.load(context, exercise, 1)
             ?: OfflineExercisePhotos.load(context, exercise, 1)
             ?: ExercisePhotoStore.load(context, exercise, 2)
-            ?: packaged(context, exercise, 0, thumbnail)
+            ?: packaged(context, mediaExercise(context, exercise), 0, thumbnail)
 }
 
 @Composable
@@ -83,11 +117,17 @@ internal fun ExerciseLibraryImage(exercise: StrengthExercise, modifier: Modifier
 @Composable
 internal fun ExerciseLibraryImageCredit(exercise: String) {
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = LocalContext.current
+    val resolved = ExerciseLibraryImageSource.mediaExercise(context, exercise)
+    if (MangoExerciseDiagrams.has(resolved)) {
+        Text(MangoExerciseDiagrams.CREDIT, style = MaterialTheme.typography.labelSmall)
+        return
+    }
     val source = when {
-        ExerciseLibraryImageSource.openArtExercise(exercise) ->
+        ExerciseLibraryImageSource.openArtExercise(resolved) ->
             "Ilustracja Frog Pump: Alex Mollard / Open Exercise Art (CC BY-SA 4.0)" to
                 "https://alexmollard.github.io/Open-Exercise-Art/"
-        CuratedExercisePhotos.illustrationAsset(exercise, 1) != null ->
+        CuratedExercisePhotos.illustrationAsset(resolved, 1) != null ->
             CuratedExercisePhotos.REPDB_CREDIT to "https://repdb.co"
         else -> null
     }

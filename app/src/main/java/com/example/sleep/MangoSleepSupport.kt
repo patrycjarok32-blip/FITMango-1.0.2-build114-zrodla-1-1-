@@ -17,24 +17,38 @@ data class MangoSleepSettings(val bedtime: String = "23:00", val wakeTime: Strin
     val reminderEnabled: Boolean = false)
 
 enum class MangoSound(val label: String) {
-    RAIN("Deszcz"), WAVES("Fale"), WIND("Wiatr"), PINK("Różowy szum"), WHITE("Biały szum")
+    RAIN("Deszcz"), WAVES("Fale"), WIND("Wiatr"), PINK("Różowy szum"), WHITE("Biały szum"), BROWN("Brązowy szum")
 }
 
 data class MangoSoundMix(val rain: Float = .45f, val waves: Float = 0f, val wind: Float = 0f,
-    val pink: Float = 0f, val white: Float = 0f) {
+    val pink: Float = 0f, val white: Float = 0f, val brown: Float = 0f) {
     fun level(sound: MangoSound): Float = when (sound) {
         MangoSound.RAIN -> rain; MangoSound.WAVES -> waves; MangoSound.WIND -> wind
-        MangoSound.PINK -> pink; MangoSound.WHITE -> white
+        MangoSound.PINK -> pink; MangoSound.WHITE -> white; MangoSound.BROWN -> brown
     }
     fun with(sound: MangoSound, value: Float): MangoSoundMix {
         val v = value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         return when (sound) {
             MangoSound.RAIN -> copy(rain = v); MangoSound.WAVES -> copy(waves = v)
             MangoSound.WIND -> copy(wind = v); MangoSound.PINK -> copy(pink = v)
-            MangoSound.WHITE -> copy(white = v)
+            MangoSound.WHITE -> copy(white = v); MangoSound.BROWN -> copy(brown = v)
         }
     }
     fun hasSound() = MangoSound.entries.any { level(it) > 0f }
+}
+
+/** Original ambient combinations. The names describe the synthesized texture, not recordings. */
+enum class MangoRelaxScene(val title: String, val detail: String, val mix: MangoSoundMix) {
+    RAIN("Deszcz na szybie", "Deszcz + różowy szum", MangoSoundMix(rain = .65f, pink = .15f)),
+    OCEAN("Ocean nocą", "Fale + wiatr", MangoSoundMix(rain = 0f, waves = .8f, wind = .16f)),
+    FOREST("Las po deszczu", "Wiatr + deszcz", MangoSoundMix(rain = .28f, wind = .62f)),
+    QUIET("Cicha noc", "Różowy szum", MangoSoundMix(rain = 0f, pink = .55f)),
+    DEEP("Głęboki szum", "Brązowy szum", MangoSoundMix(rain = 0f, brown = .62f)),
+    WHITE("Biały szum", "Jednolity szum", MangoSoundMix(rain = 0f, white = .48f));
+
+    companion object {
+        fun forMix(mix: MangoSoundMix): MangoRelaxScene? = entries.firstOrNull { it.mix == mix }
+    }
 }
 
 data class MangoSleepPreset(val mix: MangoSoundMix = MangoSoundMix(), val timerMinutes: Int = 30,
@@ -67,7 +81,7 @@ object MangoSleepPreferences {
             preset.fadeMinutes <= preset.timerMinutes)
         val e = prefs(context).edit().putInt("timer", preset.timerMinutes).putInt("fade", preset.fadeMinutes)
             .putBoolean("breathing", preset.breathing)
-        MangoSound.entries.forEach { e.putFloat("mix_" + it.name, preset.mix.level(it).coerceIn(0f, 1f)) }
+        MangoSound.entries.forEach { e.putFloat("mix_" + it.name, preset.mix.level(it).takeIf { value -> value.isFinite() }?.coerceIn(0f, 1f) ?: 0f) }
         check(e.commit())
     }
 }
@@ -166,6 +180,13 @@ object MangoSleepSupport {
     fun fadeGain(remainingMs: Long, fadeMs: Long): Float =
         if (remainingMs <= 0L) 0f else if (fadeMs <= 0L) 1f else (remainingMs.toDouble() / fadeMs).coerceIn(0.0, 1.0).toFloat()
 
+    /** Matches the audible 4-second rise and 5-second fall; no breath hold. */
+    fun breathExpansion(elapsedMs: Long): Float {
+        if (elapsedMs !in 0 until 300_000L) return 0f
+        val phase = elapsedMs % 9000L
+        return if (phase < 4000L) phase / 4000f else (9000L - phase) / 5000f
+    }
+
     /** Relaxed sound cues only, no holds; don't force a rhythm or use while driving. */
     fun breathCue(elapsedMs: Long): String = when {
         elapsedMs !in 0 until 300_000L -> "Oddychaj swobodnie"
@@ -180,7 +201,7 @@ internal class MangoNoiseMixer(seed: Long = System.nanoTime()) {
     private var rainLow = 0.0; private var drop = 0.0
     private var seaLow = 0.0; private var seaFast = 0.0; private var windLow = 0.0
     private var pink0 = 0.0; private var pink1 = 0.0; private var pink2 = 0.0
-    private var breathLow = 0.0
+    private var breathLow = 0.0; private var brownLow = 0.0
     private var frame = 0L
     private val gains = DoubleArray(MangoSound.entries.size)
 
@@ -206,12 +227,14 @@ internal class MangoNoiseMixer(seed: Long = System.nanoTime()) {
             pink1 = .96300 * pink1 + white * .2965164
             pink2 = .57000 * pink2 + white * 1.0526913
             val pink = ((pink0 + pink1 + pink2 + white * .1848) * .13).coerceIn(-1.0, 1.0)
+            brownLow = .999 * brownLow + .001 * c
+            val brown = (brownLow * 15).coerceIn(-1.0, 1.0)
             var gainSum = 0.0
             for (i in gains.indices) {
                 gains[i] += (wanted[i] - gains[i]) * .001
                 gainSum += gains[i]
             }
-            var sum = rain * gains[0] + waves * gains[1] + wind * gains[2] + pink * gains[3] + white * .35 * gains[4]
+            var sum = rain * gains[0] + waves * gains[1] + wind * gains[2] + pink * gains[3] + white * .35 * gains[4] + brown * gains[MangoSound.BROWN.ordinal]
             // Soft unpitched breathing guide for the first 5 minutes, audible with the screen off.
             if (breathing && elapsedMs < 300_000L) {
                 breathLow = .92 * breathLow + .08 * a

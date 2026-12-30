@@ -77,6 +77,47 @@ internal object CuratedExercisePhotos {
     private fun key(value: String) = java.text.Normalizer.normalize(value.trim().lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFC).replace(Regex("\\s+"), " ")
     private val normalizedImages = images.mapKeys { key(it.key) }
 
+    // Repetition/count qualifiers do not change the movement. Do not remove any
+    // equipment or body-position qualifiers (e.g. "na wyciągu", "w klęku").
+    internal fun mediaKey(value: String): String = key(value)
+        .replace(Regex(" (?:\\(na (?:stron[ęe]|nog[ęe])\\)|na (?:stron[ęe]|nog[ęe]))$"), "")
+        .replace(Regex(" \\(\\d+ (?:sekund(?:y)?|s)\\)$"), "")
+        .trim()
+
+    // Real movements from both bundled user programs, mapped explicitly to the
+    // pinned data catalogue, not by fuzzy substring.
+    private val programAliases = mapOf(
+        "Zakroki" to "reverse-lunge",
+        "Martwy ciąg na prostych nogach" to "stiff-leg-deadlift",
+        "Odwodzenie z mini band" to "banded-standing-hip-abduction",
+        "Spięcia brzucha" to "crunches",
+        "Floor press" to "dumbbell-floor-press",
+        "Unoszenie hantli nad głowę" to "dumbbell-shoulder-press",
+        "Wznosy hantli bokiem" to "lateral-raise",
+        "Prostowanie przedramion w opadzie" to "tricep-kickback",
+        "Prostowanie przedramion zza głowy" to "overhead-tricep-extension",
+        "Wiosłowanie w opadzie tułowia" to "bent-over-db-row",
+        "Unoszenie sztangi do klatki" to "upright-row",
+        "Uginanie hantli młotkowo" to "hammer-curl",
+        "Uginanie z supinacją" to "bicep-curl",
+        "Hip thrust jednonóż" to "single-leg-hip-thrust",
+        "Uginanie ud na maszynie leżąc" to "leg-curl",
+        "Wyciskanie sztangi na ławce poziomej" to "bench-press",
+        "Podciąganie nachwytem z gumą" to "band-assisted-pull-ups",
+        "Wiosłowanie hantlami w leżeniu na ławce" to "chest-supported-db-row",
+        "Allahy" to "cable-crunch",
+        "Hip thrust ze sztangą" to "hip-thrust",
+        "Martwy ciąg jednonóż" to "single-leg-romanian-deadlift",
+        "Kick back" to "glute-kickback",
+        "Wyprosty tułowia na ławce rzymskiej" to "back-extension",
+        "Przywodzenie nogi z gumą power band" to "banded-standing-hip-adduction",
+        "Wyciskanie hantli na skosie dodatnim" to "incline-db-press",
+        "Ściąganie drążka do klatki wąsko" to "close-grip-lat-pulldown",
+        "Narciarz na wyciągu" to "straight-arm-pulldown",
+        "Odwodzenie mini band siedząc" to "banded-seated-hip-abduction",
+        "Odwodzenie mini band stojąc" to "banded-standing-hip-abduction"
+    ).mapKeys { mediaKey(it.key) }
+
     private val repdb = mapOf(
         "Podciąganie" to "pull-up",
         "Hip thrust na maszynie" to "plate-loaded-glute-drive",
@@ -857,7 +898,8 @@ warrior-three
 warrior-two
 wide-legged-forward-fold""".lineSequence().toSet()
     internal fun illustrationAsset(exercise: String, stage: Int): String? {
-        val id = repdb[key(exercise)] ?: key(exercise).replace(" ", "-")
+        val name = mediaKey(exercise)
+        val id = programAliases[name] ?: repdb[name] ?: name.replace(" ", "-")
         if (id !in repPairs && id !in repSingles) return null
         val pose = when (stage) { 0, 1 -> "start"; 2, 3 -> "peak"; else -> return null }
         if (id in repSingles && pose == "peak") return null
@@ -872,14 +914,14 @@ wide-legged-forward-fold""".lineSequence().toSet()
     const val REPDB_CREDIT = "Exercise data by RepDB (repdb.co)"
 
     fun url(exercise: String, stage: Int): String? {
-        val stills = normalizedImages[key(exercise)] ?: return illustrationUrl(exercise, stage)
+        val stills = normalizedImages[mediaKey(exercise)] ?: return illustrationUrl(exercise, stage)
         val index = when(stage) { 0, 1 -> 0; 2, 3 -> 1; else -> return null }
         return BASE + stills[index].split("/").joinToString("/") {
             java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
     }
 
-    fun hasPhotos(exercise: String) = normalizedImages.containsKey(key(exercise)) || illustrationUrl(exercise, 1) != null
+    fun hasPhotos(exercise: String) = MangoExerciseDiagrams.has(exercise) || normalizedImages.containsKey(mediaKey(exercise)) || illustrationUrl(exercise, 1) != null
     fun coveredCount() = StrengthExerciseLibrary.exercises.count { hasPhotos(it.name) }
     const val CREDIT = "Źródło: free-exercise-db. Ujęcia poglądowe; sprawdź technikę."
 }

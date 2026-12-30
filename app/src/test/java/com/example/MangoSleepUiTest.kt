@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import com.example.sleep.MangoRelaxScene
+import com.example.sleep.MangoSleepAudioService
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -56,5 +60,61 @@ class MangoSleepUiTest {
         compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
         compose.onNodeWithTag("mango_sleep_night").assertDoesNotExist()
         assertNull(MangoSleepPlayback.session.value)
+    }
+    @Test fun relaxationScenesAndSilentBreathingUseExplicitActionsAndKeepFavorite() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val starts = mutableListOf<android.content.Intent>()
+        val context = object : android.content.ContextWrapper(app) {
+            override fun startForegroundService(service: android.content.Intent?): android.content.ComponentName {
+                starts.add(requireNotNull(service))
+                return android.content.ComponentName(app, MangoSleepAudioService::class.java)
+            }
+            override fun stopService(name: android.content.Intent?): Boolean = true
+        }
+        val favorite = MangoSleepPreferences.preset(context)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalContext provides context) { MojaDietaAiTheme {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        RecoveryCard(SportsData(), LocalDate.now())
+                    }
+                } }
+            }
+            compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_scene_RAIN").performScrollTo().assertExists()
+            compose.onNodeWithTag("mango_relax_scene_DEEP").assertDoesNotExist()
+            compose.onNodeWithTag("mango_relax_more_scenes").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_scene_DEEP").performScrollTo().assertExists()
+            assertTrue(starts.isEmpty())
+            compose.onNodeWithTag("mango_relax_timer_15").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_scene_DEEP").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(1, starts.size)
+                assertEquals(MangoRelaxScene.DEEP.mix, MangoSleepPlayback.session.value?.preset?.mix)
+                assertEquals(15, MangoSleepPlayback.session.value?.preset?.timerMinutes)
+            }
+            compose.onNodeWithTag("mango_relax_scene_OCEAN").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(1, starts.size)
+                assertEquals(MangoRelaxScene.OCEAN.mix, MangoSleepPlayback.session.value?.preset?.mix)
+            }
+            compose.onNodeWithTag("mango_sleep_stop").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_sleep_mixer").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_sleep_mix_BROWN").performScrollTo().assertExists()
+            compose.onNodeWithTag("mango_sleep_save_mix").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(MangoRelaxScene.OCEAN.mix, MangoSleepPreferences.preset(context).mix) }
+            compose.onNodeWithTag("mango_sleep_mixer").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_visual_start").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_breath_visual").performScrollTo().assertExists()
+            compose.runOnIdle {
+                assertEquals(1, starts.size)
+                assertNull(MangoSleepPlayback.session.value)
+            }
+            compose.onNodeWithTag("mango_relax_visual_stop").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_breath_visual").assertDoesNotExist()
+        } finally {
+            MangoSleepPlayback.stop(context)
+            MangoSleepPreferences.savePreset(context, favorite)
+        }
     }
 }

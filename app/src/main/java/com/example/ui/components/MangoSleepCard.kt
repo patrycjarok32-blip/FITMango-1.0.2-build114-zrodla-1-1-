@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -65,14 +67,19 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         allowed = HabitNotifications.allowed(context)
     }
-    var preset by remember { mutableStateOf(MangoSleepPreferences.preset(context)) }
+    var favorite by remember { mutableStateOf(MangoSleepPreferences.preset(context)) }
+    var preset by remember { mutableStateOf(session?.preset?.takeIf { it.mix.hasSound() } ?: favorite) }
+    var moreScenes by rememberSaveable { mutableStateOf(false) }
+    var watchDetails by rememberSaveable { mutableStateOf(false) }
+    var visualStart by remember { mutableStateOf<Long?>(null) }
     var mixerOpen by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(session?.startedAt) {
+    LaunchedEffect(session?.startedAt, visualStart) {
         now = SystemClock.elapsedRealtime()
-        while (session?.running == true) {
-            delay(500)
+        while (session?.running == true || visualStart != null) {
+            delay(if (visualStart != null || session?.preset?.breathing == true) 100 else 500)
             now = SystemClock.elapsedRealtime()
+            if (visualStart?.let { now - it >= 300_000L } == true) visualStart = null
         }
     }
     val trends by produceState<MangoSleepSupport.Trends?>(null, data, today, workouts, saved) {
@@ -86,15 +93,136 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth().testTag("mango_sleep_night")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Strefa relaksu", style = MaterialTheme.typography.titleLarge)
+                Text("Wybierz swój dźwięk • offline", style = MaterialTheme.typography.bodySmall)
+                val running = session?.running == true
+                val mix = session?.preset?.mix ?: preset.mix
+                val guideOnly = session?.preset?.let { it.breathing && !it.mix.hasSound() } == true
+                val canChooseScene = !guideOnly && visualStart == null
+                val selectedScene = MangoRelaxScene.forMix(mix)
+                Text(if (guideOnly) "Spokojny oddech" else selectedScene?.title ?: "Twój miks",
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("mango_relax_now"))
+                val shownPreset = session?.preset ?: preset
+                Text("Timer: ${shownPreset.timerMinutes} min • wyciszenie: ${shownPreset.fadeMinutes} min",
+                    style = MaterialTheme.typography.bodySmall)
+                session?.let { current ->
+                    val remaining = current.remaining(now)
+                    Text((if (running) "Pozostało " else "Pauza • ") + MangoSleepSupport.formatRemaining(remaining),
+                        modifier = Modifier.testTag("mango_sleep_remaining"), style = MaterialTheme.typography.titleMedium)
+                    LinearProgressIndicator(progress = { (1f - remaining.toFloat() / current.totalMillis.coerceAtLeast(1L)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)))
+                    if (running && current.preset.fadeMinutes > 0 && remaining <= current.preset.fadeMinutes * 60_000L)
+                        Text("Stopniowe wyciszanie…", style = MaterialTheme.typography.bodySmall)
+                    if (current.preset.breathing && current.elapsed(now) < 300_000L && running)
+                        RelaxBreathingCue(current.elapsed(now))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(enabled = visualStart == null, onClick = {
+                        if (running) MangoSleepPlayback.pause(context) else MangoSleepPlayback.play(context, preset)
+                    }, modifier = Modifier.weight(1f).testTag("mango_sleep_play")) {
+                        Text(if (running) "Pauza" else if (session != null) "Wznów" else "Odtwórz miks")
+                    }
+                    if (session != null) OutlinedButton(onClick = { MangoSleepPlayback.stop(context) },
+                        modifier = Modifier.testTag("mango_sleep_stop")) { Text("Zakończ") }
+                }
+                Text("Czas relaksu", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(listOf(15, 30, 45, 60, 5, 20, 90, 120)) { minutes ->
+                        FilterChip(selected = shownPreset.timerMinutes == minutes, enabled = session == null,
+                            onClick = { preset = preset.copy(timerMinutes = minutes, fadeMinutes = preset.fadeMinutes.coerceAtMost(minutes)) },
+                            label = { Text("$minutes min") }, modifier = Modifier.testTag("mango_relax_timer_$minutes"))
+                    }
+                }
+                Text(if (session == null) "Dotknij sceny, aby odtworzyć." else
+                    if (guideOnly) "Zakończ oddech, aby wybrać scenę." else "Dotknij sceny, aby zmienić dźwięk bez resetowania timera.",
+                    style = MaterialTheme.typography.bodySmall)
+                (if (moreScenes) MangoRelaxScene.entries else MangoRelaxScene.entries.take(4)).chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { scene ->
+                            RelaxSceneTile(scene,selectedScene == scene,canChooseScene,
+                                if (session == null) "Odtwórz" else "Zmień miks", onClick = {
+                                    preset = preset.copy(mix = scene.mix)
+                                    if (session == null) MangoSleepPlayback.play(context, preset)
+                                    else MangoSleepPlayback.changeMix(scene.mix)
+                                }, modifier = Modifier.weight(1f))
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                TextButton(onClick = { moreScenes = !moreScenes }, modifier = Modifier.testTag("mango_relax_more_scenes")) {
+                    Text(if (moreScenes) "Mniej scen" else "Więcej dźwięków (+2)")
+                }
+                OutlinedButton(enabled = session == null && visualStart == null, onClick = {
+                    preset = favorite
+                }, modifier = Modifier.testTag("mango_relax_favorite")) { Text("♡ Wczytaj mój miks") }
+                TextButton(onClick = { mixerOpen = !mixerOpen }, modifier = Modifier.testTag("mango_sleep_mixer")) {
+                    Text(if (mixerOpen) "Zwiń mikser" else "Mikser, timer i ulubione")
+                }
+                if (mixerOpen) {
+                    Text("Dźwięki • osobna głośność", style = MaterialTheme.typography.titleSmall)
+                    MangoSound.entries.forEach { sound ->
+                        Text("${sound.label} • ${(mix.level(sound) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        Slider(value = mix.level(sound), onValueChange = { value ->
+                            val changed = mix.with(sound, value)
+                            preset = preset.copy(mix = changed)
+                            MangoSleepPlayback.changeMix(changed)
+                        }, enabled = !guideOnly, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = "Głośność: ${sound.label}" }.testTag("mango_sleep_mix_" + sound.name))
+                    }
+                    Text("Stopniowe wyciszenie:")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(MangoSleepSupport.fadeOptions) { minutes ->
+                            FilterChip(selected = shownPreset.fadeMinutes == minutes, enabled = session == null && minutes <= preset.timerMinutes,
+                                onClick = { preset = preset.copy(fadeMinutes = minutes) }, label = { Text(if (minutes == 0) "Brak" else "$minutes min") })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Oddech z dźwiękiem (pierwsze 5 min)", Modifier.weight(1f))
+                        Switch(preset.breathing, { preset = preset.copy(breathing = it) }, enabled = session == null)
+                    }
+                    OutlinedButton(enabled = !guideOnly, onClick = {
+                        try {
+                            val chosen = session?.preset ?: preset
+                            MangoSleepPreferences.savePreset(context, chosen)
+                            favorite = chosen
+                            formMessage = "Zapisano Twój miks."
+                        } catch (_: Exception) { formMessage = "Nie udało się zapisać miksu." }
+                    }, modifier = Modifier.testTag("mango_sleep_save_mix")) { Text("Zapisz mój miks") }
+                    formMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                Text("Dźwięki działają przy wygaszonym ekranie. Ustaw niską głośność multimediów.",
+                    style = MaterialTheme.typography.labelSmall)
+                message?.let { Text(it) }
+                HorizontalDivider()
+                Text("Spokojny oddech", style = MaterialTheme.typography.titleMedium)
+                val visual = visualStart
+                if (visual != null) {
+                    val elapsed = (now - visual).coerceIn(0L, 300_000L)
+                    RelaxBreathingCue(elapsed)
+                    Text("Pozostało " + MangoSleepSupport.formatRemaining(300_000L - elapsed), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { visualStart = null }, modifier = Modifier.testTag("mango_relax_visual_stop")) {
+                        Text("Zakończ oddech")
+                    }
+                } else {
+                    OutlinedButton(enabled = session == null, onClick = {
+                        now = SystemClock.elapsedRealtime()
+                        visualStart = now
+                    }, modifier = Modifier.fillMaxWidth().testTag("mango_relax_visual_start")) { Text("5 min • bez dźwięku") }
+                    OutlinedButton(enabled = session == null, onClick = {
+                        MangoSleepPlayback.play(context, preset, guideOnly = true)
+                    }, modifier = Modifier.fillMaxWidth().testTag("mango_sleep_breath")) { Text("5 min • z delikatnym szumem") }
+                }
+                Text("Koło rośnie przy wdechu i maleje przy wydechu. Oddychaj swobodnie, przerwij przy dyskomforcie.",
+                    style = MaterialTheme.typography.labelSmall)
+                HorizontalDivider()
                 Text("Wieczorny rytuał", style = MaterialTheme.typography.titleMedium)
                 val reminderTime = MangoSleepSupport.reminderTime(saved)
                 Text("Plan: ${saved.bedtime} → ${saved.wakeTime} • wyciszenie od $reminderTime")
-                Text("Przygaś światło. Przygotuj rzeczy na jutro, wybierz spokojne czytanie lub prysznic. Potem odłóż telefon; nie zmuszaj się do zaśnięcia.",
-                    style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { settingsOpen = !settingsOpen }, modifier = Modifier.testTag("mango_sleep_settings")) {
                     Text(if (settingsOpen) "Zwiń ustawienia" else "Ustaw godziny i przypomnienie")
                 }
                 if (settingsOpen) {
+                    Text("Przygaś światło, przygotuj rzeczy na jutro i wybierz spokojne czytanie lub prysznic. Potem odłóż telefon.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(bedtime, { bedtime = it.take(5) }, singleLine = true,
                         label = { Text("Planowana pora snu (HH:mm)") }, modifier = Modifier.fillMaxWidth().testTag("mango_sleep_bed"))
                     OutlinedTextField(wake, { wake = it.take(5) }, singleLine = true,
@@ -130,79 +258,17 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
                 }
 
                 HorizontalDivider()
-                Text("Dźwięki do zasypiania", style = MaterialTheme.typography.titleSmall)
-                Text("Offline, spokojnie i cicho. Działają po wygaszeniu ekranu. Ustaw niską głośność multimediów.",
-                    style = MaterialTheme.typography.bodySmall)
-                val running = session?.running == true
-                val mix = session?.preset?.mix ?: preset.mix
-                Text("Timer: ${session?.preset?.timerMinutes ?: preset.timerMinutes} min • wyciszenie: ${session?.preset?.fadeMinutes ?: preset.fadeMinutes} min")
-                session?.let {
-                    Text("Pozostało ${MangoSleepSupport.formatRemaining(it.remaining(now))}",
-                        modifier = Modifier.testTag("mango_sleep_remaining"))
-                    if (it.preset.breathing && it.elapsed(now) < 300_000L && running) {
-                        Text(MangoSleepSupport.breathCue(it.elapsed(now)), style = MaterialTheme.typography.titleSmall)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = {
-                        if (running) MangoSleepPlayback.pause(context) else MangoSleepPlayback.play(context, preset)
-                    }, modifier = Modifier.weight(1f).testTag("mango_sleep_play")) {
-                        Text(if (running) "Pauza" else if (session != null) "Wznów" else "Odtwórz")
-                    }
-                    if (session != null) OutlinedButton(onClick = { MangoSleepPlayback.stop(context) },
-                        modifier = Modifier.testTag("mango_sleep_stop")) { Text("Zakończ") }
-                }
-                TextButton(onClick = { mixerOpen = !mixerOpen }, modifier = Modifier.testTag("mango_sleep_mixer")) {
-                    Text(if (mixerOpen) "Zwiń mikser" else "Mikser, timer i ulubione")
-                }
-                if (mixerOpen) {
-                    MangoSound.entries.forEach { sound ->
-                        Text("${sound.label} • ${(mix.level(sound) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                        Slider(value = mix.level(sound), onValueChange = { value ->
-                            val changed = mix.with(sound, value)
-                            preset = preset.copy(mix = changed)
-                            MangoSleepPlayback.changeMix(changed)
-                        }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth()
-                            .semantics { contentDescription = "Głośność: ${sound.label}" }.testTag("mango_sleep_mix_" + sound.name))
-                    }
-                    Text("Zakończ po:")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(MangoSleepSupport.timerOptions) { minutes ->
-                            FilterChip(selected = preset.timerMinutes == minutes, enabled = session == null,
-                                onClick = { preset = preset.copy(timerMinutes = minutes, fadeMinutes = preset.fadeMinutes.coerceAtMost(minutes)) },
-                                label = { Text("$minutes min") })
-                        }
-                    }
-                    Text("Stopniowe wyciszenie:")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(MangoSleepSupport.fadeOptions) { minutes ->
-                            FilterChip(selected = preset.fadeMinutes == minutes, enabled = session == null && minutes <= preset.timerMinutes,
-                                onClick = { preset = preset.copy(fadeMinutes = minutes) }, label = { Text(if (minutes == 0) "Brak" else "$minutes min") })
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Delikatne prowadzenie oddechu (pierwsze 5 min)", Modifier.weight(1f))
-                        Switch(preset.breathing, { preset = preset.copy(breathing = it) }, enabled = session == null)
-                    }
-                    OutlinedButton(onClick = {
-                        try { MangoSleepPreferences.savePreset(context, preset); formMessage = "Zapisano Twój miks." }
-                        catch (_: Exception) { formMessage = "Nie udało się zapisać miksu." }
-                    }, modifier = Modifier.testTag("mango_sleep_save_mix")) { Text("Zapisz mój miks") }
-                    formMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                }
-                OutlinedButton(enabled = session == null, onClick = {
-                    MangoSleepPlayback.play(context, preset, guideOnly = true)
-                }, modifier = Modifier.testTag("mango_sleep_breath")) { Text("5 min spokojnego oddechu") }
-                Text("Narastający i opadający, delikatny szum to wskazówka rytmu. Oddychaj swobodnie; przerwij przy dyskomforcie.",
-                    style = MaterialTheme.typography.bodySmall)
-                message?.let { Text(it) }
-                HorizontalDivider()
                 Text("Po pobudce • dane z zegarka", style = MaterialTheme.typography.titleSmall)
                 Text(trends?.durationText ?: "Sprawdzam zapisane odczyty…", modifier = Modifier.testTag("mango_sleep_trend"))
-                Text(trends?.regularityText ?: "Regularność: brak odczytu.", style = MaterialTheme.typography.bodySmall)
-                trends?.trainingText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Text("Początek i koniec sesji snu z Health Connect, nie dokładny moment zaśnięcia. Brak odczytu nie jest brakiem snu. To wskazówki, nie diagnoza.",
-                    style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = { watchDetails = !watchDetails }, modifier = Modifier.testTag("mango_relax_watch_details")) {
+                    Text(if (watchDetails) "Zwiń szczegóły" else "Regularność snu • szczegóły")
+                }
+                if (watchDetails) {
+                    Text(trends?.regularityText ?: "Regularność: brak odczytu.", style = MaterialTheme.typography.bodySmall)
+                    trends?.trainingText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Text("Początek i koniec sesji snu z Health Connect, nie dokładny moment zaśnięcia. Brak odczytu nie jest brakiem snu. To wskazówki, nie diagnoza.",
+                        style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

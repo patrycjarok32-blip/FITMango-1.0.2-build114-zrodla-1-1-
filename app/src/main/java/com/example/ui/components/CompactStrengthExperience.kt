@@ -28,15 +28,11 @@ internal fun CompactExerciseIllustration(exercise: String, modifier: Modifier) {
     val context = LocalContext.current
     // A key replaces the entire state when changing the exercise so a late old bitmap
     // cannot momentarily be shown next to another exercise.
-    key(context, exercise) {
+    val media = ExerciseLibraryImageSource.mediaExercise(context, exercise)
+    key(context, exercise, media) {
         val picture by produceState<Pair<Boolean, Bitmap?>>(false to null) {
             value = true to withContext(Dispatchers.IO) {
-                val variant = context.getSharedPreferences("FITMangoTechniqueVariants", 0)
-                    .getString(exercise, null)
                 ExerciseLibraryImageSource.preview(context, exercise, thumbnail = true)
-                    ?: variant?.takeIf { exercise.equals("Wyprost biodra (na stronę)", ignoreCase = true) &&
-                        it in listOf("Wyprost biodra na wyciągu", "Wyprost biodra z gumą", "Wyprost biodra w klęku") }
-                        ?.let { ExerciseLibraryImageSource.preview(context, it, thumbnail = true) }
             }
         }
         Surface(modifier = modifier, shape = MaterialTheme.shapes.small,
@@ -63,6 +59,7 @@ internal fun CompactExerciseIllustration(exercise: String, modifier: Modifier) {
 internal fun StrengthPlanPreview(plan: SportPlan, modifier: Modifier = Modifier) {
     if (plan.rest || plan.exercises.isEmpty()) return
     var expanded by rememberSaveable(plan.date, plan.sessionId, plan.title) { mutableStateOf(false) }
+    val context = LocalContext.current
     val groups = remember(plan.exercises) { plan.exercises.map { TrainingMapSupport.groupFor(it.name) }.distinct() }
     val visible = if (expanded) plan.exercises else plan.exercises.take(3)
     Column(modifier.fillMaxWidth().testTag("strength_plan_preview"),
@@ -82,6 +79,11 @@ internal fun StrengthPlanPreview(plan: SportPlan, modifier: Modifier = Modifier)
                         Text(TrainingMapSupport.groupFor(exercise.name).label,
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        ExerciseLibraryImageSource.mediaCaption(
+                            ExerciseLibraryImageSource.mediaExercise(context, exercise.name)
+                        )?.let { Text(it, maxLines = if (expanded) 3 else 2,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (expanded) Text("${exercise.sets} × ${exercise.reps}",
                             style = MaterialTheme.typography.labelSmall)
                     }
@@ -89,10 +91,14 @@ internal fun StrengthPlanPreview(plan: SportPlan, modifier: Modifier = Modifier)
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        if (visible.any { CuratedExercisePhotos.illustrationAsset(it.name, 0) != null }) {
+        val media = visible.map { ExerciseLibraryImageSource.mediaExercise(context, it.name) }
+        if (media.any { !MangoExerciseDiagrams.has(it) && CuratedExercisePhotos.illustrationAsset(it, 0) != null }) {
             Text(CuratedExercisePhotos.REPDB_CREDIT, style = MaterialTheme.typography.labelSmall)
         }
-        if (visible.any { ExerciseLibraryImageSource.openArtExercise(it.name) }) {
+        if (media.any { MangoExerciseDiagrams.has(it) }) {
+            Text(MangoExerciseDiagrams.CREDIT, style = MaterialTheme.typography.labelSmall)
+        }
+        if (media.any { ExerciseLibraryImageSource.openArtExercise(it) }) {
             Text("Frog Pump: Alex Mollard / Open Exercise Art • CC BY-SA 4.0",
                 style = MaterialTheme.typography.labelSmall)
         }

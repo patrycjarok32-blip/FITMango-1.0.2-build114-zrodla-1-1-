@@ -101,6 +101,44 @@ class MangoSleepSupportTest {
         mixer.fill(buffer, blend, 0f, false, 1000)
         assertTrue(buffer.all { it.toInt() == 0 })
     }
+    @Test fun relaxationScenesAreDistinctPlayableAndBrownNoiseIsBounded() {
+        val scenes = MangoRelaxScene.entries
+        assertEquals(6, scenes.size)
+        assertEquals(scenes.size, scenes.map { it.mix }.distinct().size)
+        scenes.forEach { scene ->
+            assertTrue(scene.mix.hasSound())
+            assertEquals(scene, MangoRelaxScene.forMix(scene.mix))
+            val buffer = ShortArray(960)
+            val generator = MangoNoiseMixer(42)
+            repeat(40) { generator.fill(buffer, scene.mix, 1f, false, 1000L) }
+            assertTrue(buffer.any { sample -> sample.toInt() != 0 })
+            assertTrue(buffer.all { sample -> sample.toInt() in -8500..8500 })
+            generator.fill(buffer, it.mix, 0f, false, 2000L)
+            assertTrue(buffer.all { sample -> sample.toInt() == 0 })
+        }
+    }
+    @Test fun brownNoisePreferenceIsBackwardCompatibleAndSavedWithFavorite() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("FITMangoSleep", Context.MODE_PRIVATE)
+        prefs.edit().clear().putFloat("mix_RAIN", .25f).putInt("timer", 45).commit()
+        try {
+            val old = MangoSleepPreferences.preset(context)
+            assertEquals(.25f, old.mix.rain, 0f)
+            assertEquals(0f, old.mix.brown, 0f)
+            val favorite = old.copy(mix = MangoRelaxScene.DEEP.mix)
+            MangoSleepPreferences.savePreset(context, favorite)
+            assertEquals(favorite, MangoSleepPreferences.preset(context))
+            assertNull(MangoSleepPlayback.session.value)
+        } finally { prefs.edit().clear().commit() }
+    }
+    @Test fun visualBreathingMatchesAudibleRiseAndFallWithoutHold() {
+        assertEquals(0f, MangoSleepSupport.breathExpansion(0), 0f)
+        assertEquals(.5f, MangoSleepSupport.breathExpansion(2000), .001f)
+        assertEquals(1f, MangoSleepSupport.breathExpansion(4000), .001f)
+        assertEquals(.5f, MangoSleepSupport.breathExpansion(6500), .001f)
+        assertEquals(0f, MangoSleepSupport.breathExpansion(9000), .001f)
+        assertEquals(0f, MangoSleepSupport.breathExpansion(300000), .001f)
+    }
     @Test fun compatibleSportsBackupKeepsOptionalWatchTimesAndMissingTimesUnknown() {
         val timed = ActivityDay("2026-12-30", sleepMinutes = 420, sleepStartMillis = 1798581600000L,
             sleepEndMillis = 1798610400000L)
