@@ -34,7 +34,17 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
     var usePixabay by remember { mutableStateOf(RecipePhotoSettings(context).token("pixabay").isNotBlank()) }
     var pendingReplace by remember(recipe.id, recipe.imageUrl) { mutableStateOf<(() -> Unit)?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
-    var query by remember(recipe.id) { mutableStateOf(RecipePhotoMatching.polishTitleQuery(recipe.title)) }
+    val polishDefault = remember(recipe.title) { RecipePhotoMatching.polishTitleQuery(recipe.title) }
+    val englishDefault = remember(recipe.title, recipe.ingredients) { RecipePhotoMatching.pickerQuery(recipe.title, recipe.ingredients) }
+    var query by remember(recipe.id) { mutableStateOf(if (usePixabay) polishDefault else englishDefault) }
+    fun selectProvider(pixabay: Boolean) {
+        if (pixabay == usePixabay) return
+        // Switch the suggested title only, never replace an edited search phrase.
+        if (query == (if (usePixabay) polishDefault else englishDefault)) {
+            query = if (pixabay) polishDefault else englishDefault
+        }
+        usePixabay = pixabay
+    }
     var candidates by remember(recipe.id) { mutableStateOf<RecipePhotoMatching.PickerMatches?>(null) }
     var showOther by remember(recipe.id) { mutableStateOf(false) }
     var selected by remember(recipe.id) { mutableStateOf<RecipePhotoCandidate?>(null) }
@@ -153,8 +163,8 @@ fun RecipePhotoDialog(recipe: RecipeEntity, viewModel: DietaViewModel, fromMealP
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = usePixabay, enabled = !loading, onClick = { usePixabay = true }, label = { Text("Pixabay") })
-                        FilterChip(selected = !usePixabay, enabled = !loading, onClick = { usePixabay = false }, label = { Text("Wikimedia") })
+                        FilterChip(selected = usePixabay, enabled = !loading, onClick = { selectProvider(true) }, label = { Text("Pixabay") })
+                        FilterChip(selected = !usePixabay, enabled = !loading, onClick = { selectProvider(false) }, label = { Text("Wikimedia") })
                     }
                     Text(if (usePixabay) "Zdjęcia z Pixabay. Darmowy klucz dodaj w Profilu. Wybierz zdjęcie pasujące do potrawy; autor i licencja zostaną zapisane przy przepisie." else "Bezpłatne zdjęcia z Wikimedia Commons, bez klucza. Wybierz zdjęcie pasujące do potrawy.", color = MaterialTheme.colorScheme.onSurface)
                     if (usePixabay) TextButton(onClick = { links.openUri("https://pixabay.com") }) { Text("Zdjęcia: Pixabay", color = MaterialTheme.colorScheme.primary) }

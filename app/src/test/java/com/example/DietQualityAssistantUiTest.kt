@@ -66,11 +66,23 @@ class DietQualityAssistantUiTest {
         SportsSupport.write(app, SportsData())
         val vm = DietaViewModel(app).also { viewModel = it }
         val sport = SportsViewModel(app).also { sportViewModel = it }
+        // Wait for both Room streams before checking the composed daily report;
+        // this avoids starting from an incomplete nutrition snapshot.
         compose.setContent { MojaDietaAiTheme { MealPlanScreen(vm, sport) } }
-        compose.waitUntil(10_000) {
+        compose.waitUntil(15_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             vm.mealPlans.value.count { it.id in ids } == 2 &&
+                vm.recipes.value.count { it.title == "Własny posiłek A" || it.title == "Własny posiłek B" } == 2
+        }
+        try {
+            compose.waitUntil(10_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
                 compose.onAllNodesWithTag("diet_quality_assistant").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: Throwable) {
+            println("DIET_DATE=${vm.currentDate.value}, fixture=$date")
+            println(compose.onRoot(useUnmergedTree = true).printToString())
+            throw e
         }
         val before = vm.mealPlans.value.filter { it.id in ids }
         compose.onAllNodesWithTag("diet_quality_assistant").assertCountEquals(1)

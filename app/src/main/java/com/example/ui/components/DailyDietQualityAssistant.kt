@@ -29,13 +29,23 @@ internal fun DailyDietQualityAssistant(
     paused: Boolean,
 ) {
     if (paused || meals.isEmpty()) return
-    val report by key(date) {
-        produceState<DietQualitySupport.Report?>(null, meals, recipes, ingredients, targetProtein) {
+    // Small daily diaries are cheap to assess immediately; a large imported library
+    // still runs off the UI thread. This also avoids flashing a missing card while
+    // a tiny snapshot moves from a background dispatcher back to the UI.
+    val small = meals.size <= 8 && recipes.size <= 24 && ingredients.size <= 128 &&
+        recipes.all { it.ingredients.length <= 4000 }
+    val report = if (small) {
+        remember(date, meals, recipes, ingredients, targetProtein) {
+            DietQualitySupport.assess(date, meals, recipes, ingredients, targetProtein)
+        }
+    } else key(date) {
+        val state by produceState<DietQualitySupport.Report?>(null, meals, recipes, ingredients, targetProtein) {
             value = null
             value = withContext(Dispatchers.Default) {
                 DietQualitySupport.assess(date, meals, recipes, ingredients, targetProtein)
             }
         }
+        state
     }
     report?.let { DietQualitySummary(it, date) }
 }
