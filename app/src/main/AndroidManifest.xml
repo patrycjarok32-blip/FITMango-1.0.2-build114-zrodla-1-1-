@@ -72,6 +72,8 @@
         </service>
         <service android:name=".sleep.MangoSleepAudioService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".sleep.MangoSleepNarrationService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <activity
             android:name=".MainActivity"
             android:screenOrientation="portrait"

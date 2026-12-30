@@ -49,6 +49,10 @@ internal object MangoSleepPlayback {
 
     fun play(context: Context, preset: MangoSleepPreset, guideOnly: Boolean = false) {
         if (_session.value?.running == true) return
+        if (MangoNarrationPlayback.session.value != null) {
+            _message.value = "Zakończ narrację przed rozpoczęciem dźwięków."
+            return
+        }
         val old = _session.value
         val selected = if (guideOnly) MangoSleepPreset(MangoSoundMix(0f, 0f, 0f, 0f, 0f), 5, 1, true)
             else old?.preset ?: preset

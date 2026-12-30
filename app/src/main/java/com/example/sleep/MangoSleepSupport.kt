@@ -87,7 +87,7 @@ object MangoSleepPreferences {
 }
 
 object MangoSleepSupport {
-    val timerOptions = listOf(5, 15, 20, 30, 45, 60, 90, 120)
+    val timerOptions = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
     val fadeOptions = listOf(0, 1, 3, 5)
     fun parseTime(text: String): LocalTime? = text.takeIf { Regex("[0-2][0-9]:[0-5][0-9]").matches(it) }
         ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }

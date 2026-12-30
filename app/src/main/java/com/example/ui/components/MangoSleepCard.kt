@@ -29,10 +29,7 @@ import com.example.sleep.*
 import com.example.viewmodel.SportsData
 import com.example.viewmodel.WorkoutSession
 import java.time.LocalDate
-import java.time.Instant
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** One opt-in expander within the existing recovery card, no extra navigation or surveys. */
 @Composable
@@ -42,10 +39,11 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
     var saved by remember { mutableStateOf(MangoSleepPreferences.read(context)) }
     val session by MangoSleepPlayback.session.collectAsState()
     val message by MangoSleepPlayback.message.collectAsState()
+    val narration by MangoNarrationPlayback.session.collectAsState()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Mango Sen 🌙", style = MaterialTheme.typography.titleMedium)
-            Text(if (session?.running == true) "Dźwięki odtwarzają się w tle" else
+            Text(if (narration != null) "Narracja • odtwarzanie" else if (session?.running == true) "Dźwięki odtwarzają się w tle" else
                 if (session != null) "Dźwięki • pauza" else "Wyciszenie, dźwięki i regularny sen",
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -70,7 +68,8 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
     var favorite by remember { mutableStateOf(MangoSleepPreferences.preset(context)) }
     var preset by remember { mutableStateOf(session?.preset?.takeIf { it.mix.hasSound() } ?: favorite) }
     var moreScenes by rememberSaveable { mutableStateOf(false) }
-    var watchDetails by rememberSaveable { mutableStateOf(false) }
+    var nightTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var awakeningMinutes by rememberSaveable { mutableIntStateOf(10) }
     var visualStart by remember { mutableStateOf<Long?>(null) }
     var mixerOpen by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -82,9 +81,6 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
             if (visualStart?.let { now - it >= 300_000L } == true) visualStart = null
         }
     }
-    val trends by produceState<MangoSleepSupport.Trends?>(null, data, today, workouts, saved) {
-        value = withContext(Dispatchers.Default) { MangoSleepSupport.trends(data, today, workouts, saved, Instant.now()) }
-    }
 
     // Locally dim the controls; the rest of FITMango's Tropical theme stays unchanged.
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFC3B6FC), onPrimary = Color(0xFF25203A),
@@ -94,11 +90,41 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
             modifier = Modifier.fillMaxWidth().testTag("mango_sleep_night")) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Strefa relaksu", style = MaterialTheme.typography.titleLarge)
+                val silentGuideBusy = visualStart != null
+                val narrationBusy = narration != null
+                val canStartNight = !narrationBusy && !silentGuideBusy
+                Button(enabled = canStartNight, onClick = {
+                    if (session == null) {
+                        val next = MangoNightSupport.goodnight(favorite)
+                        MangoSleepPlayback.play(context, next)
+                    }
+                    nightTitle = "Dobranoc"
+                }, modifier = Modifier.fillMaxWidth().testTag("mango_goodnight")) {
+                    Text(if (session == null) "☾ Tryb Dobranoc" else "☾ Otwórz ciemny ekran")
+                }
+                if (session == null) Text("Odtwórz ulubiony miks • ${favorite.timerMinutes} min • przygaszony ekran",
+                    style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pobudka w nocy", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    listOf(10, 15).forEach { minutes ->
+                        FilterChip(selected = awakeningMinutes == minutes, enabled = session == null && canStartNight,
+                            onClick = { awakeningMinutes = minutes }, label = { Text("$minutes min") },
+                            modifier = Modifier.testTag("mango_awakening_duration_$minutes"))
+                    }
+                }
+                OutlinedButton(enabled = session == null && canStartNight, onClick = {
+                    val next = MangoNightSupport.awakening(awakeningMinutes)
+                    MangoSleepPlayback.play(context, next)
+                    nightTitle = "Spokojny powrót do odpoczynku"
+                }, modifier = Modifier.fillMaxWidth().testTag("mango_night_awakening")) {
+                    Text("Włącz bardzo cichy miks")
+                }
                 Text("Wybierz swój dźwięk • offline", style = MaterialTheme.typography.bodySmall)
                 val running = session?.running == true
                 val mix = session?.preset?.mix ?: preset.mix
                 val guideOnly = session?.preset?.let { it.breathing && !it.mix.hasSound() } == true
-                val canChooseScene = !guideOnly && visualStart == null
+                val canChooseScene = !guideOnly && visualStart == null && !narrationBusy
                 val selectedScene = MangoRelaxScene.forMix(mix)
                 Text(if (guideOnly) "Spokojny oddech" else selectedScene?.title ?: "Twój miks",
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("mango_relax_now"))
@@ -117,7 +143,7 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
                         RelaxBreathingCue(current.elapsed(now))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(enabled = visualStart == null, onClick = {
+                    Button(enabled = visualStart == null && !narrationBusy, onClick = {
                         if (running) MangoSleepPlayback.pause(context) else MangoSleepPlayback.play(context, preset)
                     }, modifier = Modifier.weight(1f).testTag("mango_sleep_play")) {
                         Text(if (running) "Pauza" else if (session != null) "Wznów" else "Odtwórz miks")
@@ -127,7 +153,7 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
                 }
                 Text("Czas relaksu", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(listOf(15, 30, 45, 60, 5, 20, 90, 120)) { minutes ->
+                    items(listOf(15, 30, 45, 60, 5, 10, 20, 90, 120)) { minutes ->
                         FilterChip(selected = shownPreset.timerMinutes == minutes, enabled = session == null,
                             onClick = { preset = preset.copy(timerMinutes = minutes, fadeMinutes = preset.fadeMinutes.coerceAtMost(minutes)) },
                             label = { Text("$minutes min") }, modifier = Modifier.testTag("mango_relax_timer_$minutes"))
@@ -204,16 +230,18 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
                         Text("Zakończ oddech")
                     }
                 } else {
-                    OutlinedButton(enabled = session == null, onClick = {
+                    OutlinedButton(enabled = session == null && !narrationBusy, onClick = {
                         now = SystemClock.elapsedRealtime()
                         visualStart = now
                     }, modifier = Modifier.fillMaxWidth().testTag("mango_relax_visual_start")) { Text("5 min • bez dźwięku") }
-                    OutlinedButton(enabled = session == null, onClick = {
+                    OutlinedButton(enabled = session == null && !narrationBusy, onClick = {
                         MangoSleepPlayback.play(context, preset, guideOnly = true)
                     }, modifier = Modifier.fillMaxWidth().testTag("mango_sleep_breath")) { Text("5 min • z delikatnym szumem") }
                 }
                 Text("Koło rośnie przy wdechu i maleje przy wydechu. Oddychaj swobodnie, przerwij przy dyskomforcie.",
                     style = MaterialTheme.typography.labelSmall)
+                HorizontalDivider()
+                MangoNarrationLibrary(ambientBusy = session != null, silentGuideBusy = visualStart != null)
                 HorizontalDivider()
                 Text("Wieczorny rytuał", style = MaterialTheme.typography.titleMedium)
                 val reminderTime = MangoSleepSupport.reminderTime(saved)
@@ -258,18 +286,11 @@ internal fun MangoSleepCard(data: SportsData, today: LocalDate, workouts: List<W
                 }
 
                 HorizontalDivider()
-                Text("Po pobudce • dane z zegarka", style = MaterialTheme.typography.titleSmall)
-                Text(trends?.durationText ?: "Sprawdzam zapisane odczyty…", modifier = Modifier.testTag("mango_sleep_trend"))
-                TextButton(onClick = { watchDetails = !watchDetails }, modifier = Modifier.testTag("mango_relax_watch_details")) {
-                    Text(if (watchDetails) "Zwiń szczegóły" else "Regularność snu • szczegóły")
-                }
-                if (watchDetails) {
-                    Text(trends?.regularityText ?: "Regularność: brak odczytu.", style = MaterialTheme.typography.bodySmall)
-                    trends?.trainingText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Text("Początek i koniec sesji snu z Health Connect, nie dokładny moment zaśnięcia. Brak odczytu nie jest brakiem snu. To wskazówki, nie diagnoza.",
-                        style = MaterialTheme.typography.labelSmall)
-                }
+                MangoSleepInsightsCard(data, today, workouts, saved)
             }
         }
+    }
+    nightTitle?.let { title ->
+        MangoNightScreen(title, session, now, message, onDismiss = { nightTitle = null })
     }
 }
