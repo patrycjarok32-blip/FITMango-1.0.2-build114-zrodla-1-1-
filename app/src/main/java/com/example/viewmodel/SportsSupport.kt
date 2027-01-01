@@ -53,7 +53,7 @@ object PlannedActivityMatching {
         }
     }
     private fun planKind(plan: SportPlan): String? =
-        if (plan.rest || plan.exercises.isNotEmpty()) null
+        if (plan.rest || plan.exercises.isNotEmpty() || plan.description.startsWith(InstagramTreadmillImport.marker)) null
         else if (isRun(plan)) "run" else (kind(plan.title) ?: kind(plan.category)).takeUnless { it == "strength" }
 
     private fun recordKind(record: SportSession): String? =
@@ -108,7 +108,17 @@ object PlannedActivityMatching {
                     (recordingKind == "strength" && localStrength(plan, workouts).let { local ->
                         local.size == 1 && local.single().id !in data.linkedWorkouts
                     })) &&
-                (recordingKind != null && recordingKind == reviewKind(plan) ||
+                (if (plan.description.startsWith(InstagramTreadmillImport.marker)) {
+                    // Imported instructions never imply attendance. Offer a manual link
+                    // only to a compatible actual watch recording from the same day.
+                    InstagramTreadmillImport.fromPlan(plan) != null &&
+                        when (SportSessionPresentation.typeKey(record.activityType)) {
+                            "RUNNING_TREADMILL", "WALKING" -> true
+                            null, "OTHER_WORKOUT", "UNKNOWN" -> record.title.trim().lowercase() in
+                                setOf("bieżnia", "treadmill", "marsz na bieżni", "bieg na bieżni", "treadmill walking")
+                            else -> false
+                        }
+                } else recordingKind != null && recordingKind == reviewKind(plan) ||
                     recordingKind == null && reviewKind(plan) == null &&
                     !SportSessionPresentation.isGenericTitle(record.title) && record.title.trim().equals(plan.title.trim(), ignoreCase = true))
         }

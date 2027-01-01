@@ -18,6 +18,7 @@ internal object PostStrengthTreadmill {
 
     data class Plan(val variant: Variant, val stages: List<Stage>, val reason: String = variant.reason) {
         data class Step(val stage: Stage, val endsAt: Long, val next: Stage?)
+        val durationMillis: Long get() = stages.sumOf { it.minutes * 60_000L }
 
         fun stepAt(elapsed: Long): Step? {
             var end = 0L
@@ -236,15 +237,16 @@ internal object PostStrengthTreadmill {
     fun shouldOffer(justSavedId: String?, workout: WorkoutSession): Boolean =
         justSavedId == workout.id && workout.ended > 0L && workout.entries.any { it.done }
 
-    fun progress(elapsed: Long): Float = elapsed.coerceIn(0L, totalMillis).toFloat() / totalMillis
+    fun progress(elapsed: Long, duration: Long = totalMillis): Float =
+        elapsed.coerceIn(0L, duration.coerceAtLeast(1L)).toFloat() / duration.coerceAtLeast(1L)
 
-    fun formatTime(milliseconds: Long, roundUp: Boolean = false): String {
-        val seconds = (milliseconds.coerceIn(0L, totalMillis) + if (roundUp) 999L else 0L) / 1_000L
+    fun formatTime(milliseconds: Long, roundUp: Boolean = false, duration: Long = totalMillis): String {
+        val seconds = (milliseconds.coerceIn(0L, duration.coerceAtLeast(1L)) + if (roundUp) 999L else 0L) / 1_000L
         return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
     }
 
-    fun elapsed(accumulated: Long, startedAt: Long, now: Long): Long =
-        (accumulated.coerceIn(0L, totalMillis) +
-            if (startedAt >= 0L && now >= startedAt) (now - startedAt).coerceAtMost(totalMillis) else 0L)
-            .coerceAtMost(totalMillis)
+    fun elapsed(accumulated: Long, startedAt: Long, now: Long, duration: Long = totalMillis): Long =
+        (accumulated.coerceIn(0L, duration.coerceAtLeast(1L)) +
+            if (startedAt >= 0L && now >= startedAt) (now - startedAt).coerceAtMost(duration.coerceAtLeast(1L)) else 0L)
+            .coerceAtMost(duration.coerceAtLeast(1L))
 }

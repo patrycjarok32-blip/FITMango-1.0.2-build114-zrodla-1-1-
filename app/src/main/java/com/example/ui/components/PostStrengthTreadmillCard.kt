@@ -99,7 +99,7 @@ internal fun PostStrengthTreadmillCard(workout: WorkoutSession, history: List<Wo
     val directCount = films.count { it.isDirectMatch(plan) }
     if (dismissed) return
     val other = TreadmillTimer.session?.takeIf {
-        it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < PostStrengthTreadmill.totalMillis
+        it.workoutId != workout.id && it.elapsed(SystemClock.elapsedRealtime()) < it.plan.durationMillis
     }
     // Never hide controls for a running or paused walk. Review the recommendation before starting.
     val expanded = details || ownWalk != null || other != null || attendance != null
@@ -248,7 +248,7 @@ private fun notificationPermissionMissing(context: Context) = Build.VERSION.SDK_
         android.content.pm.PackageManager.PERMISSION_GRANTED
 
 @Composable
-private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmill.Plan, onEnd: () -> Unit,
+internal fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmill.Plan, onEnd: () -> Unit,
                                    compact: Boolean = false) {
     val context = LocalContext.current
     val session = TreadmillTimer.session?.takeIf { it.workoutId == workoutId }
@@ -264,7 +264,7 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
         clock = SystemClock.elapsedRealtime()
         while (session?.running == true) {
             TreadmillTimer.finishIfElapsed(clock)
-            if (session.elapsed(clock) >= PostStrengthTreadmill.totalMillis) break
+            if (session.elapsed(clock) >= session.plan.durationMillis) break
             delay(250L)
             clock = SystemClock.elapsedRealtime()
         }
@@ -282,15 +282,15 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
             style = MaterialTheme.typography.bodySmall)
     }
     if (session != null) {
-        LinearProgressIndicator(progress = { PostStrengthTreadmill.progress(elapsed) },
+        LinearProgressIndicator(progress = { PostStrengthTreadmill.progress(elapsed, plan.durationMillis) },
             modifier = Modifier.fillMaxWidth().testTag("post_strength_treadmill_progress"))
-        Text("Minęło ${PostStrengthTreadmill.formatTime(elapsed)} / 20:00",
+        Text("Minęło ${PostStrengthTreadmill.formatTime(elapsed, duration = plan.durationMillis)} / ${PostStrengthTreadmill.formatTime(plan.durationMillis, duration = plan.durationMillis)}",
             style = MaterialTheme.typography.bodySmall)
     }
     if (stage == null) {
         Text("Czas marszu minął. Aplikacja nie zapisała dodatkowej aktywności.")
     } else if (session != null && step != null) {
-        val remaining = PostStrengthTreadmill.formatTime(PostStrengthTreadmill.totalMillis - elapsed, roundUp = true)
+        val remaining = PostStrengthTreadmill.formatTime(plan.durationMillis - elapsed, roundUp = true, duration = plan.durationMillis)
         Text("${if (running) stage.name else "Pauza · ${stage.name}"} • zostało $remaining",
             modifier = Modifier.testTag("post_strength_treadmill_timer"),
             style = MaterialTheme.typography.titleMedium)
@@ -310,7 +310,7 @@ private fun TreadmillTimerControls(workoutId: String, plan: PostStrengthTreadmil
         Text(stage.cue, style = MaterialTheme.typography.bodySmall)
         val next = step.next
         if (running && next != null) {
-            val untilNext = PostStrengthTreadmill.formatTime(step.endsAt - elapsed, roundUp = true)
+            val untilNext = PostStrengthTreadmill.formatTime(step.endsAt - elapsed, roundUp = true, duration = plan.durationMillis)
             Text("Za $untilNext: ${next.name} · ${next.settings}",
                 modifier = Modifier.testTag("post_strength_treadmill_next"),
                 style = MaterialTheme.typography.bodySmall)

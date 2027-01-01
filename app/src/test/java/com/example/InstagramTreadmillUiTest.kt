@@ -1,0 +1,92 @@
+package com.example
+
+import android.app.Application
+import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
+import com.example.ui.components.ImportedTreadmillTimer
+import com.example.ui.screens.SportsScreen
+import com.example.ui.theme.MojaDietaAiTheme
+import com.example.viewmodel.*
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h800dp")
+class InstagramTreadmillUiTest {
+    @get:Rule val compose = createComposeRule()
+    private val text = "30-MINUTOWY TRENING\nMinuty 1–5 | Nachylenie: 0–3% | Prędkość: 3,5–4 km/h\n" +
+        "Minuty 6–25 | Nachylenie: 8–10% | Prędkość: 4–4,5 km/h\n" +
+        "Minuty 26–30 | Nachylenie: 0–3% | Prędkość: 3–3,5 km/h"
+
+    private fun awaitState(test: () -> Boolean) {
+        val deadline = System.nanoTime() + 15_000_000_000L
+        while (!test() && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue(test())
+    }
+
+    @Test fun realPlanScreenImportsCaptionOnlyAfterPreviewAndSavesAlongsideExistingPlan() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("FITMangoUsability", 0).edit().clear().commit()
+        val store = ViewModelStore()
+        val provider = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app))
+        val diet = provider[DietaViewModel::class.java]
+        val today = LocalDate.parse(diet.currentDate.value)
+        val original = SportPlan(today.toString(), "PULL", false,
+            listOf(PlannedExercise("Wiosłowanie", 3, 10)), sessionId = "pull")
+        SportsSupport.write(app, SportsData(plans = listOf(original)))
+        val sports = provider[SportsViewModel::class.java]
+        try {
+            compose.setContent { MojaDietaAiTheme { SportsScreen(diet, {}, sports) } }
+            awaitState { sports.data.value.plans.contains(original) }
+            compose.onNodeWithTag("sport_training_tab").performClick()
+            compose.onNodeWithTag("sport_sections_list").performScrollToKey("instagram_treadmill_import")
+            compose.onNodeWithTag("instagram_treadmill_expand").performClick()
+            compose.onNodeWithTag("instagram_treadmill_text").performScrollTo().performTextInput(text)
+            compose.onNodeWithTag("instagram_treadmill_save").assertDoesNotExist()
+            compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_treadmill_stage_26").assertExists()
+            compose.onNodeWithTag("instagram_treadmill_save").performScrollTo().assertIsEnabled().performClick()
+            awaitState { sports.data.value.plans.size == 2 && !sports.busy.value }
+            val saved = SportsSupport.read(app)
+            assertTrue(original in saved.plans)
+            val imported = saved.plans.single { it.sessionId != original.sessionId }
+            assertEquals("Cardio", imported.category)
+            assertEquals(today.toString(), imported.date)
+            assertEquals(30, imported.targetMinutes)
+            assertEquals(3, InstagramTreadmillImport.fromPlan(imported)?.stages?.size)
+            assertTrue(saved.history.isEmpty())
+            assertTrue(saved.sets.isEmpty())
+        } finally { compose.runOnIdle { store.clear() } }
+    }
+
+    @Test fun selectedSchemeDisplaysCappedGuidanceBeforeExplicitStart() {
+        val scheme = requireNotNull(InstagramTreadmillImport.scheme(InstagramTreadmillImport.parse(text), 30, ""))
+        val plan = SportPlan("2027-01-01", "Bieżnia", false, category = "Cardio",
+            description = scheme.description, targetMinutes = 30, sessionId = "scheme")
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { ImportedTreadmillTimer(plan) }
+        } }
+        compose.onNodeWithText("Pokaż licznik i limity").performClick()
+        compose.onNodeWithText("Maksymalne nachylenie: 3%").assertExists()
+        compose.onNodeWithText("Minuty 6–25 · 20 min · 4 km/h · 3%").assertExists()
+        compose.onNodeWithText("Rozpocznij marsz").performScrollTo().assertIsEnabled()
+        assertNull(TreadmillTimer.session)
+    }
+}

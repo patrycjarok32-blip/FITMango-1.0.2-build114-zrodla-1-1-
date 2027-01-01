@@ -110,4 +110,22 @@ class TreadmillTimerServiceTest {
         }
     }
 
+
+    @Test fun importedThirtyMinuteTimerDoesNotEndAtLegacyTwentyMinuteLimit() {
+        val plan = PostStrengthTreadmill.Plan(PostStrengthTreadmill.Variant.EASY, listOf(
+            PostStrengthTreadmill.Stage("First", 5, "Manual", "3", "0%"),
+            PostStrengthTreadmill.Stage("Middle", 20, "Manual", "4", "3%"),
+            PostStrengthTreadmill.Stage("Last", 5, "Manual", "3", "0%")
+        ))
+        try {
+            TreadmillTimer.toggle("imported-test", plan, 0L)
+            TreadmillTimer.finishIfElapsed(1_200_000L)
+            assertTrue(requireNotNull(TreadmillTimer.session).running)
+            assertEquals(1_500_000L, requireNotNull(TreadmillTimer.session).elapsed(1_500_000L))
+            TreadmillTimer.finishIfElapsed(1_800_000L)
+            assertFalse(requireNotNull(TreadmillTimer.session).running)
+            assertEquals(1_800_000L, requireNotNull(TreadmillTimer.session).elapsed(2_000_000L))
+        } finally { TreadmillTimer.end("imported-test") }
+    }
+
 }

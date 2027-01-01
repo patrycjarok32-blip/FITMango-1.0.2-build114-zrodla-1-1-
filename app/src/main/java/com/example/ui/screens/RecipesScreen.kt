@@ -122,7 +122,6 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     var renameError by remember { mutableStateOf<String?>(null) }
     var deleteRecipeTarget by remember { mutableStateOf<RecipeEntity?>(null) }
     var showDuplicateConfirmation by remember { mutableStateOf(false) }
-    var duplicateResult by remember { mutableStateOf<String?>(null) }
     var ingredientEditTarget by remember { mutableStateOf<Pair<RecipeEntity, com.example.viewmodel.PlannedMealIngredient>?>(null) }
     var ingredientDeleteTarget by remember { mutableStateOf<Pair<RecipeEntity, com.example.viewmodel.PlannedMealIngredient>?>(null) }
     var ingredientQuantity by remember { mutableStateOf("") }
@@ -339,7 +338,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                 item {
                     AssistChip(
                         onClick = { showDuplicateConfirmation = true },
-                        label = { Text("Usuń duplikaty") }
+                        label = { Text("Usuń duplikaty") },
+                        modifier = Modifier.testTag("recipes_duplicate_tool")
                     )
                 }
                 item {
@@ -356,7 +356,6 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                     )
                 }
             }
-            duplicateResult?.let { Text(it, color = GoldAccent, fontSize = 11.sp) }
             ImportSavedFeedback(savedAnimationEvent)
             photoProgress?.let { Text(it, color = GoldAccent, fontSize = 11.sp); ImportProgress() }
             photoResult?.let { Text(it, color = GoldAccent, fontSize = 11.sp) }
@@ -1250,11 +1249,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         confirmButton = { TextButton(onClick = { showPhotoRecipePicker = false }) { Text("Zamknij") } }
     )
 
-    if (showDuplicateConfirmation) AlertDialog(
-        onDismissRequest = { showDuplicateConfirmation = false }, title = { Text("Usunąć identyczne duplikaty?") },
-        text = { Text("Połączę tylko przepisy z identyczną nazwą, składnikami, instrukcjami i wartościami odżywczymi. Posiłki pozostaną w jadłospisie.") },
-        confirmButton = { TextButton(onClick = { showDuplicateConfirmation = false; viewModel.removeExactDuplicateRecipes { duplicateResult = "Usunięto duplikaty: $it" } }) { Text("Połącz duplikaty") } },
-        dismissButton = { TextButton(onClick = { showDuplicateConfirmation = false }) { Text("Anuluj") } })
+    if (showDuplicateConfirmation) RecipeDuplicateReviewDialog(
+        recipes, calorieIngredients, onDismiss = { showDuplicateConfirmation = false },
+        onMerge = { keeper, ids, callback -> viewModel.mergeReviewedRecipes(keeper, ids, callback) },
+        onBulkMerge = { groups, callback -> viewModel.mergeReviewedGroups(groups, callback) }
+    )
     renameRecipeTarget?.let { recipe ->
         AlertDialog(onDismissRequest = { renameRecipeTarget = null }, title = { Text("Zmień nazwę potrawy") },
             text = { Column { OutlinedTextField(value = recipeNameInput, onValueChange = { recipeNameInput = it },

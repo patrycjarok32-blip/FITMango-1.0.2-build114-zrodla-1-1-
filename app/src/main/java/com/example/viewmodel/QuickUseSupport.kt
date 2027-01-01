@@ -31,12 +31,13 @@ object QuickUseSupport {
             .all { it != null && it.isFinite() && it >= 0 }) { "Uzupełnij kalorie i pełne makro przed zapisem produktu." }
         return ScannedProductMealSupport.recipe(product, 100f, product.defaultUnit).copy(source = PRODUCT_SOURCE,
             instructions = "Własny produkt na 100 ${product.defaultUnit}: ${product.caloriesPer100g}; ${product.proteinPer100g}; ${product.carbsPer100g}; ${product.fatPer100g}.",
-            description = "Porcje: 1\nWłasny produkt. 1 porcja = 100 ${product.defaultUnit}. Wartości z etykiety lub bazy, sprawdź przed użyciem.")
+            description = "Porcje: 1\nWłasny produkt. 1 porcja = 100 ${product.defaultUnit}. Wartości z etykiety lub bazy, sprawdź przed użyciem." + 
+                RecipeDuplicateSupport.codeMarker(product) + MealFiberSupport.scannedMarker(product, product.defaultUnit))
     }
     fun product(recipe: RecipeEntity, ingredients: List<RecipeIngredientEntity>): SubstituteCandidate? {
         if (recipe.source != PRODUCT_SOURCE) return null
         val i = ingredients.firstOrNull { it.recipeId == recipe.id } ?: return null
-        return SubstituteCandidate(name = recipe.title, imageUrl = recipe.imageUrl, caloriesPer100g = i.caloriesPer100g,
+        return SubstituteCandidate(name = recipe.title, barcode = RecipeDuplicateSupport.code(recipe).orEmpty(), imageUrl = recipe.imageUrl, caloriesPer100g = i.caloriesPer100g,
             proteinPer100g = i.proteinPer100g, carbsPer100g = i.carbsPer100g, fatPer100g = i.fatPer100g,
             defaultUnit = i.unit, source = SubstituteOptionMode.LOCAL_DATABASE)
     }

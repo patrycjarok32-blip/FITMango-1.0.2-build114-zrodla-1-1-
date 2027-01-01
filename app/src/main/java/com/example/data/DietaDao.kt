@@ -10,6 +10,8 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
+import com.example.viewmodel.RecipeDuplicateSupport
+import com.example.viewmodel.RecipeMergeResult
 
 @Dao
 interface DietaDao {
@@ -87,6 +89,9 @@ interface DietaDao {
     @Query("SELECT id FROM recipes WHERE title = :title AND ingredients = :ingredients AND instructions = :instructions LIMIT 1")
     suspend fun findImportedRecipe(title: String, ingredients: String, instructions: String): Long?
 
+    @Query("SELECT * FROM recipes WHERE TRIM(title) = TRIM(:title) COLLATE NOCASE ORDER BY id")
+    suspend fun importedCandidates(title: String): List<RecipeEntity>
+
     @Query("SELECT * FROM recipes WHERE id = :id LIMIT 1")
     suspend fun recipeById(id: Long): RecipeEntity?
 
@@ -104,21 +109,48 @@ interface DietaDao {
         require(recipe.title.isNotBlank() && recipe.ingredients.isNotBlank()) {
             "Przepis musi zawierać nazwę i składniki."
         }
-        findImportedRecipe(recipe.title, recipe.ingredients, recipe.instructions)?.let { id ->
-            val old = recipeById(id)
-            if (old != null && recipe.calories > 0) {
-                val updated = old.copy(
+        for (old in importedCandidates(recipe.title)) {
+            if (!RecipeDuplicateSupport.isSameImportedRecipe(recipe, old, ingredients, ingredientsByRecipeId(old.id))) continue
+            var updated = old
+            if (recipe.calories > 0) {
+                updated = old.copy(
                     calories = old.calories.takeIf { it > 0 } ?: recipe.calories,
                     protein = old.protein.takeIf { it > 0 } ?: recipe.protein,
                     carbs = old.carbs.takeIf { it > 0 } ?: recipe.carbs,
                     fat = old.fat.takeIf { it > 0 } ?: recipe.fat)
-                if (updated != old) updateRecipe(updated.copy(description = old.description + "\nUzupełniono brakujące wartości odżywcze przy ponownym imporcie (wartości szacunkowe)."))
+                if (updated != old) updated = updated.copy(description = old.description + "\nUzupełniono brakujące wartości odżywcze przy ponownym imporcie (wartości szacunkowe).")
             }
-            return id
+            // A legacy 100g record with the same label/photo may acquire verified
+            // provenance. Never overwrite an existing conflicting barcode or fibre value.
+            val markerLines = recipe.description.lineSequence().filter {
+                it.startsWith("Kod produktu OFF: ") || it.startsWith("Błonnik z Open Food Facts (g/100 g): ") ||
+                    it.startsWith("Błonnik OFF — produkt: ")
+            }.toList()
+            if (RecipeDuplicateSupport.code(recipe) != null && RecipeDuplicateSupport.code(old) == null &&
+                markerLines.isNotEmpty()) {
+                updated = updated.copy(description = updated.description.substringBefore("\n\nZdjęcie: ") +
+                    "\n" + markerLines.joinToString("\n") + updated.description.substringAfter("\n\nZdjęcie: ", "")
+                    .let { if (it.isBlank()) "" else "\n\nZdjęcie: $it" })
+            }
+            if (recipe.isFavorite && !updated.isFavorite) updated = updated.copy(isFavorite = true)
+            if (updated.imageUrl.isBlank() && recipe.imageUrl.isNotBlank()) updated = updated.copy(imageUrl = recipe.imageUrl)
+            if (updated != old) updateRecipe(updated)
+            return old.id
         }
         val id = insertRecipe(recipe)
         ingredients.forEach { insertIngredient(it.copy(id = 0, recipeId = id)) }
         return id
+    }
+
+    /** A complete labelled product has one 100g/ml library card. The meal stores the amount as a serving fraction. */
+    @Transaction
+    suspend fun addCanonicalProductMeal(recipe: RecipeEntity, ingredient: RecipeIngredientEntity,
+        quantity: Float, calories: Int, day: String, mealType: String): Long {
+        require(quantity.isFinite() && quantity > 0f && quantity <= 10000f)
+        require(RecipeDuplicateSupport.productBasis(recipe, listOf(ingredient))?.amount == 100f)
+        val recipeId = saveImportedRecipe(recipe, listOf(ingredient))
+        return insertMealPlan(MealPlanEntity(dayOfWeek = day, mealType = mealType, recipeId = recipeId,
+            recipeTitle = recipe.title, servings = quantity / 100f, calories = calories))
     }
 
     @Transaction
@@ -171,15 +203,64 @@ interface DietaDao {
 
     @Transaction
     suspend fun mergeDuplicateRecipe(duplicate: RecipeEntity, keeper: RecipeEntity) {
-        require(duplicate.id != keeper.id && duplicate.ingredients.trim() == keeper.ingredients.trim()
-            && duplicate.instructions.trim() == keeper.instructions.trim()
-            && duplicate.calories == keeper.calories && duplicate.protein == keeper.protein
-            && duplicate.carbs == keeper.carbs && duplicate.fat == keeper.fat)
-        plannedUses(duplicate.id).forEach { updateMealPlan(it.copy(recipeId = keeper.id, recipeTitle = keeper.title)) }
-        if (duplicate.isFavorite) markRecipeFavorite(keeper.id)
-        if (keeper.imageUrl.isBlank() && duplicate.imageUrl.isNotBlank()) updateRecipePhoto(keeper.id, duplicate.imageUrl, keeper.description + duplicate.description.substringAfter("\n\nZdjęcie: ", "").let { if (it.isBlank()) "" else "\n\nZdjęcie: $it" })
-        deleteIngredientsForRecipe(duplicate.id)
-        deleteRecipe(duplicate)
+        val result = mergeReviewedRecipes(keeper.id, listOf(duplicate.id), emptySet())
+        require(result.removed == 1) { "Nie można bezpiecznie połączyć tych przepisów." }
+    }
+
+    /** Revalidate current database rows, prepare all affected meals and apply as one transaction. */
+    @Transaction
+    suspend fun mergeReviewedRecipes(keeperId: Long, duplicateIds: List<Long>, protectedIds: Set<Long>): RecipeMergeResult {
+        var keeper = recipeById(keeperId) ?: return RecipeMergeResult(0, duplicateIds.distinct().size)
+        val keeperRows = ingredientsByRecipeId(keeperId)
+        var removed = 0
+        var retained = 0
+        for (id in duplicateIds.distinct().filter { it != keeperId }) {
+            val duplicate = recipeById(id)
+            if (duplicate == null || id in protectedIds) { retained++; continue }
+            val rows = ingredientsByRecipeId(id)
+            val ratio = RecipeDuplicateSupport.ratio(duplicate, keeper, rows, keeperRows)
+            if (ratio == null) { retained++; continue }
+            val effectiveKeeper = RecipeDuplicateSupport.keeperWithProvenance(keeper, duplicate)
+            if (effectiveKeeper == null) { retained++; continue }
+            val uses = plannedUses(id)
+            // A legacy title-only record cannot identify a portion variant. Preserve it as-is.
+            if ((ratio != 1f || duplicate.title != keeper.title) &&
+                mealPlansDirect().any { it.recipeTitle.equals(duplicate.title, true) &&
+                    (it.recipeId <= 0L || recipeById(it.recipeId) == null) }) {
+                retained++; continue
+            }
+            val converted = uses.map { meal ->
+                RecipeDuplicateSupport.convertedMeal(meal, duplicate, effectiveKeeper, ratio, rows, keeperRows,
+                    ingredientsByRecipeId(-meal.id))
+            }
+            if (converted.any { it == null }) { retained++; continue }
+            converted.filterNotNull().forEach { updateMealPlan(it) }
+            // Keep chosen photo and combine favourited status; missing image can be salvaged.
+            var updated = effectiveKeeper
+            if (duplicate.isFavorite) updated = updated.copy(isFavorite = true)
+            if (keeper.imageUrl.isBlank() && duplicate.imageUrl.isNotBlank()) {
+                updated = updated.copy(imageUrl = duplicate.imageUrl,
+                    description = updated.description.substringBefore("\n\nZdjęcie: ") +
+                        duplicate.description.substringAfter("\n\nZdjęcie: ", "").let { if (it.isBlank()) "" else "\n\nZdjęcie: $it" })
+            }
+            if (updated != keeper) { updateRecipe(updated); keeper = updated }
+            deleteIngredientsForRecipe(id)
+            deleteRecipe(duplicate)
+            removed++
+        }
+        return RecipeMergeResult(removed, retained)
+    }
+
+    @Transaction
+    suspend fun mergeReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>): RecipeMergeResult {
+        var removed = 0
+        var retained = 0
+        groups.forEach { (keeper, ids) ->
+            val result = mergeReviewedRecipes(keeper, ids, protectedIds)
+            removed += result.removed
+            retained += result.retained
+        }
+        return RecipeMergeResult(removed, retained)
     }
 
     // Recipes

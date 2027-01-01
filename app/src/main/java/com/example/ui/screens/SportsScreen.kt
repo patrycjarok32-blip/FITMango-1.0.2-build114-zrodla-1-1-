@@ -311,6 +311,14 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                 onRecoveryDay = { day, marked -> sports.setRecoveryDay(day.toString(), marked) { saved() } },
                 recoveryBusy = busy)
         }
+        if (activitySection == "training" && trainingPage == "plan") item(key = "instagram_treadmill_import") {
+            val selectedDay = runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today)
+            InstagramTreadmillImportCard(selectedDay, busy) { title, minutes, description, onSaved ->
+                sports.addPlannedActivity(selectedDay.toString(), title, "Cardio", minutes, null, description) {
+                    saved(); onSaved()
+                }
+            }
+        }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
             val planMedals = remember(data, workouts, videoChallenges) {
@@ -807,6 +815,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                 if (selectedPlan.description.isNotBlank()) append("\n${selectedPlan.description}")
                             }, style = MaterialTheme.typography.bodyMedium)
                         }
+                    }
+                    if (selectedPlan != null && !selectedPlan.rest) {
+                        key(selectedPlan.sessionId) { ImportedTreadmillTimer(selectedPlan) }
                     }
                     if (editSessionDetails) {
                         val templates = listOf(

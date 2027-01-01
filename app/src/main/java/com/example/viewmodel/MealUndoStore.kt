@@ -27,6 +27,18 @@ class MealUndoStore(private val database: AppDatabase) {
 
     fun clear() { actions.clear(); _entries.value = emptyList(); _label.value = null }
     fun dismissLabel() { _label.value = null }
+
+    /** Keep live guarded undo snapshots valid; the same gate prevents a racing edit. */
+    internal suspend fun <T> withProtectedRecipeIds(block: suspend (Set<Long>) -> T): T = mutex.withLock {
+        val ids = mutableSetOf<Long>()
+        actions.values.forEach { action -> when (action) {
+            is Action.Edit -> ids.add(action.recipeId)
+            is Action.Edits -> ids.addAll(action.changes.map { it.recipeId })
+            is Action.AddedMeal -> ids.add(action.meal.recipeId)
+            is Action.AddedIngredient -> dao.mealById(action.mealId)?.let { ids.add(it.recipeId) }
+        } }
+        block(ids)
+    }
     private suspend fun state(id: Long, recipeId: Long) = State(dao.mealPlanById(id),
         dao.ingredientsForRecipeDirect(-id).sortedBy { it.id }, dao.recipeById(recipeId), dao.ingredientsForRecipeDirect(recipeId).sortedBy { it.id })
 

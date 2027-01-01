@@ -49,6 +49,10 @@ class DietaRepository(private val dao: DietaDao) {
     suspend fun insertMealPlans(meals: List<MealPlanEntity>) = dao.insertMealPlans(meals)
     suspend fun deleteRecipe(recipe: RecipeEntity) = dao.deleteRecipeAndPlans(recipe)
     suspend fun mergeDuplicateRecipe(duplicate: RecipeEntity, keeper: RecipeEntity) = dao.mergeDuplicateRecipe(duplicate, keeper)
+    suspend fun mergeReviewedRecipes(keeperId: Long, ids: List<Long>, protectedIds: Set<Long>) =
+        dao.mergeReviewedRecipes(keeperId, ids, protectedIds)
+    suspend fun mergeReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>) =
+        dao.mergeReviewedGroups(groups, protectedIds)
     suspend fun updateRecipe(recipe: RecipeEntity) = dao.updateRecipe(recipe)
 
     fun getIngredientsForRecipe(recipeId: Long): Flow<List<RecipeIngredientEntity>> = dao.getIngredientsForRecipe(recipeId)
@@ -59,6 +63,10 @@ class DietaRepository(private val dao: DietaDao) {
 
     suspend fun addScannedProductMeal(recipe: RecipeEntity, ingredient: RecipeIngredientEntity, day: String, mealType: String): Long =
         dao.addScannedProductMeal(recipe, ingredient, day, mealType)
+
+    suspend fun addCanonicalProductMeal(recipe: RecipeEntity, ingredient: RecipeIngredientEntity,
+        quantity: Float, calories: Int, day: String, mealType: String): Long =
+        dao.addCanonicalProductMeal(recipe, ingredient, quantity, calories, day, mealType)
 
     suspend fun insertMealPlan(meal: MealPlanEntity): Long = dao.insertMealPlan(meal)
     suspend fun insertFreshRecipeMeal(meal: MealPlanEntity): Long = dao.insertFreshRecipeMeal(meal)

@@ -29,10 +29,10 @@ internal object TreadmillTimer {
         val startedAt: Long
     ) {
         val running get() = startedAt >= 0L
-        fun elapsed(now: Long) = PostStrengthTreadmill.elapsed(accumulated, startedAt, now)
+        fun elapsed(now: Long) = PostStrengthTreadmill.elapsed(accumulated, startedAt, now, plan.durationMillis)
         fun toggle(now: Long): Session =
             if (running) copy(accumulated = elapsed(now), startedAt = -1L)
-            else if (accumulated < PostStrengthTreadmill.totalMillis) copy(startedAt = now)
+            else if (accumulated < plan.durationMillis) copy(startedAt = now)
             else this
     }
 
@@ -42,15 +42,15 @@ internal object TreadmillTimer {
     fun toggle(workoutId: String, plan: PostStrengthTreadmill.Plan, now: Long) {
         val previous = session
         if (previous != null && previous.workoutId != workoutId &&
-            previous.elapsed(now) < PostStrengthTreadmill.totalMillis) return
+            previous.elapsed(now) < previous.plan.durationMillis) return
         session = if (previous?.workoutId == workoutId) previous.toggle(now)
             else Session(workoutId, plan, 0, now)
     }
 
     fun finishIfElapsed(now: Long) {
         val current = session ?: return
-        if (current.running && current.elapsed(now) >= PostStrengthTreadmill.totalMillis) {
-            session = current.copy(accumulated = PostStrengthTreadmill.totalMillis, startedAt = -1L)
+        if (current.running && current.elapsed(now) >= current.plan.durationMillis) {
+            session = current.copy(accumulated = current.plan.durationMillis, startedAt = -1L)
         }
     }
 
@@ -127,12 +127,12 @@ class TreadmillTimerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(session: TreadmillTimer.Session, stage: PostStrengthTreadmill.Stage, now: Long): Notification {
-        val remaining = PostStrengthTreadmill.totalMillis - session.elapsed(now)
+        val remaining = session.plan.durationMillis - session.elapsed(now)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(if (session.running) "Bieżnia • ${stage.name}" else "Bieżnia • pauza")
             .setContentText(if (session.running) stage.settings
-                else "Pozostało ${PostStrengthTreadmill.formatTime(remaining, roundUp = true)} • Dotknij, aby wrócić")
+                else "Pozostało ${PostStrengthTreadmill.formatTime(remaining, roundUp = true, duration = session.plan.durationMillis)} • Dotknij, aby wrócić")
             .setContentIntent(openTimer())
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)

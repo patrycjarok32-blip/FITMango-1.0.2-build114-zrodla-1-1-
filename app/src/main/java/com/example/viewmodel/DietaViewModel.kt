@@ -2151,10 +2151,13 @@ class DietaViewModel internal constructor(
                 recipeEditMutex.withLock {
                     mealUndoStore.addProductToSlot(day, mealType, product, quantity, unit) {
                         if (listOf(product.caloriesPer100g, product.proteinPer100g, product.carbsPer100g, product.fatPer100g).all { it != null && it.isFinite() && it >= 0 }) {
-                            repository.saveImportedRecipe(QuickUseSupport.productRecipe(product),
-                                listOf(ScannedProductMealSupport.ingredient(product, 100f, product.defaultUnit)))
-                        }
-                        repository.addScannedProductMeal(recipe, ScannedProductMealSupport.ingredient(product, quantity, unit), day, mealType)
+                            val basis = product.copy(defaultUnit = unit)
+                            val canonical = QuickUseSupport.productRecipe(basis)
+                            val row = ScannedProductMealSupport.ingredient(basis, 100f, unit)
+                            if (RecipeDuplicateSupport.productBasis(canonical, listOf(row))?.amount == 100f)
+                                repository.addCanonicalProductMeal(canonical, row, quantity, recipe.calories, day, mealType)
+                            else repository.addScannedProductMeal(recipe, ScannedProductMealSupport.ingredient(product, quantity, unit), day, mealType)
+                        } else repository.addScannedProductMeal(recipe, ScannedProductMealSupport.ingredient(product, quantity, unit), day, mealType)
                     }
                 }
                 _mealUndoMessage.value = null
@@ -2945,21 +2948,26 @@ class DietaViewModel internal constructor(
         viewModelScope.launch { recipeEditMutex.withLock { repository.deleteRecipe(recipe); rebuildShoppingListInternal() } }
     }
 
-    fun removeExactDuplicateRecipes(onResult: (Int) -> Unit) {
+    fun mergeReviewedRecipes(keeperId: Long, duplicateIds: List<Long>, onResult: (RecipeMergeResult?, String?) -> Unit) =
+        mergeReviewedGroups(mapOf(keeperId to duplicateIds), onResult)
+
+    fun mergeReviewedGroups(groups: Map<Long, List<Long>>, onResult: (RecipeMergeResult?, String?) -> Unit) {
         viewModelScope.launch {
-            recipeEditMutex.withLock {
-                var removed = 0
-                val groups = repository.allRecipes.first().groupBy {
-                    listOf(it.title.trim().lowercase(Locale.ROOT), it.ingredients.trim(), it.instructions.trim(), it.calories.toString(), it.protein.toString(), it.carbs.toString(), it.fat.toString(), it.description.lineSequence().firstOrNull { line -> line.startsWith("Porcje:") }.orEmpty())
-                }
-                for (group in groups.values.filter { it.size > 1 }) {
-                    val keeper = group.minBy { it.id }
-                    for (duplicate in group.filter { it.id != keeper.id }) {
-                        repository.mergeDuplicateRecipe(duplicate, keeper); removed++
+            try {
+                val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    recipeEditMutex.withLock {
+                        mealUndoStore.withProtectedRecipeIds { undoIds ->
+                            val savedIds = MealConvenienceSupport.read(getApplication()).flatMap { set ->
+                                set.entries.map { it.meal.recipeId }
+                            }.toSet()
+                            repository.mergeReviewedGroups(groups, savedIds + undoIds)
+                        }
                     }
                 }
-                rebuildShoppingListInternal(); onResult(removed)
-            }
+                onResult(result, null)
+                if (result.removed > 0) refreshShoppingAfterRecipeEdit()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(null, e.message ?: "Nie udało się połączyć potraw.") }
         }
     }
 

@@ -78,13 +78,14 @@ internal object MealFiberSupport {
         val parsed = MealPlannerSupport.parseRecipeIngredients(recipe.ingredients, structured)
         val substitutions = IngredientSubstitutionSupport.getSubstitutionsForMeal(meal.id, ingredients)
         val resolved = IngredientSubstitutionSupport.resolveMealIngredientsWithSubstitutions(recipe, meal, ingredients)
-        if (scanOrigin.matches(recipe.source)) {
+        val verifiedCode = RecipeDuplicateSupport.code(recipe)
+        if (verifiedCode != null && (scanOrigin.matches(recipe.source) || recipe.source == QuickUseSupport.PRODUCT_SOURCE)) {
             val value = recipe.description.lineSequence().filter { it.startsWith(OFF_MARKER) }.toList()
                 .singleOrNull()?.removePrefix(OFF_MARKER)?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
                 ?: return Evidence()
             val identity = recipe.description.lineSequence().filter { it.startsWith(OFF_IDENTITY) }
                 .toList().singleOrNull() ?: return Evidence()
-            if (!singleLineName(recipe.title) || identity != "$OFF_IDENTITY${recipe.source.substringAfterLast('/')} | ${recipe.title.trim()}")
+            if (!singleLineName(recipe.title) || identity != "$OFF_IDENTITY${verifiedCode} | ${recipe.title.trim()}")
                 return Evidence()
             val raw = parsed.singleOrNull() ?: return Evidence()
             val item = resolved.singleOrNull() ?: return Evidence()
