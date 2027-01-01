@@ -62,11 +62,11 @@ internal object InstagramTreadmillImport {
 
     private fun norm(text: String) = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace('ł', 'l')
-    private val header = Regex("""\b(?:minuty|minut|min\.?)\s*(\d{1,3})\s*[-–—−]\s*(\d{1,3})\b""")
-    private val duration = Regex("""\b(\d{1,3})\s*[-–—]?\s*minutow(?:y|a|e)\b|\bczas\s*:\s*(\d{1,3})\s*min\b""")
+    private val header = Regex("""\b(?:minuty|minut|min\.?|minutes?)\s*(\d{1,3})\s*[-–—−]\s*(\d{1,3})\b""")
+    private val duration = Regex("""\b(\d{1,3})\s*[-–—]?\s*(?:minutow(?:y|a|e)|minute)\b|\b(?:czas|duration)\s*:\s*(\d{1,3})\s*min\b""")
     private val number = """(\d{1,2}(?:[.,]\d{1,2})?)"""
-    private val incline = Regex("""nachylenie\s*:?\s*$number(?:\s*[-–—−]\s*$number)?\s*%""")
-    private val speed = Regex("""predkosc\s*:?\s*$number(?:\s*[-–—−]\s*$number)?\s*km\s*/\s*h\b""")
+    private val incline = Regex("""(?:nachylenie|incline|gradient)\s*:?\s*$number(?:\s*[-–—−]\s*$number)?\s*%""")
+    private val speed = Regex("""(?:predkosc|speed)\s*:?\s*$number(?:\s*[-–—−]\s*$number)?\s*km\s*/\s*h\b""")
     private fun MatchResult.range(): Range? {
         val low = groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
         val high = groupValues[2].takeIf { it.isNotEmpty() }?.replace(',', '.')?.toDoubleOrNull() ?: low
@@ -126,7 +126,7 @@ internal object InstagramTreadmillImport {
         return Result(stages, hours.singleOrNull(), issues.distinct())
     }
     fun sourceLink(raw: String): String? = runCatching {
-        val uri = URI(raw.trim())
+        val uri = URI(extractSharedRecipeUrlOrNull(raw) ?: raw.trim())
         val host = uri.host?.lowercase(Locale.ROOT)
         require(uri.scheme == "https" && host in setOf("instagram.com", "www.instagram.com") &&
             uri.userInfo == null && uri.port == -1 && uri.path.matches(Regex("/(?:reel|reels|p)/[A-Za-z0-9_-]{1,100}/?")))

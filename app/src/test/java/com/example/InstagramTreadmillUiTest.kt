@@ -115,4 +115,53 @@ class InstagramTreadmillUiTest {
         compose.onNodeWithText("Rozpocznij marsz").performScrollTo().assertIsEnabled()
         assertNull(TreadmillTimer.session)
     }
+
+    @Test fun linkOnlyFetchesCaptionAndRequiresReviewBeforeSave() {
+        var requested: String? = null
+        var saved: InstagramWorkoutImport.Draft? = null
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.example.ui.components.InstagramTreadmillImportCard(LocalDate.parse("2027-01-01"), false,
+                    fetchCaption = { requested = it; text }) { draft, completed ->
+                    saved = draft
+                    completed()
+                }
+            }
+        } }
+        compose.onNodeWithTag("instagram_treadmill_expand").performClick()
+        compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("instagram_treadmill_link").performScrollTo()
+            .performTextInput("https://www.instagram.com/reel/DfFaCmztDFu/?hvrq=MXR5MnFxNGk0eGdrdQ==")
+        compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("instagram_treadmill_stage_26").assertExists()
+        compose.runOnIdle {
+            assertEquals("https://www.instagram.com/reel/DfFaCmztDFu/", requested)
+            assertNull(saved)
+        }
+        compose.onNodeWithTag("instagram_treadmill_save").assertIsNotEnabled()
+        compose.onNodeWithTag("instagram_workout_one_source").performScrollTo().performClick()
+        compose.onNodeWithTag("instagram_treadmill_save").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(30, saved?.minutes)
+            assertTrue(saved?.description.orEmpty().contains("/DfFaCmztDFu/"))
+        }
+    }
+
+    @Test fun unavailableLinkOffersReaderAndNeverCreatesDraft() {
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.example.ui.components.InstagramTreadmillImportCard(LocalDate.parse("2027-01-01"), false,
+                    fetchCaption = { null }) { _, _ -> error("Nothing to save") }
+            }
+        } }
+        compose.onNodeWithTag("instagram_treadmill_expand").performClick()
+        compose.onNodeWithTag("instagram_treadmill_link").performScrollTo()
+            .performTextInput("https://www.instagram.com/reel/private/")
+        compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("instagram_treadmill_reader").assertExists()
+        compose.onNodeWithTag("instagram_treadmill_save").assertDoesNotExist()
+        compose.onNodeWithTag("instagram_treadmill_screenshots").assertIsEnabled()
+    }
 }
