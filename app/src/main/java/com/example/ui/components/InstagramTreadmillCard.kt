@@ -13,21 +13,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.TreadmillTimer
 import com.example.viewmodel.InstagramTreadmillImport
+import com.example.viewmodel.InstagramWorkoutImport
 import com.example.viewmodel.SportPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Import a real treadmill schedule, rather than another video playlist. */
+/** One distinct reel at a time, with type-specific editable previews. */
 @Composable
 internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
-    onSave: (String, Int, String, () -> Unit) -> Unit) {
+    onSave: (InstagramWorkoutImport.Draft, () -> Unit) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var title by rememberSaveable { mutableStateOf("Bieżnia – schemat z rolki") }
+    var kindName by rememberSaveable { mutableStateOf(InstagramWorkoutImport.Kind.TREADMILL.name) }
+    val kind = InstagramWorkoutImport.Kind.valueOf(kindName)
+    var title by rememberSaveable { mutableStateOf(InstagramWorkoutImport.Kind.TREADMILL.defaultTitle) }
     var raw by rememberSaveable { mutableStateOf("") }
     var duration by rememberSaveable { mutableStateOf("") }
+    var fallbackRest by rememberSaveable { mutableStateOf("") }
     var link by rememberSaveable { mutableStateOf("") }
     var reviewed by rememberSaveable { mutableStateOf(false) }
+    var oneSource by rememberSaveable { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -36,6 +41,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
         if (uris.isNotEmpty()) {
             reading = true
             reviewed = false
+            oneSource = false
             notice = null
             scope.launch {
                 try {
@@ -59,8 +65,26 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
             }
             notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (expanded) {
-                Text("Bieżnia • etapy z opisu rolki", style = MaterialTheme.typography.titleMedium)
-                Text("Wklej opis albo wybierz 1–6 zrzutów jednej rolki. Odczyt tekstu odbywa się w telefonie. Sam link nie pozwala odczytać ukrytego opisu ani filmu.",
+                Text("Dowolna rolka • wybierz rodzaj treningu", style = MaterialTheme.typography.titleMedium)
+                InstagramWorkoutImport.Kind.entries.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { option ->
+                            FilterChip(selected = option == kind, enabled = !reading && !busy, onClick = {
+                                if (title == kind.defaultTitle) title = option.defaultTitle
+                                kindName = option.name; reviewed = false; oneSource = false
+                            }, label = { Text(option.label) }, modifier = Modifier.weight(1f)
+                                .testTag("instagram_workout_kind_${option.name}"))
+                        }
+                    }
+                }
+                Text("Wklej opis lub wybierz 1–6 zrzutów jednej rolki. Odczyt tekstu odbywa się w telefonie. Każdą inną rolkę dodaj osobno — możesz mieć wiele treningów tego samego dnia.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(when (kind) {
+                    InstagramWorkoutImport.Kind.TREADMILL -> "Format: Minuty 1–5, nachylenie 0–3%, prędkość 3–4 km/h."
+                    InstagramWorkoutImport.Kind.STRENGTH -> "Format: Przysiady – 3 × 12, przerwa 60 s. Każde ćwiczenie w osobnym wierszu."
+                    else -> "Format: Minuty 1–5 — rozgrzewka albo Pajacyki – 30 s. Każda runda i etap w osobnym wierszu."
+                }, style = MaterialTheme.typography.bodySmall)
+                Text("Sam link nie odczytuje filmu. Nie rozpoznajemy ruchów z obrazu ani nie zgadujemy brakujących liczb.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = !reading && !busy, onClick = { picker.launch("image/*") },
                     modifier = Modifier.testTag("instagram_treadmill_screenshots")) {
@@ -68,43 +92,88 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                 }
                 OutlinedTextField(title, { title = it.take(120) }, label = { Text("Nazwa schematu") },
                     modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_title"))
-                OutlinedTextField(link, { link = it.take(500) }, label = { Text("Link do rolki (opcjonalnie)") },
+                OutlinedTextField(link, { link = it.take(500); oneSource = false }, label = { Text("Link do jednej rolki (opcjonalnie)") },
                     modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_link"))
-                OutlinedTextField(raw, { raw = it.take(InstagramTreadmillImport.maxText); reviewed = false; notice = null },
+                OutlinedTextField(raw, { raw = it.take(InstagramTreadmillImport.maxText); reviewed = false; oneSource = false; notice = null },
                     label = { Text("Opis lub odczytany tekst • możesz poprawić") },
                     modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_text"),
                     minLines = 3, maxLines = 8)
-                TextButton(onClick = { raw = ""; reviewed = false; duration = ""; notice = null },
-                    enabled = !reading) { Text("Wyczyść tekst") }
+                TextButton(onClick = { raw = ""; link = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; notice = null },
+                    enabled = !reading && !busy) { Text("Wyczyść i rozpocznij nowy import") }
                 Button(enabled = raw.isNotBlank() && !reading && !busy, onClick = {
-                    val result = InstagramTreadmillImport.parse(raw)
-                    if (duration.isBlank()) duration = result.durationHint?.toString().orEmpty()
-                    reviewed = true
+                    if (kind == InstagramWorkoutImport.Kind.TREADMILL && duration.isBlank())
+                        duration = InstagramTreadmillImport.parse(raw).durationHint?.toString().orEmpty()
+                    reviewed = true; oneSource = false
                 }, modifier = Modifier.testTag("instagram_treadmill_preview")) { Text("Sprawdź schemat") }
                 if (reviewed) {
-                    val result = remember(raw) { InstagramTreadmillImport.parse(raw) }
-                    val minutes = duration.toIntOrNull()
-                    OutlinedTextField(duration, { duration = it.take(3) }, label = { Text("Łącznie minut (potwierdź)") },
-                        modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_duration"))
-                    result.stages.forEach { stage ->
-                        Text(stage.line(), style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.testTag("instagram_treadmill_stage_${stage.from}"))
+                    val source = remember(raw, link) { InstagramWorkoutImport.source(raw, link) }
+                    source.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    source.link?.let { Text("Źródło: $it", style = MaterialTheme.typography.bodySmall) }
+                    var draft: InstagramWorkoutImport.Draft? = null
+                    val problems: List<String>
+                    when (kind) {
+                        InstagramWorkoutImport.Kind.TREADMILL -> {
+                            val result = remember(raw) { InstagramTreadmillImport.parse(raw) }
+                            val minutes = duration.toIntOrNull()
+                            OutlinedTextField(duration, { duration = it.take(3) }, label = { Text("Łącznie minut (potwierdź)") },
+                                modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_duration"))
+                            result.stages.forEach { stage ->
+                                Text(stage.line(), style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("instagram_treadmill_stage_${stage.from}"))
+                            }
+                            problems = result.problems(minutes)
+                            if (source.error == null) {
+                                draft = InstagramTreadmillImport.scheme(result, minutes, source.link.orEmpty())
+                                    ?.let { InstagramWorkoutImport.treadmill(title, it) }
+                            }
+                            Text("Licznik bieżni pozwoli wybrać własne niższe limity.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        InstagramWorkoutImport.Kind.STRENGTH -> {
+                            val result = remember(raw) { InstagramWorkoutImport.strength(raw) }
+                            result.rows.forEachIndexed { index, row ->
+                                Text(row.line(), style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("instagram_strength_row_$index"))
+                            }
+                            if (result.rows.any { it.restSeconds == null }) {
+                                OutlinedTextField(fallbackRest, { fallbackRest = it.take(4) },
+                                    label = { Text("Twoja przerwa, gdy nie podano (s)") },
+                                    modifier = Modifier.fillMaxWidth().testTag("instagram_strength_rest"))
+                            }
+                            val pause = fallbackRest.toIntOrNull()
+                            problems = result.problems(pause)
+                            draft = InstagramWorkoutImport.strengthDraft(title, result, pause, source)
+                            Text("Zapisze trening siłowy z seriami do śledzenia w FITMango.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        else -> {
+                            val result = remember(raw) { InstagramWorkoutImport.timed(raw) }
+                            result.rows.forEachIndexed { index, row ->
+                                Text(row.line(), style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("instagram_timed_row_$index"))
+                            }
+                            Text("Łącznie: ${result.seconds / 60} min ${result.seconds % 60} s", style = MaterialTheme.typography.bodySmall)
+                            problems = result.issues
+                            draft = InstagramWorkoutImport.timedDraft(title, kind, result, source)
+                            Text("Zapisze kolejność i czas etapów bez wymyślania prędkości lub dystansu.", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    val problems = result.problems(minutes)
                     problems.forEach { Text(it, color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall) }
-                    if (link.isNotBlank() && InstagramTreadmillImport.sourceLink(link) == null)
-                        Text("Podaj prawidłowy link https://www.instagram.com/reel/… lub usuń link.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    val scheme = InstagramTreadmillImport.scheme(result, minutes, link)
-                    if (problems.isEmpty() && scheme == null && (link.isBlank() || InstagramTreadmillImport.sourceLink(link) != null))
-                        Text("Schemat jest za obszerny. Skróć liczbę etapów.", color = MaterialTheme.colorScheme.error)
-                    Text("Sprawdź przed zapisem. Oryginał nie jest dopasowany do Twojej formy; nie obiecuje utraty wagi. W liczniku ustawisz własne niższe limity.",
+                    if (problems.isEmpty() && source.error == null && draft == null)
+                        Text("Sprawdź nazwę lub skróć liczbę etapów.", color = MaterialTheme.colorScheme.error)
+                    Text("Sprawdź wartości. Oryginał nie jest dopasowany do Twojej formy; możesz zmniejszyć wysiłek albo pominąć ćwiczenie.",
                         style = MaterialTheme.typography.bodySmall)
-                    Button(enabled = scheme != null && title.isNotBlank() && !reading && !busy, onClick = {
-                        if (scheme != null) onSave(title.trim(), scheme.minutes, scheme.description) {
-                            notice = "Dodano schemat do planu • $day. Nie zapisano wykonanej aktywności."
-                            raw = ""; reviewed = false; duration = ""; link = ""; expanded = false
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = oneSource, onCheckedChange = { oneSource = it },
+                            modifier = Modifier.testTag("instagram_workout_one_source"))
+                        Text("Potwierdzam: opis i zrzuty dotyczą jednej rolki; sprawdziłam schemat.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    val ready = draft
+                    Button(enabled = ready != null && oneSource && !reading && !busy, onClick = {
+                        if (ready != null) onSave(ready) {
+                            notice = "Dodano schemat do planu • $day. Możesz dodać następną rolkę. Nie zapisano wykonanej aktywności."
+                            raw = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; link = ""
+                            title = kind.defaultTitle; expanded = false
                         }
                     }, modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_save")) { Text("Dodaj do planu • $day") }
                 }

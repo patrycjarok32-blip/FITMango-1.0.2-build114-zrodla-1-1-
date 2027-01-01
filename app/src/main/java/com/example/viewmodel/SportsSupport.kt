@@ -53,7 +53,8 @@ object PlannedActivityMatching {
         }
     }
     private fun planKind(plan: SportPlan): String? =
-        if (plan.rest || plan.exercises.isNotEmpty() || plan.description.startsWith(InstagramTreadmillImport.marker)) null
+        if (plan.rest || plan.exercises.isNotEmpty() || plan.description.startsWith(InstagramTreadmillImport.marker) ||
+            plan.description.startsWith(InstagramWorkoutImport.timedMarker)) null
         else if (isRun(plan)) "run" else (kind(plan.title) ?: kind(plan.category)).takeUnless { it == "strength" }
 
     private fun recordKind(record: SportSession): String? =

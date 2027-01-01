@@ -313,10 +313,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan") item(key = "instagram_treadmill_import") {
             val selectedDay = runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today)
-            InstagramTreadmillImportCard(selectedDay, busy) { title, minutes, description, onSaved ->
-                sports.addPlannedActivity(selectedDay.toString(), title, "Cardio", minutes, null, description) {
-                    saved(); onSaved()
-                }
+            InstagramTreadmillImportCard(selectedDay, busy) { draft, onSaved ->
+                sports.saveImportedReel(selectedDay.toString(), draft) { saved(); onSaved() }
             }
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {

@@ -339,6 +339,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             sessionId = java.util.UUID.randomUUID().toString())
         current.copy(plans = current.plans + session)
     }, onSaved)
+    /** Append a separately reviewed reel; never replace the day's existing sessions. */
+    internal fun saveImportedReel(date: String, draft: InstagramWorkoutImport.Draft, onSaved: () -> Unit) =
+        edit({ current -> InstagramWorkoutImport.append(current, java.time.LocalDate.parse(date), draft) }, onSaved)
     fun removePlannedActivity(sessionId: String, onSaved: () -> Unit) = edit({ current ->
         require(sessionId.isNotBlank())
         current.copy(plans = current.plans.filterNot { it.sessionId == sessionId })

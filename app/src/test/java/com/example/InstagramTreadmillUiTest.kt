@@ -62,6 +62,8 @@ class InstagramTreadmillUiTest {
             compose.onNodeWithTag("instagram_treadmill_save").assertDoesNotExist()
             compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().performClick()
             compose.onNodeWithTag("instagram_treadmill_stage_26").assertExists()
+            compose.onNodeWithTag("instagram_treadmill_save").assertIsNotEnabled()
+            compose.onNodeWithTag("instagram_workout_one_source").performScrollTo().performClick()
             compose.onNodeWithTag("instagram_treadmill_save").performScrollTo().assertIsEnabled().performClick()
             awaitState { sports.data.value.plans.size == 2 && !sports.busy.value }
             val saved = SportsSupport.read(app)
@@ -73,6 +75,30 @@ class InstagramTreadmillUiTest {
             assertEquals(3, InstagramTreadmillImport.fromPlan(imported)?.stages?.size)
             assertTrue(saved.history.isEmpty())
             assertTrue(saved.sets.isEmpty())
+            // A second reel, different format and source, appends a new session
+            // rather than reusing the previous scheme or overwriting PULL.
+            compose.onNodeWithTag("sport_sections_list").performScrollToKey("instagram_treadmill_import")
+            compose.onNodeWithTag("instagram_treadmill_expand").performClick()
+            compose.onNodeWithTag("instagram_workout_kind_STRENGTH").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_treadmill_link").performScrollTo()
+                .performTextInput("https://www.instagram.com/reel/another/")
+            compose.onNodeWithTag("instagram_treadmill_text").performScrollTo().performTextInput("Przysiady – 3×12")
+            compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_strength_row_0").assertExists()
+            compose.onNodeWithTag("instagram_strength_rest").performScrollTo().performTextInput("60")
+            compose.onNodeWithTag("instagram_workout_one_source").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_treadmill_save").performScrollTo().assertIsEnabled().performClick()
+            awaitState { sports.data.value.plans.size == 3 && !sports.busy.value }
+            val all = SportsSupport.read(app)
+            assertEquals(3, all.plans.map { it.sessionId }.distinct().size)
+            assertTrue(original in all.plans)
+            assertTrue(imported in all.plans)
+            val strength = all.plans.single { it.sessionId != original.sessionId && it.sessionId != imported.sessionId }
+            assertEquals(listOf(PlannedExercise("Przysiady", 3, 12, 60)), strength.exercises)
+            assertEquals(today.toString(), strength.date)
+            assertTrue(strength.description.contains("/another/"))
+            assertTrue(all.history.isEmpty())
+            assertTrue(all.sets.isEmpty())
         } finally { compose.runOnIdle { store.clear() } }
     }
 
