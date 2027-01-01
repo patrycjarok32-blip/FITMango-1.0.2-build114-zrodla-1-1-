@@ -69,7 +69,14 @@ class SportPlanDuringSyncUiTest {
             if (today.dayOfWeek.value == 7) compose.onNodeWithTag("sport_week_next").performClick()
             compose.onNodeWithTag("sport_plan_day_$tomorrow").performClick()
             compose.onNodeWithText("PULL test").assertExists()
-            compose.onNodeWithText("Otwórz dzień").performClick()
+            compose.onNodeWithTag("sport_toggle_recovery_day").performScrollTo().assertIsEnabled().performClick()
+            awaitState("Recovery day did not save during watch read") {
+                sports.data.value.plans.any { it.date == tomorrow.toString() && it.rest } && !sports.busy.value
+            }
+            assertTrue(SportsSupport.read(app).plans.contains(plan))
+            compose.onNodeWithTag("sport_recovery_day_note").assertExists()
+            compose.onNodeWithText("PULL test").assertExists()
+            compose.onNodeWithText("Otwórz dzień").performScrollTo().performClick()
             compose.onNodeWithText("Zaplanowane sesje (1)").assertExists()
             assertTrue(sports.refreshing.value)
             // The existing plan edit path must not silently drop a write during sync.
@@ -84,9 +91,17 @@ class SportPlanDuringSyncUiTest {
             release.complete(Unit)
             awaitState("Health Connect merge did not finish") { !sports.refreshing.value }
             val saved = SportsSupport.read(app)
-            assertEquals(setOf("PULL test", "PUSH test"), saved.plans.map { it.title }.toSet())
+            assertEquals(setOf("PULL test", "PUSH test"), saved.plans.filterNot { it.rest }.map { it.title }.toSet())
+            assertEquals(1, saved.plans.count { it.date == tomorrow.toString() && it.rest })
             assertEquals(listOf(record), saved.history)
             assertEquals(293L, saved.daily.single().steps)
+            compose.onNodeWithText("← Wróć do kalendarza").performScrollTo().performClick()
+            compose.onNodeWithTag("sport_toggle_recovery_day").performScrollTo().assertIsEnabled().performClick()
+            awaitState("Recovery marker did not clear") {
+                sports.data.value.plans.none { it.rest } && !sports.busy.value
+            }
+            val afterUndo = SportsSupport.read(app)
+            assertEquals(saved.copy(plans = saved.plans.filterNot { it.rest }), afterUndo)
         } finally {
             release.complete(Unit)
             compose.runOnIdle { store.clear() }

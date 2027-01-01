@@ -294,6 +294,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     fun plan(date: String, title: String, rest: Boolean, onSaved: () -> Unit) = edit({ current ->
         current.copy(plans = current.plans.filterNot { it.date == date && it.sessionId.isBlank() } + SportPlan(date, if (rest) "Odpoczynek" else title.trim(), rest))
     }, onSaved)
+    /** Mark the selected calendar date without replacing any scheduled or completed workouts. */
+    fun setRecoveryDay(date: String, marked: Boolean, onSaved: () -> Unit = {}) =
+        edit({ current -> RecoveryDayPlanning.set(current, java.time.LocalDate.parse(date), marked) }, onSaved)
     /** Only called after a successful external YouTube launch. No measured workout is created. */
     fun openedPostStrengthVideo(workoutId: String, videoId: String, title: String, onSaved: () -> Unit = {}) =
         edit({ current ->

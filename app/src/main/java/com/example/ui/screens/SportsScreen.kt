@@ -307,7 +307,9 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         if (activitySection == "training" && trainingPage == "plan") item {
             SportWeekPanel(today, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
                 data, workouts, onSelectDay = { selectedCalendarDate = it.toString() },
-                onOpenDay = { workoutDate = it.toString(); trainingPage = "session" })
+                onOpenDay = { workoutDate = it.toString(); trainingPage = "session" },
+                onRecoveryDay = { day, marked -> sports.setRecoveryDay(day.toString(), marked) { saved() } },
+                recoveryBusy = busy)
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }

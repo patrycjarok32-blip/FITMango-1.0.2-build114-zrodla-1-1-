@@ -73,6 +73,10 @@ fun SportTodayDashboard(today: LocalDate, data: SportsData,
                     }
                 }
                 if (restOnly) SportRestDayArt()
+                if (summary.isRestDay && !restOnly) {
+                    Text("🌿 Zaplanowana regeneracja • pozostałe sesje zachowane",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("sport_today_marked_recovery"))
+                }
                 if (summary.sessions.isEmpty()) {
                     if (!restOnly) Text("Brak zaplanowanej sesji",
                         style = MaterialTheme.typography.bodyMedium)
@@ -228,10 +232,12 @@ internal fun SportSectionNavigation(selected: String, onSelect: (String) -> Unit
 
 @Composable
 internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: SportsData, workouts: List<WorkoutSession>,
-    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit) {
+    onSelectDay: (LocalDate) -> Unit, onOpenDay: (LocalDate) -> Unit,
+    onRecoveryDay: ((LocalDate, Boolean) -> Unit)? = null, recoveryBusy: Boolean = false) {
     val weekStart = selectedDay.minusDays((selectedDay.dayOfWeek.value - 1).toLong())
     val dayPlans = remember(data.plans, selectedDay) { data.plans.filter { it.date == selectedDay.toString() } }
     val recordedActivities = remember(data.history, selectedDay) { ActivityRecoverySupport.daySessions(data, selectedDay) }
+    val recoveryMarked = dayPlans.any { it.rest }
     val confirmed = remember(dayPlans, data) { dayPlans.count { PlannedActivityMatching.match(it, data) != null } }
     val fmt = DateTimeFormatter.ofPattern("dd.MM")
     MangoCard(Modifier.fillMaxWidth().testTag("sport_compact_week")) {
@@ -259,7 +265,7 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(listOf("Pn","Wt","Śr","Cz","Pt","So","Nd")[offset], style = MaterialTheme.typography.labelSmall)
                             Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
-                            SportCalendarGlyphs(plans)
+                            SportCalendarGlyphs(plans.sortedByDescending { it.rest })
                         }
                     }
                 }
@@ -289,6 +295,18 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { onOpenDay(selectedDay) }, modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Otwórz dzień") }
+            if (onRecoveryDay != null) {
+                TextButton(onClick = { onRecoveryDay(selectedDay, !recoveryMarked) },
+                    enabled = !recoveryBusy, modifier = Modifier.fillMaxWidth().testTag("sport_toggle_recovery_day")) {
+                    Text(if (recoveryMarked) "🌿 Cofnij dzień regeneracji" else "🌿 Zaplanuj regenerację")
+                }
+                if (recoveryMarked) {
+                    Text(if (dayPlans.any { !it.rest })
+                        "Regeneracja zaplanowana. Sesje nadal są w planie; możesz je przenieść osobno."
+                        else "Regeneracja zaplanowana. Aktywności i kroki nadal są odczytywane z zegarka.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("sport_recovery_day_note"))
+                }
+            }
         }
     }
 }

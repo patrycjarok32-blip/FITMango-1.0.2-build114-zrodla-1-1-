@@ -49,6 +49,10 @@ fun RecoveryCard(data: SportsData, today: LocalDate, workouts: List<WorkoutSessi
             FitMangoAssetIcon(com.example.R.drawable.fit_mango_3d_recovery, modifier = Modifier.size(32.dp).testTag("mango_recovery_art"))
             Text("Szacunek gotowości do treningu", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
+        if (RecoveryDayPlanning.isMarked(data, today)) {
+            Text("🌿 Regeneracja zaplanowana • ocena nadal oparta na rzeczywistych odczytach.",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("readiness_planned_recovery"))
+        }
         Text(readiness.recommendation.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("readiness_recommendation"))
         Text(readiness.message)
         Text(readiness.cautionReason ?: readiness.sleepEvidence, style = MaterialTheme.typography.bodySmall)
