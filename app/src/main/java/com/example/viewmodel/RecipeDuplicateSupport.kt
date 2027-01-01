@@ -42,6 +42,10 @@ internal object RecipeDuplicateSupport {
         return ProductBasis(amount, row.unit, values, code(recipe))
     }
 
+    /** Compact browsing only: same-name variants stay independently selectable, never deleted. */
+    fun libraryGroups(recipes: List<RecipeEntity>): List<List<RecipeEntity>> =
+        recipes.groupBy { if (it.title.isBlank()) "id:${it.id}" else "title:${norm(it.title)}" }.values.toList()
+
     fun groups(recipes: List<RecipeEntity>): List<List<RecipeEntity>> =
         recipes.filter { it.title.isNotBlank() }.groupBy { norm(it.title) }.values.filter { it.size > 1 }
             .map { list -> list.sortedWith(compareByDescending<RecipeEntity> { it.source == QuickUseSupport.PRODUCT_SOURCE }

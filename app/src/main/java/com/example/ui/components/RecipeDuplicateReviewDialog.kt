@@ -21,7 +21,8 @@ internal fun RecipeDuplicateReviewDialog(
     recipes: List<RecipeEntity>, ingredients: List<RecipeIngredientEntity>,
     onDismiss: () -> Unit,
     onMerge: (Long, List<Long>, (RecipeMergeResult?, String?) -> Unit) -> Unit,
-    onBulkMerge: ((Map<Long, List<Long>>, (RecipeMergeResult?, String?) -> Unit) -> Unit)? = null
+    onBulkMerge: ((Map<Long, List<Long>>, (RecipeMergeResult?, String?) -> Unit) -> Unit)? = null,
+    preview: (suspend (Map<Long, List<Long>>) -> Map<Long, List<Long>>)? = null
 ) {
     val groups = remember(recipes) { RecipeDuplicateSupport.groups(recipes) }
     val rows = remember(ingredients) { ingredients.groupBy { it.recipeId } }
@@ -29,19 +30,39 @@ internal fun RecipeDuplicateReviewDialog(
     val group = groups.getOrNull(index.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))
     var keeperId by remember(group?.map { it.id }) { mutableLongStateOf(group?.firstOrNull()?.id ?: 0L) }
     val keeper = group?.firstOrNull { it.id == keeperId }
-    val mergeable = remember(group, keeper, rows) {
+    val possible = remember(group, keeper, rows) {
         if (keeper == null) emptyList() else group.orEmpty().filter { it.id != keeper.id &&
             RecipeDuplicateSupport.ratio(it, keeper, rows[it.id].orEmpty(), rows[keeper.id].orEmpty()) != null
         }
     }
-    var selected by remember(keeperId, mergeable.map { it.id }) { mutableStateOf(mergeable.map { it.id }.toSet()) }
-    val bulk = remember(groups, rows) { groups.mapNotNull { entries ->
+    val possibleBulk = remember(groups, rows) { groups.mapNotNull { entries ->
         val preferred = entries.first()
         val matches = entries.drop(1).filter { candidate ->
             RecipeDuplicateSupport.ratio(candidate, preferred, rows[candidate.id].orEmpty(), rows[preferred.id].orEmpty()) != null
         }.map { it.id }
         if (matches.isEmpty()) null else preferred.id to matches
     }.toMap() }
+    // Use the same database checks as the final transaction, not just matching names/macros.
+    val candidates = remember(possibleBulk, keeperId, possible) {
+        if (keeper == null || possible.isEmpty()) possibleBulk else possibleBulk +
+            (keeperId to (possibleBulk[keeperId].orEmpty() + possible.map { it.id }).distinct())
+    }
+    var revision by remember { mutableIntStateOf(0) }
+    var checked by remember(candidates, recipes, ingredients, revision) { mutableStateOf<Map<Long, List<Long>>?>(null) }
+    var checkFailed by remember(candidates, recipes, ingredients, revision) { mutableStateOf(false) }
+    LaunchedEffect(candidates, recipes, ingredients, revision) {
+        if (preview != null) {
+            try { checked = preview(candidates) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { checkFailed = true }
+        }
+    }
+    val checking = preview != null && checked == null && !checkFailed
+    val allowed = if (preview == null) candidates else checked.orEmpty()
+    val mergeable = possible.filter { it.id in allowed[keeperId].orEmpty() }
+    var selected by remember(keeperId, mergeable.map { it.id }) { mutableStateOf(mergeable.map { it.id }.toSet()) }
+    val bulk = possibleBulk.mapValues { (id, copies) -> copies.filter { it in allowed[id].orEmpty() } }
+        .filterValues { it.isNotEmpty() }
     val bulkCount = bulk.values.sumOf { it.size }
     var confirmBulk by remember(bulk) { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
@@ -49,6 +70,7 @@ internal fun RecipeDuplicateReviewDialog(
     val onFinished: (RecipeMergeResult?, String?) -> Unit = { merged, error ->
         working = false
         confirmBulk = false
+        revision++
         result = error ?: merged?.let { "Połączono: ${it.removed}. Zachowano bez zmian: ${it.retained} (historia, zestaw lub niezgodne dane)." }
     }
     AlertDialog(
@@ -58,6 +80,12 @@ internal fun RecipeDuplicateReviewDialog(
             Column(Modifier.verticalScroll(rememberScrollState()).testTag("recipe_duplicate_review"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Grupy o tej samej nazwie: ${groups.size}. Wybierz kartę, którą chcesz zachować. Różne porcje łączymy tylko wtedy, gdy da się zachować ilość, kalorie i makro posiłków.")
+                if (checking) Text("Sprawdzam historię, porcje i zapisane zestawy…")
+                if (checkFailed) TextButton(onClick = { revision++ }) { Text("Ponów sprawdzanie") }
+                if (!checking && !checkFailed && preview != null) {
+                    val blocked = groups.sumOf { it.size - 1 } - bulkCount
+                    Text("Gotowe do scalenia: $bulkCount. Chronione lub różniące się danymi: $blocked. Pozostałe wersje znajdziesz pod jedną nazwą w przepisach.")
+                }
                 if (onBulkMerge != null && bulkCount > 0) {
                     if (confirmBulk) {
                         Text("Do sprawdzenia: $bulkCount kopii z ${bulk.size} grup. Zachowamy preferowaną kartę 100 g/ml, ulubioną lub ze zdjęciem. Niepewne dane pozostaną osobno.")
@@ -103,7 +131,7 @@ internal fun RecipeDuplicateReviewDialog(
                                         onCheckedChange = { include -> selected = if (include) selected + candidate.id else selected - candidate.id },
                                         modifier = Modifier.testTag("recipe_duplicate_include_${candidate.id}"))
                                     Text("Połącz z wybraną kartą")
-                                } else Text("Różne dane lub brak pewności — pozostaje osobno.", style = MaterialTheme.typography.bodySmall)
+                                } else Text(if (checking && candidate in possible) "Sprawdzam historię…" else if (candidate in possible) "Zapisana historia lub zestaw — wersja pozostaje dostępna." else "Różne dane lub brak pewności — pozostaje osobno.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         HorizontalDivider()

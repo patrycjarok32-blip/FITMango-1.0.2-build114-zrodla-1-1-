@@ -207,34 +207,45 @@ interface DietaDao {
         require(result.removed == 1) { "Nie można bezpiecznie połączyć tych przepisów." }
     }
 
-    /** Revalidate current database rows, prepare all affected meals and apply as one transaction. */
+    /** The preview and write use the same validation, including history and saved references. */
     @Transaction
     suspend fun mergeReviewedRecipes(keeperId: Long, duplicateIds: List<Long>, protectedIds: Set<Long>): RecipeMergeResult {
-        var keeper = recipeById(keeperId) ?: return RecipeMergeResult(0, duplicateIds.distinct().size)
+        val candidates = duplicateIds.distinct().filter { it != keeperId }
+        val merged = reviewRecipeCopies(keeperId, candidates, protectedIds, true)
+        return RecipeMergeResult(merged.size, candidates.size - merged.size)
+    }
+
+    @Transaction
+    suspend fun previewReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>): Map<Long, List<Long>> =
+        groups.mapValues { (keeper, ids) -> reviewRecipeCopies(keeper, ids, protectedIds, false) }
+
+    @Transaction
+    suspend fun reviewRecipeCopies(keeperId: Long, duplicateIds: List<Long>, protectedIds: Set<Long>, apply: Boolean): List<Long> {
+        var keeper = recipeById(keeperId) ?: return emptyList()
         val keeperRows = ingredientsByRecipeId(keeperId)
-        var removed = 0
-        var retained = 0
+        val merged = mutableListOf<Long>()
         for (id in duplicateIds.distinct().filter { it != keeperId }) {
             val duplicate = recipeById(id)
-            if (duplicate == null || id in protectedIds) { retained++; continue }
+            if (duplicate == null || id in protectedIds) { continue }
             val rows = ingredientsByRecipeId(id)
             val ratio = RecipeDuplicateSupport.ratio(duplicate, keeper, rows, keeperRows)
-            if (ratio == null) { retained++; continue }
+            if (ratio == null) { continue }
             val effectiveKeeper = RecipeDuplicateSupport.keeperWithProvenance(keeper, duplicate)
-            if (effectiveKeeper == null) { retained++; continue }
+            if (effectiveKeeper == null) { continue }
             val uses = plannedUses(id)
-            // A legacy title-only record cannot identify a portion variant. Preserve it as-is.
-            if ((ratio != 1f || duplicate.title != keeper.title) &&
-                mealPlansDirect().any { it.recipeTitle.equals(duplicate.title, true) &&
-                    (it.recipeId <= 0L || recipeById(it.recipeId) == null) }) {
-                retained++; continue
-            }
+            // Only block when the actual legacy fallback resolves to the copy being removed.
+            // A title-only meal already resolving to the keeper is not a use of the copy.
+            val titleOnlyUses = mealPlansDirect().filter { it.recipeTitle.equals(duplicate.title, true) &&
+                (it.recipeId <= 0L || recipeById(it.recipeId) == null) &&
+                recipeForMeal(it)?.id == id }
+            // An ambiguous historical entry stays intact if it actually points to this copy.
+            if (titleOnlyUses.isNotEmpty()) continue
             val converted = uses.map { meal ->
                 RecipeDuplicateSupport.convertedMeal(meal, duplicate, effectiveKeeper, ratio, rows, keeperRows,
                     ingredientsByRecipeId(-meal.id))
             }
-            if (converted.any { it == null }) { retained++; continue }
-            converted.filterNotNull().forEach { updateMealPlan(it) }
+            if (converted.any { it == null }) { continue }
+            if (apply) converted.filterNotNull().forEach { updateMealPlan(it) }
             // Keep chosen photo and combine favourited status; missing image can be salvaged.
             var updated = effectiveKeeper
             if (duplicate.isFavorite) updated = updated.copy(isFavorite = true)
@@ -243,12 +254,14 @@ interface DietaDao {
                     description = updated.description.substringBefore("\n\nZdjęcie: ") +
                         duplicate.description.substringAfter("\n\nZdjęcie: ", "").let { if (it.isBlank()) "" else "\n\nZdjęcie: $it" })
             }
-            if (updated != keeper) { updateRecipe(updated); keeper = updated }
-            deleteIngredientsForRecipe(id)
-            deleteRecipe(duplicate)
-            removed++
+            if (updated != keeper) { if (apply) updateRecipe(updated); keeper = updated }
+            if (apply) {
+                deleteIngredientsForRecipe(id)
+                deleteRecipe(duplicate)
+            }
+            merged.add(id)
         }
-        return RecipeMergeResult(removed, retained)
+        return merged
     }
 
     @Transaction

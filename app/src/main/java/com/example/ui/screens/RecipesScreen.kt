@@ -227,6 +227,12 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         }) && (!proteinFilter || recipe.protein >= 25)
     }
 
+    val libraryGroups = remember(filteredRecipes) {
+        com.example.viewmodel.RecipeDuplicateSupport.libraryGroups(filteredRecipes)
+    }
+    var variantIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val visibleVariants = remember(variantIds, recipes) { recipes.filter { it.id in variantIds } }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -280,7 +286,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SuccessFeedback(planFeedback)
                 MangoSuccessEffect(planFeedback, message = "Dodano do jadłospisu")
-                Text("${recipes.size} przepisów • ${filteredRecipes.size} wyników",
+                Text("${libraryGroups.size} wyników • ${filteredRecipes.size} zapisanych wersji",
                     modifier = Modifier.padding(horizontal = 4.dp),
                     style = MaterialTheme.typography.bodyMedium, color = Cream)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,7 +393,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
             }
             }
             }
-                gridItems(filteredRecipes, key = { it.id }) { recipe ->
+                gridItems(libraryGroups, key = { it.first().id }) { versions ->
+                    if (versions.size > 1) {
+                        RecipeVariantGroupCard(versions, onOpen = { variantIds = versions.map { it.id } })
+                    } else {
+                    val recipe = versions.single()
                     val photoReview = com.example.viewmodel.RecipePhotoReview.needsReview(recipe.title, recipe.imageUrl)
                     MangoRecipeCard(
                         title = recipe.title,
@@ -419,9 +429,23 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                             showAddToPlanDialog = true
                         }
                     )
+                    }
                 }
         }
     }
+
+    if (variantIds.isNotEmpty()) RecipeVariantChooser(
+        variants = visibleVariants, ingredients = calorieIngredients,
+        onDismiss = { variantIds = emptyList() },
+        onOpen = { recipe -> variantIds = emptyList(); selectedRecipe = recipe },
+        onAdd = { recipe ->
+            variantIds = emptyList()
+            recipeToAddToPlan = recipe
+            servingsInput = "1"
+            selectedPlanDay = java.time.LocalDate.now().toString()
+            showAddToPlanDialog = true
+        }
+    )
 
     cookingRecipe?.let { recipe ->
         CookingDialog(recipe, ingredients = com.example.viewmodel.CookingIngredientsSupport.fromRecipe(recipe, calorieIngredients),
@@ -1252,7 +1276,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     if (showDuplicateConfirmation) RecipeDuplicateReviewDialog(
         recipes, calorieIngredients, onDismiss = { showDuplicateConfirmation = false },
         onMerge = { keeper, ids, callback -> viewModel.mergeReviewedRecipes(keeper, ids, callback) },
-        onBulkMerge = { groups, callback -> viewModel.mergeReviewedGroups(groups, callback) }
+        onBulkMerge = { groups, callback -> viewModel.mergeReviewedGroups(groups, callback) },
+        preview = viewModel::previewRecipeMerges
     )
     renameRecipeTarget?.let { recipe ->
         AlertDialog(onDismissRequest = { renameRecipeTarget = null }, title = { Text("Zmień nazwę potrawy") },

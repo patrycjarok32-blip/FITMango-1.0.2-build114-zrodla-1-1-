@@ -2948,6 +2948,18 @@ class DietaViewModel internal constructor(
         viewModelScope.launch { recipeEditMutex.withLock { repository.deleteRecipe(recipe); rebuildShoppingListInternal() } }
     }
 
+    suspend fun previewRecipeMerges(groups: Map<Long, List<Long>>): Map<Long, List<Long>> =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            recipeEditMutex.withLock {
+                mealUndoStore.withProtectedRecipeIds { undoIds ->
+                    val savedIds = MealConvenienceSupport.read(getApplication()).flatMap { set ->
+                        set.entries.map { it.meal.recipeId }
+                    }.toSet()
+                    repository.previewReviewedGroups(groups, savedIds + undoIds)
+                }
+            }
+        }
+
     fun mergeReviewedRecipes(keeperId: Long, duplicateIds: List<Long>, onResult: (RecipeMergeResult?, String?) -> Unit) =
         mergeReviewedGroups(mapOf(keeperId to duplicateIds), onResult)
 

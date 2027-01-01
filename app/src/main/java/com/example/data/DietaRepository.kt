@@ -51,6 +51,9 @@ class DietaRepository(private val dao: DietaDao) {
     suspend fun mergeDuplicateRecipe(duplicate: RecipeEntity, keeper: RecipeEntity) = dao.mergeDuplicateRecipe(duplicate, keeper)
     suspend fun mergeReviewedRecipes(keeperId: Long, ids: List<Long>, protectedIds: Set<Long>) =
         dao.mergeReviewedRecipes(keeperId, ids, protectedIds)
+    suspend fun previewReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>) =
+        dao.previewReviewedGroups(groups, protectedIds)
+
     suspend fun mergeReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>) =
         dao.mergeReviewedGroups(groups, protectedIds)
     suspend fun updateRecipe(recipe: RecipeEntity) = dao.updateRecipe(recipe)

@@ -1,6 +1,8 @@
 package com.example
 
 import androidx.compose.ui.test.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.data.RecipeEntity
 import com.example.ui.components.RecipeDuplicateReviewDialog
@@ -52,5 +54,37 @@ class RecipeDuplicateReviewUiTest {
         assertNull(merged)
         compose.onNodeWithTag("recipe_duplicate_bulk_confirm").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(mapOf(1L to listOf(2L), 3L to listOf(4L)), merged) }
+    }
+
+    @Test fun preflightDoesNotOfferBlockedCopiesForConfirmation() {
+        val dish = RecipeEntity(id = 1, title = "Ryż basmati", description = "",
+            ingredients = "Ryż — 80 g", instructions = "", calories = 130,
+            protein = 2, carbs = 25, fat = 1, category = "Obiad")
+        compose.setContent { MojaDietaAiTheme {
+            RecipeDuplicateReviewDialog(listOf(dish, dish.copy(id = 2)), emptyList(), {}, { _, _, _ -> error("blocked") },
+                onBulkMerge = { _, _ -> error("blocked") }, preview = { emptyMap() })
+        } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("recipe_duplicate_bulk").assertDoesNotExist()
+        compose.onNodeWithTag("recipe_duplicate_merge").assertIsNotEnabled()
+        compose.onNodeWithText("Gotowe do scalenia: 0.", substring = true).assertExists()
+    }
+
+    @Test fun sameNameVariantsOpenOneCardAndKeepExactPortionChoice() {
+        val dish = RecipeEntity(id = 1, title = "Ryż basmati", description = "",
+            ingredients = "Ryż — 100 g", instructions = "", calories = 346,
+            protein = 8, carbs = 75, fat = 1, category = "Przekąska")
+        val entries = listOf(dish, dish.copy(id = 2, calories = 242, protein = 6, carbs = 53, ingredients = "Ryż — 70 g"))
+        var chosen: Long? = null
+        compose.setContent { MojaDietaAiTheme {
+            var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            com.example.ui.components.RecipeVariantGroupCard(entries) { open = true }
+            if (open) com.example.ui.components.RecipeVariantChooser(entries, emptyList(), { open = false }, {},
+                { chosen = it.id; open = false })
+        } }
+        compose.onNodeWithTag("recipe_variant_open_Ryż basmati").performClick()
+        compose.onNodeWithTag("recipe_variant_list").performScrollToIndex(2)
+        compose.onNodeWithTag("recipe_variant_add_2").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(2L, chosen) }
     }
 }

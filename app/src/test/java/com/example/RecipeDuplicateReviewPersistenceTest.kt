@@ -146,4 +146,50 @@ class RecipeDuplicateReviewPersistenceTest {
             assertEquals(setOf(a, c, d, other), dao.getAllRecipes().first().map { it.id }.toSet())
         } finally { db.close() }
     }
+
+    @Test fun previewCountsOnlyCopiesThatCanActuallyBeMergedAndLeavesDatabaseIntact(): Unit = runBlocking {
+        val db = database()
+        try {
+            val dao = db.dietaDao()
+            val keeper = dao.saveImportedRecipe(QuickUseSupport.productRecipe(product),
+                listOf(ScannedProductMealSupport.ingredient(product, 100f, "g")))
+            val variantId = dao.saveImportedRecipe(ScannedProductMealSupport.recipe(product, 20f, "g"),
+                listOf(ScannedProductMealSupport.ingredient(product, 20f, "g")))
+            val protectedId = dao.saveImportedRecipe(ScannedProductMealSupport.recipe(product, 40f, "g"),
+                listOf(ScannedProductMealSupport.ingredient(product, 40f, "g")))
+            val legacy = dao.insertMealPlan(MealPlanEntity(dayOfWeek = "2026-12-29", mealType = "Przekąska",
+                recipeId = 0, recipeTitle = product.name, calories = 563))
+            val meal = dao.insertMealPlan(MealPlanEntity(dayOfWeek = "2026-12-30", mealType = "Przekąska",
+                recipeId = variantId, recipeTitle = product.name, calories = 113, isCompleted = true))
+            val requested = mapOf(keeper to listOf(variantId, protectedId))
+            val before = dao.recipesForPlanner()
+            val preview = dao.previewReviewedGroups(requested, setOf(protectedId))
+            assertEquals(mapOf(keeper to listOf(variantId)), preview)
+            assertEquals(before, dao.recipesForPlanner())
+            assertEquals(variantId, dao.mealById(meal)!!.recipeId)
+            assertEquals(RecipeMergeResult(1, 0), dao.mergeReviewedGroups(preview, setOf(protectedId)))
+            assertEquals(keeper, dao.mealById(meal)!!.recipeId)
+            assertEquals(.2f, dao.mealById(meal)!!.servings, .0001f)
+            assertEquals(0L, dao.mealById(legacy)!!.recipeId)
+            assertNotNull(dao.recipeById(protectedId))
+        } finally { db.close() }
+    }
+
+    @Test fun protectedAndEditedCopiesRemainButAppearAsOneBrowsableName(): Unit = runBlocking {
+        val db = database()
+        try {
+            val dao = db.dietaDao()
+            val rice = product.copy(name = "Ryż basmati", caloriesPer100g = 346f, proteinPer100g = 8f,
+                carbsPer100g = 75f, fatPer100g = 1f)
+            val keeper = dao.saveImportedRecipe(QuickUseSupport.productRecipe(rice),
+                listOf(ScannedProductMealSupport.ingredient(rice, 100f, "g")))
+            val variant = dao.saveImportedRecipe(ScannedProductMealSupport.recipe(rice, 70f, "g").copy(imageUrl = "other"),
+                listOf(ScannedProductMealSupport.ingredient(rice, 70f, "g")))
+            val requested = mapOf(keeper to listOf(variant))
+            assertEquals(mapOf(keeper to emptyList<Long>()), dao.previewReviewedGroups(requested, setOf(variant)))
+            val groups = RecipeDuplicateSupport.libraryGroups(dao.recipesForPlanner())
+            assertEquals(1, groups.size)
+            assertEquals(setOf(keeper, variant), groups.single().map { it.id }.toSet())
+        } finally { db.close() }
+    }
 }
