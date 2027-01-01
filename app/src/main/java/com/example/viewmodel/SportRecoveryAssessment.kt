@@ -78,7 +78,7 @@ object SportRecoveryAssessment {
             if (elevatedTodaySteps) append(" • dziś już ponad typową pełną dobę")
             append(". Dzisiejsze kroki poza średnią.")
         }
-        val training = rows.filter { it.kind in setOf(CompletedSportKind.STRENGTH, CompletedSportKind.RUN,
+        val training = rows.filter { it.strengthConfirmedForReadiness || it.kind in setOf(CompletedSportKind.STRENGTH, CompletedSportKind.RUN,
             CompletedSportKind.TREADMILL, CompletedSportKind.CYCLING, CompletedSportKind.CARDIO) }
         // CompletedSportFacts removes linked/local duplicates. Also union overlapping time spans
         // for the comparison rather than summing watch recordings of simultaneous activities.
@@ -112,7 +112,7 @@ object SportRecoveryAssessment {
         val trainingEvidence = "Siła i cardio: $recentMinutes min ($currentDays dni) w ostatnich 7 pełnych dniach" +
             " • poprzednie 7 dni: $previousMinutes min ($previousDays dni)" +
             (if (trainingElevated) " • więcej niż zwykle" else "") +
-            ". Czas zapisanych sesji, nie miara intensywności; brak zapisu nie oznacza odpoczynku."
+            ". Czas zapisanych sesji (także dodatkowych), nie miara intensywności; brak zapisu nie oznacza odpoczynku."
         return Movement(stepEvidence, elevatedRecentSteps || elevatedTodaySteps, comparable, trainingEvidence, trainingElevated,
             recentTrainingDays, trainingFresh)
     }
@@ -125,11 +125,36 @@ object SportRecoveryAssessment {
         val current = nights.firstOrNull { it.date == today.toString() }
         val recent = nights.filter { it.date >= today.minusDays(2).toString() }
         val sleep = current?.sleepMinutes
-        val rows = CompletedSportFacts.rows(data, workouts, today.minusDays(14), today, zone, now)
+        val rows = CompletedSportFacts.readinessRows(data, workouts, today.minusDays(14), today, zone, now)
         val movement = movement(data, rows, today, now, zone)
         val recentRows = rows.filter { it.date >= today.minusDays(3) }
         val activeDays = recentRows.filter { it.date < today }.map { it.date }.distinct().size
-        val strengthDays = recentRows.filter { it.date < today && it.kind == CompletedSportKind.STRENGTH }.map { it.date }.distinct().size
+        val previousRows = recentRows.filter { it.date < today }
+        val confirmedStrength = previousRows.filter { it.strengthConfirmedForReadiness }
+        val strengthDays = confirmedStrength.map { it.date }.distinct().size
+        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+        val weekStrengthDays = rows.filter { it.date in monday..today && it.strengthConfirmedForReadiness }
+            .map { it.date }.distinct().size
+        val uncertainStrength = previousRows.filter { it.strengthUncertainForReadiness }
+        val strengthDetail = (3L downTo 1L).map { offset -> today.minusDays(offset) }.joinToString("\n") { day ->
+                val confirmed = confirmedStrength.filter { it.date == day }
+                val uncertain = uncertainStrength.filter { it.date == day }
+                val recorded = previousRows.filter { it.date == day }
+                fun titles(facts: List<CompletedSportFact>) = facts
+                    .map { fact -> "${fact.title ?: "sesja"} (${fact.source ?: "zapis"})" }
+                    .distinct().let { names ->
+                        names.take(3).joinToString("; ") + if (names.size > 3) " +${names.size - 3}" else ""
+                    }
+                buildString {
+                    append("$day: ")
+                    if (confirmed.isNotEmpty()) append("siłowy – ${titles(confirmed)}")
+                    else append("brak potwierdzonego treningu siłowego")
+                    if (uncertain.isNotEmpty()) append(" • dodatkowa / niejednoznaczna sesja – ${titles(uncertain)}")
+                    val other = recorded.filterNot { it.strengthConfirmedForReadiness || it.strengthUncertainForReadiness }
+                    if (other.isNotEmpty()) append(" • inna aktywność – ${titles(other)}")
+                    if (recorded.isEmpty()) append(" • brak zapisów")
+                }
+            }
         val hard = hardDays(workouts, today.minusDays(2), today, now, zone)
         val sleepAverage = nights.takeIf { it.isNotEmpty() }?.mapNotNull { it.sleepMinutes }?.average()?.roundToInt()
         val sleepAverageText = sleepAverage?.let { " • średnio ${it / 60} h ${it % 60} min (${nights.size}/7 nocy)" +
@@ -144,7 +169,7 @@ object SportRecoveryAssessment {
         val activityEvidence = "Zapisane aktywne dni: $activeDays/3 (poprzednie dni)" +
             (if (hard > 0) " • wysiłek 8–10/10: $hard dni (ostatnie 3 dni)" else "") +
             (if (recentRows.any { it.date == today }) " • aktywność także dziś" else "") +
-            " • dni siłowe: $strengthDays. Brak zapisu nie oznacza odpoczynku."
+            " • potwierdzone dni treningu siłowego: $strengthDays/3 (poprzednie dni) • od poniedziałku: $weekStrengthDays. Brak zapisu nie oznacza odpoczynku.\n" + strengthDetail
         val readAt = listOfNotNull(data.healthUpdated, data.updated, nights.firstOrNull()?.readAt)
             .filter { it > 0L && it <= now.toEpochMilli() }.maxOrNull() ?: 0L
         val shortRecent = recent.count { it.sleepMinutes!! < 360L }
@@ -162,7 +187,7 @@ object SportRecoveryAssessment {
                 if (current?.sleepEstimated == true) " (szacunek)." else "."
             shortRecent >= 2 -> "Krótki sen: $shortRecent odczytane noce w ostatnich 3 dniach."
             hard >= 2 -> "Wysoki zapisany wysiłek w $hard dniach treningu."
-            strengthDays == 3 -> "Trening siłowy w każdym z 3 poprzednich dni."
+            strengthDays == 3 -> "Potwierdzono trening siłowy w każdym z 3 poprzednich dni."
             shorterThanUsual -> "Dwie lub więcej ostatnich nocy o co najmniej godzinę krótszych od Twojej poprzedniej średniej."
             else -> null
         }

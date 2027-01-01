@@ -159,4 +159,124 @@ class SportRecoveryAssessmentTest {
         assertTrue(r.stepsEvidence.contains("dziś już ponad typową pełną dobę"))
         assertTrue(r.cautionReason!!.contains("kroków"))
     }
+
+    private val jana = LocalDate.parse("2027-01-01")
+    private val janNow = Instant.parse("2027-01-01T09:54:00Z")
+    private fun janRecord(day: String, id: String, title: String, type: Int?, hour: Int = 10): SportSession {
+        val start = LocalDate.parse(day).atTime(hour, 0).toInstant(ZoneOffset.UTC)
+        return SportSession(id, title, start.toString(), start.plusSeconds(1800).toString(),
+            "Zegarek / Health Connect", activityType = type)
+    }
+    private fun janAssessment(data: SportsData, workouts: List<WorkoutSession> = emptyList()) =
+        SportRecoveryAssessment.estimate(data, jana, workouts, janNow, ZoneOffset.UTC)
+    private fun janSleep() = (0L..14L).map {
+        ActivityDay(jana.minusDays(it).toString(), steps = 8000L, sleepMinutes = 510L, readAt = janNow.toEpochMilli())
+    }
+
+    @Test fun januaryFirstCountsOnlyConfirmedDaysAndDistinguishesWholeWeekFromPreviousThreeDays() {
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val calisthenics = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS
+        val generic = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        val monday = janRecord("2026-12-28", "mon", "PUSH", strength)
+        val wednesday = janRecord("2026-12-30", "wed", "LEGS", strength)
+        val tuesday = janRecord("2026-12-29", "tue", "PULL — stretching", generic)
+        val thursdayCore = janRecord("2026-12-31", "thu", "Brzuch i tułów", calisthenics, 19)
+        val data = SportsData(history = listOf(monday, wednesday, wednesday.copy(id = "duplicate"), tuesday, thursdayCore),
+            daily = janSleep(), updated = janNow.toEpochMilli(),
+            plans = listOf(SportPlan("2026-12-28", "PUSH", false),
+                SportPlan("2026-12-30", "LEGS", false), SportPlan("2027-01-01", "PULL", false)))
+        val result = janAssessment(data)
+        assertEquals(3, result.activeDays)
+        assertEquals(SportRecoveryAssessment.Recommendation.NORMAL, result.recommendation)
+        assertTrue(result.activityEvidence.contains("potwierdzone dni treningu siłowego: 1/3"))
+        assertTrue(result.activityEvidence.contains("od poniedziałku: 2"))
+        assertTrue(result.activityEvidence.contains("2026-12-30: siłowy – LEGS (Zegarek / Health Connect)"))
+        assertTrue(result.activityEvidence.contains("2026-12-31: brak potwierdzonego treningu siłowego • dodatkowa / niejednoznaczna sesja – Brzuch i tułów"))
+        assertFalse(result.cautionReason.orEmpty().contains("każdym z 3"))
+        // Existing sport-history classification and persisted source records remain unchanged.
+        assertTrue(CompletedSportFacts.rows(data, emptyList(), jana.minusDays(3), jana, ZoneOffset.UTC, janNow)
+            .any { it.title == "Brzuch i tułów" && it.kind == CompletedSportKind.STRENGTH })
+        assertEquals(5, data.history.size)
+    }
+
+    @Test fun twoActualStrengthDaysPlusAccessoryCoreDoNotCauseFalseThirdStrengthDay() {
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val calisthenics = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS
+        val records = listOf(janRecord("2026-12-29", "one", "Trening siłowy", strength),
+            janRecord("2026-12-30", "two", "PULL — dom", strength),
+            janRecord("2026-12-31", "core", "Kalistenika", calisthenics))
+        val result = janAssessment(SportsData(history = records, daily = janSleep(), updated = janNow.toEpochMilli()))
+        assertEquals(3, result.activeDays)
+        assertTrue(result.activityEvidence.contains("potwierdzone dni treningu siłowego: 2/3"))
+        assertFalse(result.recommendation == SportRecoveryAssessment.Recommendation.REST)
+    }
+
+    @Test fun confirmedCoreWithResistanceAndTwoOtherStrengthDaysStillSupportRestWarning() {
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val records = listOf(janRecord("2026-12-29", "one", "PUSH", strength),
+            janRecord("2026-12-30", "two", "PULL", strength),
+            janRecord("2026-12-31", "core", "Brzuch i tułów", strength, 19))
+        val start = Instant.parse(records.last().start)
+        val local = WorkoutSession("local", "2026-12-31", "Brzuch i tułów", start.toEpochMilli(),
+            listOf(WorkoutEntry("Spięcia brzucha", 1, 12, 5.0, true)), start.plusSeconds(1800).toEpochMilli())
+        val data = SportsData(history = records, linkedWorkouts = mapOf("local" to "core"),
+            daily = janSleep(), updated = janNow.toEpochMilli())
+        val result = janAssessment(data, listOf(local))
+        assertEquals(SportRecoveryAssessment.Recommendation.REST, result.recommendation)
+        assertTrue(result.activityEvidence.contains("potwierdzone dni treningu siłowego: 3/3"))
+        assertTrue(result.activityEvidence.contains("ukończona sesja FITMango + Zegarek / Health Connect (połączone)"))
+        assertTrue(result.cautionReason.orEmpty().contains("każdym z 3"))
+    }
+
+    @Test fun savedSetAndUnfinishedPlanDoNotCreateAnotherCompletedStrengthDayAndLocalStartWins() {
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val start = Instant.parse("2026-12-30T19:00:00Z")
+        val local = WorkoutSession("local", "2026-12-29", "PULL", start.toEpochMilli(),
+            listOf(WorkoutEntry("Wiosłowanie", 1, 12, 10.0, true)), start.plusSeconds(1800).toEpochMilli())
+        val unfinished = local.copy(id = "active", date = "2026-12-31",
+            started = Instant.parse("2026-12-31T19:00:00Z").toEpochMilli(), ended = 0L)
+        val future = janRecord("2027-01-01", "future", "PUSH", strength, 15)
+        val data = SportsData(history = listOf(future),
+            sets = listOf(SportSet("set", "2026-12-31", "Spięcia brzucha", 12, 0.0,
+                Instant.parse("2026-12-31T19:00:00Z").toEpochMilli())),
+            plans = listOf(SportPlan("2026-12-31", "PULL", false, sessionId = "plan")),
+            daily = janSleep(), updated = janNow.toEpochMilli())
+        val result = janAssessment(data, listOf(local, unfinished))
+        assertTrue(result.activityEvidence.contains("potwierdzone dni treningu siłowego: 1/3"))
+        assertTrue(result.activityEvidence.contains("2026-12-29: brak potwierdzonego treningu siłowego"))
+        assertTrue(result.activityEvidence.contains("2026-12-30: siłowy – PULL (ukończona sesja FITMango (data planu: 2026-12-29))"))
+        assertTrue(result.activityEvidence.contains("2026-12-31: brak potwierdzonego treningu siłowego • brak zapisów"))
+    }
+
+    @Test fun splitAndStrengthWordsInAccessoryTitlesDoNotConfirmAnotherStrengthDay() {
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val generic = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        val confirmed = listOf(janRecord("2026-12-29", "one", "PUSH — dom", strength),
+            janRecord("2026-12-30", "two", "PULL — siłownia", generic))
+        val accessoryTitles = listOf("PULL — stretching", "LEGS — cardio",
+            "Brzuch po treningu siłowym", "Cardio after strength training")
+        for (title in accessoryTitles) {
+            for (type in listOf(generic, strength)) {
+                val accessory = janRecord("2026-12-31", "three", title, type)
+                val r = janAssessment(SportsData(history = confirmed + accessory, daily = janSleep(),
+                    updated = janNow.toEpochMilli()))
+                assertTrue(title, r.activityEvidence.contains("potwierdzone dni treningu siłowego: 2/3"))
+                assertTrue(title, r.activityEvidence.contains("dodatkowa / niejednoznaczna sesja – $title"))
+                assertFalse(title, r.recommendation == SportRecoveryAssessment.Recommendation.REST)
+            }
+        }
+        val trueCore = janRecord("2026-12-31", "core", "Trening siłowy — brzuch", strength)
+        val r = janAssessment(SportsData(history = confirmed + trueCore, daily = janSleep(),
+            updated = janNow.toEpochMilli()))
+        assertTrue(r.activityEvidence.contains("potwierdzone dni treningu siłowego: 3/3"))
+        assertEquals(SportRecoveryAssessment.Recommendation.REST, r.recommendation)
+
+        // Metadata is opted in for readiness; the history projection retains its
+        // prior data-class equality, title, date and duration semantics.
+        val watch = confirmed.first()
+        val defaultRow = CompletedSportFacts.rows(SportsData(history = listOf(watch)), emptyList(),
+            jana.minusDays(3), jana, ZoneOffset.UTC, janNow).single()
+        assertEquals(CompletedSportFact(LocalDate.parse("2026-12-29"), CompletedSportKind.STRENGTH,
+            30L, null, Instant.parse(watch.start).toEpochMilli(), watch.title), defaultRow)
+    }
 }

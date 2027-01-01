@@ -81,4 +81,30 @@ class SportGentleGuidanceUiTest {
         compose.onNodeWithTag("save_recovery").assertDoesNotExist()
         compose.onNodeWithText("Dodaj / popraw samopoczucie +").assertDoesNotExist()
     }
+
+    @Test fun readinessDetailsSeparateConfirmedStrengthFromSupplementaryWatchActivity() {
+        val today = LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val strength = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        val calisthenics = androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS
+        fun watch(days: Long, title: String, type: Int): SportSession {
+            val start = today.minusDays(days).atTime(10, 0).atZone(zone).toInstant()
+            return SportSession("id-$days", title, start.toString(), start.plusSeconds(1800).toString(),
+                "Zegarek", activityType = type)
+        }
+        val data = SportsData(history = listOf(watch(3, "PUSH", strength), watch(2, "LEGS", strength),
+            watch(1, "Brzuch i tułów", calisthenics)),
+            daily = listOf(ActivityDay(today.toString(), sleepMinutes = 510, readAt = System.currentTimeMillis())),
+            updated = System.currentTimeMillis())
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) { RecoveryCard(data, today) }
+        } }
+        compose.onNodeWithTag("readiness_recommendation").assertTextEquals("Ograniczone dane")
+        compose.onNodeWithTag("readiness_details").performScrollTo().performClick()
+        compose.onNodeWithText("potwierdzone dni treningu siłowego: 2/3", substring = true).assertExists()
+        compose.onNodeWithText("dodatkowa / niejednoznaczna sesja – Brzuch i tułów (Zegarek)", substring = true).assertExists()
+        compose.onNodeWithText("Potwierdzono trening siłowy w każdym z 3 poprzednich dni.", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("readiness_details").performScrollTo().performClick()
+        compose.onNodeWithText("potwierdzone dni treningu siłowego: 2/3", substring = true).assertDoesNotExist()
+    }
 }

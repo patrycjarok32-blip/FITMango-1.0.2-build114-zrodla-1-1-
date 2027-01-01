@@ -59,6 +59,7 @@ class MangoNightNarrationUiTest {
                 } }
             }
             compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_source_OFFLINE").performScrollTo().performClick()
             assertTrue(starts.isEmpty())
             compose.onNodeWithTag("mango_goodnight").performScrollTo().performClick()
             compose.onNodeWithTag("mango_night_screen").assertExists()
@@ -106,6 +107,7 @@ class MangoNightNarrationUiTest {
             }
         } }
         compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_relax_source_OFFLINE").performScrollTo().performClick()
         compose.onNodeWithText("Po polsku • 20 sesji").performScrollTo().assertExists()
         compose.onNodeWithTag("mango_narration_expand").performScrollTo().performClick()
         compose.onNodeWithTag("mango_narration_category_MIND").performScrollTo().performClick()

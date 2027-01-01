@@ -43,6 +43,7 @@ class MangoSleepUiTest {
         } }
         compose.onNodeWithTag("mango_sleep_night").assertDoesNotExist()
         compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+        compose.onNodeWithTag("mango_relax_source_OFFLINE").performScrollTo().performClick()
         compose.onNodeWithTag("mango_sleep_night").assertExists()
         compose.onNodeWithTag("mango_sleep_settings").performScrollTo().performClick()
         compose.onNodeWithTag("mango_sleep_bed").performScrollTo().performTextReplacement("00:20")
@@ -88,6 +89,7 @@ class MangoSleepUiTest {
                 } }
             }
             compose.onNodeWithTag("mango_sleep_expand").performScrollTo().performClick()
+            compose.onNodeWithTag("mango_relax_source_OFFLINE").performScrollTo().performClick()
             compose.onNodeWithTag("mango_relax_scene_RAIN").performScrollTo().assertExists()
             compose.onNodeWithTag("mango_relax_scene_DEEP").assertDoesNotExist()
             compose.onNodeWithTag("mango_relax_more_scenes").performScrollTo().performClick()

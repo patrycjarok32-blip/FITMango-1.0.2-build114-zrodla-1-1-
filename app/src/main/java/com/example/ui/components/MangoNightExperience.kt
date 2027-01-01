@@ -101,7 +101,7 @@ internal fun MangoNarrationLibrary(ambientBusy: Boolean, silentGuideBusy: Boolea
     val visible = if (showAllInCategory) options else options.take(3).let { if (chosen in it) it else it.take(2) + chosen }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Relaks prowadzony i opowieści", style = MaterialTheme.typography.titleMedium)
+            Text("Narracje offline • głos telefonu (TTS)", style = MaterialTheme.typography.titleMedium)
             Text(if (active != null) "Narracja • ${active?.narration?.title.orEmpty()}" else "Po polsku • ${MangoNarration.entries.size} sesji",
                 style = MaterialTheme.typography.bodySmall)
         }
