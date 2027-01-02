@@ -2988,6 +2988,26 @@ class DietaViewModel internal constructor(
             }
         }
 
+    fun keepReviewedRecipeVersion(keeperId: Long, reviewedIds: List<Long>, onResult: (Int?, String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val hidden = recipeEditMutex.withLock { repository.keepReviewedRecipeVersion(keeperId, reviewedIds) }
+                onResult(hidden, null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onResult(null, e.message ?: "Nie udało się zapisać wyboru.") }
+        }
+    }
+
+    fun restoreHiddenRecipeVersion(id: Long, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                recipeEditMutex.withLock { repository.restoreHiddenRecipeVersion(id) }
+                onResult(null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { onResult("Nie udało się przywrócić wersji.") }
+        }
+    }
+
     fun mergeReviewedRecipes(keeperId: Long, duplicateIds: List<Long>, onResult: (RecipeMergeResult?, String?) -> Unit) =
         mergeReviewedGroups(mapOf(keeperId to duplicateIds), onResult)
 

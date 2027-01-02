@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -17,7 +18,9 @@ data class RecipeEntity(
     val category: String, // Breakfast, Lunch, Dinner, Snack
     val isFavorite: Boolean = false,
     val source: String = "App", // App, URL, Instagram, PDF, Cookidoo
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    // Library preference only; the recipe and its historical references stay intact.
+    @ColumnInfo(defaultValue = "0") val variantHidden: Boolean = false
 )
 
 @Entity(tableName = "recipe_ingredients")

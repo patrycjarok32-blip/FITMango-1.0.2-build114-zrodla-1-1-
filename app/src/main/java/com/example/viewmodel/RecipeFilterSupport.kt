@@ -42,7 +42,7 @@ object RecipeFilterSupport {
 
     fun matches(recipe: RecipeEntity, query: String, category: String, preparation: String,
         minutes: Int?, noCook: Boolean, work: Boolean, favoritesOnly: Boolean = false): Boolean {
-        if (favoritesOnly && !recipe.isFavorite || !RecipeCategories.matches(recipe.category, category)) return false
+        if (recipe.variantHidden || favoritesOnly && !recipe.isFavorite || !RecipeCategories.matches(recipe.category, category)) return false
         val timeMatches = when (preparation) {
             "Do 15 minut" -> minutes != null && minutes <= 15
             "Do 30 minut" -> minutes != null && minutes <= 30
@@ -114,7 +114,7 @@ object RecipeFilterSupport {
         val selected = if (category == "Wszystkie") null else RecipeCategories.canonical(category)
         return index.filter { entry ->
             context.ensureActive()
-            (selected == null || selected in entry.categories) &&
+            !entry.recipe.variantHidden && (selected == null || selected in entry.categories) &&
                 (when (preparation) {
                     "Do 15 minut" -> entry.minutes != null && entry.minutes <= 15
                     "Do 30 minut" -> entry.minutes != null && entry.minutes <= 30
@@ -132,7 +132,7 @@ object RecipeFilterSupport {
         val words = smart.words
         val selected = if (category == "Wszystkie") smart.category else RecipeCategories.canonical(category)
         return index.asSequence().filter { entry ->
-            (source == RecipeLibrarySource.ALL || entry.source == source) &&
+            !entry.recipe.variantHidden && (source == RecipeLibrarySource.ALL || entry.source == source) &&
                 (!favoritesOnly || entry.recipe.isFavorite) && (selected == null || selected in entry.categories) &&
                 (when (preparation) {
                     "Do 15 minut" -> entry.minutes != null && entry.minutes <= 15

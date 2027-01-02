@@ -62,7 +62,7 @@ object LocalFourMealPlanner {
             }.sortedBy { PLAN_SLOTS.indexOf(mealSlot(it)) }
 
     fun planningSlots(recipes: List<RecipeEntity>): List<String> {
-        val tagged = recipes.asSequence().filter { it.source != QuickUseSupport.PRODUCT_SOURCE }
+        val tagged = recipes.asSequence().filter { !it.variantHidden && it.source != QuickUseSupport.PRODUCT_SOURCE }
             .map { it.category }.distinct().mapNotNull(::primarySlot).toSet()
         if ("Przekąska" !in tagged) return SLOTS
         return PLAN_SLOTS.filter { it != "II śniadanie" || it in tagged }
@@ -79,7 +79,7 @@ object LocalFourMealPlanner {
         val categories = mutableMapOf<String, String?>()
         for (recipe in recipes) {
             checkActive()
-            if (recipe.id <= 0L || recipe.title.isBlank() || recipe.calories <= 0) continue
+            if (recipe.variantHidden || recipe.id <= 0L || recipe.title.isBlank() || recipe.calories <= 0) continue
             val slot = if (recipe.category in categories) categories[recipe.category]
                 else primarySlot(recipe.category).also { categories[recipe.category] = it }
             if (slot != null && isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty()))
@@ -162,7 +162,7 @@ object LocalFourMealPlanner {
         val canonicalTitles = mutableMapOf<Long, String>()
         for (recipe in recipes) {
             checkActive()
-            if (recipe.id <= 0 || recipe.title.isBlank()) continue
+            if (recipe.variantHidden || recipe.id <= 0 || recipe.title.isBlank()) continue
             val categories = memo.getOrPut(recipe.category) { recipeSlots(recipe.category) }
             val matches = categories.filter { it in wanted }
             if (matches.isEmpty() || !isDish(recipe, ingredientsByRecipe[recipe.id].orEmpty())) continue
@@ -303,7 +303,7 @@ object LocalFourMealPlanner {
         // an unpriced library must not consume the time needed to pick a valid plan.
         val available = (recipes.asSequence().filter { it.calories > 0 } +
             recipes.asSequence().filter { it.calories <= 0 })
-            .filter { it.id > 0L && it.title.isNotBlank() }
+            .filter { !it.variantHidden && it.id > 0L && it.title.isNotBlank() }
             .mapNotNull { recipe ->
                 checkActive()
                 val categories = categoryCache.getOrPut(recipe.category) { recipeSlots(recipe.category) }
@@ -486,7 +486,7 @@ object LocalFourMealPlanner {
         val candidates = wanted.associateWith { mutableListOf<RecipeEntity>() }
         for (recipe in recipes) {
             checkActive()
-            if (recipe.id <= 0 || recipe.calories <= 0 || recipeMacros(recipe, 1f) == null) continue
+            if (recipe.variantHidden || recipe.id <= 0 || recipe.calories <= 0 || recipeMacros(recipe, 1f) == null) continue
             val slot = if (recipe.category in cache) cache[recipe.category] else primarySlot(recipe.category)
                 .also { cache[recipe.category] = it }
             if (slot != null && slot in wanted && isDish(recipe, structured[recipe.id].orEmpty())) candidates[slot]?.add(recipe)

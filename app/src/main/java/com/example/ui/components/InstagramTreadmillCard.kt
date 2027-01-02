@@ -330,13 +330,13 @@ internal fun ImportedTreadmillTimer(plan: SportPlan) {
             if (other != null) {
                 Text("Inny licznik bieżni jest aktywny. Zakończ go przed rozpoczęciem nowego.")
             } else {
-                OutlinedButton(onClick = { expanded = !expanded }, enabled = own == null) {
-                    Text(if (expanded || own != null) "Licznik schematu" else "Pokaż licznik i limity")
+                if (own == null) OutlinedButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Zwiń licznik i limity" else "Pokaż licznik i limity")
                 }
                 if (expanded || own != null) {
-                    Text("Ustawienia są prowadzeniem orientacyjnym, nie pomiarem ani automatycznym sterowaniem. Zacznij spokojnie, zwolnij lub przerwij, jeśli czujesz dyskomfort.",
-                        style = MaterialTheme.typography.bodySmall)
                     if (own == null) {
+                        Text("Ustawienia są prowadzeniem orientacyjnym, nie pomiarem ani automatycznym sterowaniem. Zacznij spokojnie, zwolnij lub przerwij, jeśli czujesz dyskomfort.",
+                            style = MaterialTheme.typography.bodySmall)
                         Text("Maksymalne nachylenie: $incline%")
                         Slider(incline.toFloat(), { incline = it.toInt() }, valueRange = 0f..12f, steps = 11,
                             modifier = Modifier.testTag("imported_treadmill_cap"))

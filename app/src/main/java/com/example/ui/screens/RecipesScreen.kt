@@ -122,6 +122,9 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     var renameError by remember { mutableStateOf<String?>(null) }
     var deleteRecipeTarget by remember { mutableStateOf<RecipeEntity?>(null) }
     var showDuplicateConfirmation by remember { mutableStateOf(false) }
+    var showHiddenVersions by remember { mutableStateOf(false) }
+    val hiddenVersions = remember(recipes) { recipes.filter { it.variantHidden } }
+    val activeRecipes = remember(recipes) { recipes.filterNot { it.variantHidden } }
     var ingredientEditTarget by remember { mutableStateOf<Pair<RecipeEntity, com.example.viewmodel.PlannedMealIngredient>?>(null) }
     var ingredientDeleteTarget by remember { mutableStateOf<Pair<RecipeEntity, com.example.viewmodel.PlannedMealIngredient>?>(null) }
     var ingredientQuantity by remember { mutableStateOf("") }
@@ -231,7 +234,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         com.example.viewmodel.RecipeDuplicateSupport.libraryGroups(filteredRecipes)
     }
     var variantIds by remember { mutableStateOf<List<Long>>(emptyList()) }
-    val visibleVariants = remember(variantIds, recipes) { recipes.filter { it.id in variantIds } }
+    val visibleVariants = remember(variantIds, recipes) { recipes.filter { !it.variantHidden && it.id in variantIds } }
 
     Scaffold(
         topBar = {
@@ -344,7 +347,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                 item {
                     AssistChip(
                         onClick = { showDuplicateConfirmation = true },
-                        label = { Text("Usuń duplikaty") },
+                        label = { Text("Przegląd duplikatów") },
                         modifier = Modifier.testTag("recipes_duplicate_tool")
                     )
                 }
@@ -362,6 +365,8 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
                     )
                 }
             }
+            if (showRecipeTools && hiddenVersions.isNotEmpty()) TextButton(onClick = { showHiddenVersions = true },
+                modifier = Modifier.fillMaxWidth().testTag("recipe_hidden_versions_tool")) { Text("Ukryte wersje (${hiddenVersions.size}) · Przywróć") }
             ImportSavedFeedback(savedAnimationEvent)
             photoProgress?.let { Text(it, color = GoldAccent, fontSize = 11.sp); ImportProgress() }
             photoResult?.let { Text(it, color = GoldAccent, fontSize = 11.sp) }
@@ -456,7 +461,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
     }
     if (showLunchRoulette) {
         MangoLunchRouletteDialog(
-            recipes = recipes,
+            recipes = activeRecipes,
             preparationMinutes = viewModel.usability::minutes,
             onDismiss = { showLunchRoulette = false },
             onOpenRecipe = { chosen ->
@@ -477,7 +482,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         )
     }
     if (showFridgeDialog) {
-        FridgeRecipesDialog(recipes = recipes, contents = fridgeContents,
+        FridgeRecipesDialog(recipes = activeRecipes, contents = fridgeContents,
             onContentsChange = { fridgeContents = it }, onDismiss = { showFridgeDialog = false },
             onRecipeClick = { selectedRecipe = it; showFridgeDialog = false })
     }
@@ -1262,7 +1267,7 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         title = { Text("Wybierz potrawę") },
         text = {
             LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                items(recipes, key = { it.id }) { recipe ->
+                items(activeRecipes, key = { it.id }) { recipe ->
                     TextButton(onClick = {
                         showPhotoRecipePicker = false
                         photoRecipe = recipe
@@ -1277,8 +1282,11 @@ fun RecipesScreen(viewModel: DietaViewModel, onNavigateHome: () -> Unit = {}, op
         recipes, calorieIngredients, onDismiss = { showDuplicateConfirmation = false },
         onMerge = { keeper, ids, callback -> viewModel.mergeReviewedRecipes(keeper, ids, callback) },
         onBulkMerge = { groups, callback -> viewModel.mergeReviewedGroups(groups, callback) },
-        preview = viewModel::previewRecipeMerges
+        preview = viewModel::previewRecipeMerges,
+        onKeepVersion = viewModel::keepReviewedRecipeVersion
     )
+    if (showHiddenVersions) HiddenRecipeVariantsDialog(hiddenVersions, calorieIngredients,
+        onDismiss = { showHiddenVersions = false }, onRestore = viewModel::restoreHiddenRecipeVersion)
     renameRecipeTarget?.let { recipe ->
         AlertDialog(onDismissRequest = { renameRecipeTarget = null }, title = { Text("Zmień nazwę potrawy") },
             text = { Column { OutlinedTextField(value = recipeNameInput, onValueChange = { recipeNameInput = it },

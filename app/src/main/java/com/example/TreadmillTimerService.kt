@@ -64,13 +64,15 @@ class TreadmillTimerService : Service() {
     private val notifications get() = getSystemService(NotificationManager::class.java)
     private var lastKey: Triple<String, String, Long>? = null
     private var pausedSince: Long? = null
+    private var warnedBoundary: Pair<String, Long>? = null
     private val tick = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
             TreadmillTimer.finishIfElapsed(now)
             val session = TreadmillTimer.session
-            val stage = session?.let { it.plan.stageAt(it.elapsed(now)) }
-            if (session == null || stage == null) {
+            val step = session?.let { it.plan.stepAt(it.elapsed(now)) }
+            val stage = step?.stage
+            if (session == null || step == null || stage == null) {
                 close()
                 return
             }
@@ -92,8 +94,22 @@ class TreadmillTimerService : Service() {
                     return
                 }
                 lastKey = key
-                if (!session.running || previous?.first != session.workoutId) notifications.cancel(STAGE_CHANGE_ID)
-                if (session.running && changedStage) showStageChange(stage)
+                if (!session.running || previous?.first != session.workoutId) {
+                    notifications.cancel(STAGE_CHANGE_ID)
+                    notifications.cancel(STAGE_ADVANCE_ID)
+                }
+                if (session.running && changedStage) {
+                    notifications.cancel(STAGE_ADVANCE_ID)
+                    val boundary = step.endsAt - stage.minutes * 60_000L
+                    showStageChange(stage, silent = warnedBoundary == (session.workoutId to boundary))
+                }
+            }
+            val next = step.next
+            val remaining = step.endsAt - session.elapsed(now)
+            val warningKey = session.workoutId to step.endsAt
+            if (session.running && next != null && next.settings != stage.settings &&
+                remaining in 1L..5_000L && warnedBoundary != warningKey) {
+                if (showAdvanceWarning(next, remaining)) warnedBoundary = warningKey
             }
             handler.postDelayed(this, 500L)
         }
@@ -113,6 +129,7 @@ class TreadmillTimerService : Service() {
 
     private fun close() {
         notifications.cancel(STAGE_CHANGE_ID)
+        notifications.cancel(STAGE_ADVANCE_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -120,6 +137,7 @@ class TreadmillTimerService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         notifications.cancel(STAGE_CHANGE_ID)
+        notifications.cancel(STAGE_ADVANCE_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -158,7 +176,7 @@ class TreadmillTimerService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun showStageChange(stage: PostStrengthTreadmill.Stage) {
+    private fun showStageChange(stage: PostStrengthTreadmill.Stage, silent: Boolean = false) {
         val alert = NotificationCompat.Builder(this, STAGE_CHANGE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Bieżnia: zmiana ustawień • ${stage.name}")
@@ -167,10 +185,26 @@ class TreadmillTimerService : Service() {
             .setContentIntent(openTimer())
             .setAutoCancel(true)
             .setTimeoutAfter(PostStrengthTreadmill.changeNoticeMillis)
+            .apply { if (silent) setSilent(true) }
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         // Notification permission or the channel may be changed while the timer runs.
         runCatching { notifications.notify(STAGE_CHANGE_ID, alert) }
+    }
+
+    private fun showAdvanceWarning(next: PostStrengthTreadmill.Stage, remaining: Long): Boolean {
+        if (notifications.getNotificationChannel(STAGE_CHANGE_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val seconds = (remaining + 999L) / 1000L
+        val alert = NotificationCompat.Builder(this, STAGE_CHANGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Za ${seconds} s · następny etap bieżni")
+            .setContentText(next.settings)
+            .setContentIntent(openTimer())
+            .setTimeoutAfter(remaining)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        return runCatching { notifications.notify(STAGE_ADVANCE_ID, alert) }.isSuccess
     }
 
     internal companion object {
@@ -179,6 +213,7 @@ class TreadmillTimerService : Service() {
         private const val NOTIFICATION_ID = 20470
         private const val STAGE_CHANGE_CHANNEL_ID = "treadmill_stage_changes"
         internal const val STAGE_CHANGE_ID = 20471
+        internal const val STAGE_ADVANCE_ID = 20472
 
         fun showIfAllowed(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(

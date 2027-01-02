@@ -22,11 +22,13 @@ internal fun RecipeDuplicateReviewDialog(
     onDismiss: () -> Unit,
     onMerge: (Long, List<Long>, (RecipeMergeResult?, String?) -> Unit) -> Unit,
     onBulkMerge: ((Map<Long, List<Long>>, (RecipeMergeResult?, String?) -> Unit) -> Unit)? = null,
-    preview: (suspend (Map<Long, List<Long>>) -> Map<Long, List<Long>>)? = null
+    preview: (suspend (Map<Long, List<Long>>) -> Map<Long, List<Long>>)? = null,
+    onKeepVersion: ((Long, List<Long>, (Int?, String?) -> Unit) -> Unit)? = null
 ) {
     val groups = remember(recipes) { RecipeDuplicateSupport.groups(recipes) }
     val rows = remember(ingredients) { ingredients.groupBy { it.recipeId } }
     var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(groups.size) { index = index.coerceIn(0, (groups.size - 1).coerceAtLeast(0)) }
     val group = groups.getOrNull(index.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))
     var keeperId by remember(group?.map { it.id }) { mutableLongStateOf(group?.firstOrNull()?.id ?: 0L) }
     val keeper = group?.firstOrNull { it.id == keeperId }
@@ -80,6 +82,7 @@ internal fun RecipeDuplicateReviewDialog(
             Column(Modifier.verticalScroll(rememberScrollState()).testTag("recipe_duplicate_review"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Grupy o tej samej nazwie: ${groups.size}. Wybierz kartę, którą chcesz zachować. Różne porcje łączymy tylko wtedy, gdy da się zachować ilość, kalorie i makro posiłków.")
+                if (onKeepVersion != null) Text("Możesz zapisać wybór nawet bez bezpiecznego scalenia. Inne wersje zostaną ukryte w bibliotece, ale nie usunięte.")
                 if (checking) Text("Sprawdzam historię, porcje i zapisane zestawy…")
                 if (checkFailed) TextButton(onClick = { revision++ }) { Text("Ponów sprawdzanie") }
                 if (!checking && !checkFailed && preview != null) {
@@ -136,6 +139,15 @@ internal fun RecipeDuplicateReviewDialog(
                         }
                         HorizontalDivider()
                     }
+                    if (onKeepVersion != null) {
+                        Text("Ukrywanie nie zmienia dawnych posiłków, zdjęć, makro ani zapisanych zestawów.",
+                            style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(enabled = !working && keeper != null && selected.isNotEmpty(),
+                            onClick = { working = true; onMerge(keeperId, selected.toList(), onFinished) },
+                            modifier = Modifier.fillMaxWidth().testTag("recipe_duplicate_merge")) {
+                            Text("Scal bezpieczne kopie (${selected.size})")
+                        }
+                    }
                     Text("Zdjęcie wybranej karty pozostanie, a ulubione zostaną zachowane. Posiłki i historia, których nie można bezpiecznie przeliczyć, nie zostaną usunięte. Zapisane zestawy i aktywne cofanie zmian są chronione.",
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -143,7 +155,15 @@ internal fun RecipeDuplicateReviewDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !working && keeper != null && selected.isNotEmpty(),
+            if (onKeepVersion != null) {
+                TextButton(enabled = !working && keeper != null, onClick = {
+                    working = true
+                    onKeepVersion(keeperId, group.orEmpty().map { it.id }) { count, error ->
+                        working = false
+                        result = error ?: "Zapisano wybór. Ukryto ${count ?: 0} wersji. Przywrócisz je w Narzędzia → Ukryte wersje."
+                    }
+                }, modifier = Modifier.testTag("recipe_duplicate_keep_version")) { Text("Zachowaj wybraną wersję") }
+            } else TextButton(enabled = !working && keeper != null && selected.isNotEmpty(),
                 onClick = {
                     working = true
                     onMerge(keeperId, selected.toList(), onFinished)

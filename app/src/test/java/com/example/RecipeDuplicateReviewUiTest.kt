@@ -87,4 +87,46 @@ class RecipeDuplicateReviewUiTest {
         compose.onNodeWithTag("recipe_variant_add_2").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(2L, chosen) }
     }
+
+    @Test fun blockedMergeStillAllowsPermanentKeeperChoice() {
+        val row = RecipeEntity(id = 1, title = "Anabolic Whey Matrix", description = "Porcje: 1",
+            ingredients = "Odżywka — 100 g", instructions = "", calories = 380,
+            protein = 79, carbs = 16, fat = 1, category = "Przekąska")
+        var retained = listOf(row, row.copy(id = 2, ingredients = "Odżywka — 25 g", calories = 95))
+        var chosen: Long? = null
+        compose.setContent { MojaDietaAiTheme {
+            var entries by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(retained) }
+            RecipeDuplicateReviewDialog(entries, emptyList(), {}, { _, _, _ -> error("unsafe merge") },
+                preview = { emptyMap() }, onKeepVersion = { keeper, ids, result ->
+                    chosen = keeper
+                    assertEquals(setOf(1L, 2L), ids.toSet())
+                    retained = entries.map { it.copy(variantHidden = it.id != keeper) }
+                    entries = retained
+                    result(1, null)
+                })
+        } }
+        compose.onNodeWithTag("recipe_duplicate_keeper_2").performScrollTo().performClick()
+        compose.onNodeWithTag("recipe_duplicate_merge").assertIsNotEnabled()
+        compose.onNodeWithTag("recipe_duplicate_keep_version").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(2L, chosen)
+            assertTrue(retained.single { it.id == 1L }.variantHidden)
+        }
+        compose.onNodeWithText("Brak powtarzających się nazw.").assertExists()
+        compose.onNodeWithText("Zapisano wybór.", substring = true).assertExists()
+    }
+
+    @Test fun hiddenVersionsCanBeRestoredWithoutMerging() {
+        val row = RecipeEntity(id = 1, title = "Ryż basmati", description = "", ingredients = "Ryż — 100 g",
+            instructions = "", calories = 346, protein = 8, carbs = 75, fat = 1, category = "Obiad", variantHidden = true)
+        var chosen: Long? = null
+        compose.setContent { MojaDietaAiTheme {
+            var hidden by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(listOf(row)) }
+            com.example.ui.components.HiddenRecipeVariantsDialog(hidden, emptyList(), {},
+                onRestore = { id, result -> chosen = id; hidden = emptyList(); result(null) })
+        } }
+        compose.onNodeWithTag("recipe_hidden_restore_1").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1L, chosen) }
+        compose.onNodeWithText("Brak ukrytych wersji.").assertExists()
+    }
 }

@@ -116,6 +116,30 @@ class InstagramTreadmillUiTest {
         assertNull(TreadmillTimer.session)
     }
 
+    @Test fun importedWalkFullscreenUsesTheSamePausedTimerAndReturnsWithoutEnding() {
+        val scheme = requireNotNull(InstagramTreadmillImport.scheme(InstagramTreadmillImport.parse(text), 30, ""))
+        val plan = SportPlan("2027-01-01", "Bieżnia", false, category = "Cardio",
+            description = scheme.description, targetMinutes = 30, sessionId = "fullscreen-test")
+        val id = "reel-scheme:fullscreen-test"
+        val now = android.os.SystemClock.elapsedRealtime()
+        TreadmillTimer.toggle(id, scheme.timerPlan(3, 4.5), now)
+        TreadmillTimer.toggle(id, scheme.timerPlan(3, 4.5), now + 310_000L)
+        try {
+            compose.setContent { MojaDietaAiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { ImportedTreadmillTimer(plan) }
+            } }
+            compose.onNodeWithTag("treadmill_now_incline").assertTextEquals("3%")
+            compose.onNodeWithTag("treadmill_fullscreen").performScrollTo().performClick()
+            compose.onNodeWithTag("treadmill_exit_fullscreen").assertExists().performClick()
+            compose.onNodeWithTag("treadmill_now_incline").assertTextEquals("3%")
+            compose.runOnIdle {
+                assertEquals(id, TreadmillTimer.session?.workoutId)
+                assertEquals(310_000L, TreadmillTimer.session?.accumulated)
+                assertFalse(requireNotNull(TreadmillTimer.session).running)
+            }
+        } finally { compose.runOnIdle { TreadmillTimer.end(id) } }
+    }
+
     @Test fun linkOnlyFetchesCaptionAndRequiresReviewBeforeSave() {
         var requested: String? = null
         var saved: InstagramWorkoutImport.Draft? = null

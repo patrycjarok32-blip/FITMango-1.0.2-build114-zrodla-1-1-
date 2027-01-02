@@ -62,6 +62,37 @@ class TreadmillTimerServiceTest {
         }
     }
 
+    @Test fun advanceAlertShowsNextCappedSettingsOnlyOnceThenClears() {
+        val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.UPPER, 4).withInclineLimit(2)
+        val controller = Robolectric.buildService(TreadmillTimerService::class.java).create()
+        val service = controller.get()
+        val manager = service.getSystemService(NotificationManager::class.java)
+        val advance = TreadmillTimerService.STAGE_ADVANCE_ID
+        val looper = shadowOf(Looper.getMainLooper())
+        fun warning() = shadowOf(manager).getNotification(advance)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            TreadmillTimer.toggle("advance-test", plan, SystemClock.elapsedRealtime())
+            service.onStartCommand(null, 0, 1)
+            looper.idleFor(234, TimeUnit.SECONDS)
+            assertNull(warning())
+            looper.idleFor(2, TimeUnit.SECONDS)
+            val alert = requireNotNull(warning())
+            assertEquals(plan.stages[1].settings, alert.extras.getCharSequence(Notification.EXTRA_TEXT))
+            manager.cancel(advance)
+            looper.idleFor(1, TimeUnit.SECONDS)
+            assertNull(warning())
+            looper.idleFor(3, TimeUnit.SECONDS)
+            assertNull(warning())
+            TreadmillTimer.end("advance-test")
+            looper.idleFor(1, TimeUnit.SECONDS)
+            assertNull(warning())
+        } finally {
+            TreadmillTimer.end("advance-test")
+            controller.destroy()
+        }
+    }
+
     @Test fun ongoingNotificationShowsStageThenPauseAndIsRemovedOnEnd() {
         val plan = PostStrengthTreadmill.suggest(PostStrengthTreadmill.Focus.LOWER_OR_FULL, 8)
         val controller = Robolectric.buildService(TreadmillTimerService::class.java).create()

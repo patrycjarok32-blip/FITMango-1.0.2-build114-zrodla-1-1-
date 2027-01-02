@@ -9,6 +9,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
 import java.util.Locale
+import java.text.Normalizer
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -27,6 +28,10 @@ internal object InstagramWorkoutVideo {
 
     private fun normalized(text: String) = text.trim().lowercase(Locale.ROOT)
         .replace(Regex("\\s+"), " ")
+    // Java word boundaries do not consistently classify accented Polish letters (e.g. ć).
+    // Match a normalized copy; retain the original OCR text for the editable preview.
+    private fun cueText(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace('ł', 'l')
     private val treadmillCue = Regex("""(?i)\b(minuty|minut|min\.?|minutes?|czas|duration|nachylenie|incline|gradient|prędkość|predkosc|speed)\b|\b\d{1,3}\s*[-–—−]?\s*(?:minutow\w+|minute)\b""")
     private val setCue = Regex("""(?i)\b\d{1,2}\s*(?:serie|serii|sets?)?\s*(?:x|×|\*|po)\s*\d{1,3}\b|\b(?:przerwa|odpoczynek|rest)\b""")
     private val timedCue = Regex("""(?i)\b\d{1,3}\s*(?:min(?:ut(?:y|a)?)?|s|sek(?:und(?:y|a)?)?|sec(?:onds?)?)\b|\b(?:minuty|minut|minutes?)\s*\d+\s*[-–—−]\s*\d+|\b\d+\s*(?:rund[ay]?|obwod[oy]?|rounds?)\b""")
@@ -44,7 +49,7 @@ internal object InstagramWorkoutVideo {
             val selected = linkedSetOf<Int>()
             lines.forEachIndexed { index, line ->
                 val match = when (kind) {
-                    InstagramWorkoutImport.Kind.TREADMILL -> treadmillCue.containsMatchIn(line)
+                    InstagramWorkoutImport.Kind.TREADMILL -> treadmillCue.containsMatchIn(cueText(line))
                     InstagramWorkoutImport.Kind.STRENGTH -> setCue.containsMatchIn(line)
                     else -> timedCue.containsMatchIn(line)
                 }

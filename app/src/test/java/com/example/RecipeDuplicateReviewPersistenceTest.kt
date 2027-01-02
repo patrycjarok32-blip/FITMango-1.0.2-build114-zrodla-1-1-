@@ -192,4 +192,81 @@ class RecipeDuplicateReviewPersistenceTest {
             assertEquals(setOf(keeper, variant), groups.single().map { it.id }.toSet())
         } finally { db.close() }
     }
+
+    private inline fun <T> useDb(db: AppDatabase, block: (AppDatabase) -> T): T =
+        try { block(db) } finally { db.close() }
+
+    @Test fun chosenVersionSurvivesDatabaseReopenAndBackupWithoutRewritingHistory(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "recipe-variant-${System.nanoTime()}.db"
+        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val old = RecipeEntity(title = "Anabolic Whey Matrix", description = "Porcje: 1",
+            ingredients = "Odżywka — 25 g", instructions = "", calories = 95,
+            protein = 20, carbs = 4, fat = 0, category = "Przekąska", isFavorite = true)
+        val preferred = old.copy(ingredients = "Odżywka — 100 g", calories = 380, protein = 79,
+            carbs = 16, fat = 1, isFavorite = false)
+        var oldId = 0L
+        var preferredId = 0L
+        var mealId = 0L
+        lateinit var meal: MealPlanEntity
+        try {
+            useDb(open()) { db ->
+                val dao = db.dietaDao()
+                oldId = dao.insertRecipe(old)
+                preferredId = dao.insertRecipe(preferred)
+                meal = MealPlanEntity(dayOfWeek = "2026-12-30", mealType = "Przekąska",
+                    recipeId = oldId, recipeTitle = old.title, calories = 95, servings = 1f,
+                    isCompleted = true, completedDate = "2026-12-30", completedAtMillis = 12345L)
+                mealId = dao.insertMealPlan(meal)
+                val staleEditor = dao.recipeById(oldId)!!
+                assertEquals(1, dao.keepReviewedRecipeVersion(preferredId, listOf(oldId, preferredId)))
+                // A stale editor's ordinary update cannot accidentally clear the visibility choice.
+                dao.updateRecipe(staleEditor.copy(imageUrl = "new-photo"))
+                assertTrue(dao.recipeById(oldId)!!.variantHidden)
+            }
+            useDb(open()) { db ->
+                val dao = db.dietaDao()
+                val all = dao.recipesForPlanner()
+                assertEquals(2, all.size)
+                assertEquals(preferredId, RecipeDuplicateSupport.libraryGroups(all).single().single().id)
+                assertTrue(RecipeDuplicateSupport.groups(all).isEmpty())
+                assertTrue(dao.recipeById(oldId)!!.isFavorite)
+                assertEquals(20, dao.recipeById(oldId)!!.protein)
+                assertEquals(meal.copy(id = mealId), dao.mealById(mealId))
+                assertEquals(oldId, dao.recipeForMeal(dao.mealById(mealId)!!)!!.id)
+                val adapter = com.squareup.moshi.Moshi.Builder()
+                    .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
+                    .adapter(com.example.backup.BackupData::class.java)
+                val json = adapter.toJson(db.backupDao().snapshot())
+                val snapshot = adapter.fromJson(json)!!
+                assertTrue(snapshot.recipes.single { it.id == oldId }.variantHidden)
+                db.backupDao().restore(snapshot)
+                assertTrue(dao.recipeById(oldId)!!.variantHidden)
+                assertEquals(meal.copy(id = mealId), dao.mealById(mealId))
+                // Pre-existing backups omitted this optional property; all rows start visible.
+                val legacy = adapter.fromJson(json.replace(Regex(",\\\"variantHidden\\\":(?:true|false)"), ""))!!
+                assertTrue(legacy.recipes.none { it.variantHidden })
+                assertEquals(1, dao.setRecipeVariantHidden(oldId, false))
+                assertEquals(2, RecipeDuplicateSupport.libraryGroups(dao.recipesForPlanner()).single().size)
+                assertEquals(meal.copy(id = mealId), dao.mealById(mealId))
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun staleOrDifferentNameReviewCannotHideUnreviewedRecipes(): Unit = runBlocking {
+        useDb(database()) { db ->
+            val dao = db.dietaDao()
+            val row = RecipeEntity(title = "Ryż", description = "", ingredients = "Ryż — 100 g",
+                instructions = "", calories = 340, protein = 7, carbs = 75, fat = 1, category = "Obiad")
+            val a = dao.insertRecipe(row)
+            val b = dao.insertRecipe(row.copy(calories = 230))
+            val outsider = dao.insertRecipe(row.copy(title = "Kasza"))
+            assertTrue(runCatching { dao.keepReviewedRecipeVersion(a, listOf(a, outsider)) }.isFailure)
+            val later = dao.insertRecipe(row.copy(calories = 80))
+            assertTrue(runCatching { dao.keepReviewedRecipeVersion(a, listOf(a, b)) }.isFailure)
+            assertTrue(dao.recipesForPlanner().none { it.variantHidden })
+            assertEquals(2, dao.keepReviewedRecipeVersion(b, listOf(a, b, later)))
+            assertFalse(dao.recipeById(outsider)!!.variantHidden)
+        }
+    }
 }

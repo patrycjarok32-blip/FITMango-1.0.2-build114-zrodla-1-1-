@@ -21,7 +21,7 @@ object WhatToEatSupport {
         fun score(s: MealSuggestion): Double =
             (if (calorieOnly) 0.0 else minOf(s.protein, proteinLeft) * 4.0) - (if (calorieOnly) 0.0 else max(0, s.carbs - carbsLeft) * 0.7) - (if (calorieOnly) 0.0 else max(0, s.fat - fatLeft) * 2.0) + s.calories.toDouble() / remaining.coerceAtLeast(1)
         val ingredientsByRecipe = ingredients.groupBy { it.recipeId }
-        return recipes.filter { recipe ->
+        return recipes.filterNot { it.variantHidden }.filter { recipe ->
             val name = recipe.title.lowercase()
             when (filter) {
                 "Słodkie" -> listOf("owsiank", "deser", "ciast", "koktajl", "naleśnik", "pudding", "jogurt").any { it in name }

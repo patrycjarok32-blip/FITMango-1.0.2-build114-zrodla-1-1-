@@ -290,7 +290,31 @@ interface DietaDao {
     suspend fun deleteRecipe(recipe: RecipeEntity)
 
     @Update
-    suspend fun updateRecipe(recipe: RecipeEntity)
+    suspend fun updateRecipeRecord(recipe: RecipeEntity)
+
+    // An editor may still hold a pre-review snapshot. Its update must not undo a newer visibility choice.
+    @Transaction
+    suspend fun updateRecipe(recipe: RecipeEntity) {
+        val current = recipeById(recipe.id) ?: return
+        updateRecipeRecord(recipe.copy(variantHidden = current.variantHidden))
+    }
+
+    @Query("UPDATE recipes SET variantHidden = :hidden WHERE id = :id")
+    suspend fun setRecipeVariantHidden(id: Long, hidden: Boolean): Int
+
+    /** Reversible library-only choice; no deletes, substitutions, or meal updates. */
+    @Transaction
+    suspend fun keepReviewedRecipeVersion(keeperId: Long, reviewedIds: List<Long>): Int {
+        val keeper = recipeById(keeperId) ?: error("Wybrany przepis już nie istnieje.")
+        require(!keeper.variantHidden && keeper.title.isNotBlank())
+        val key = RecipeDuplicateSupport.norm(keeper.title)
+        val current = recipesForPlanner().filter { !it.variantHidden && RecipeDuplicateSupport.norm(it.title) == key }
+        val ids = reviewedIds.toSet()
+        require(current.size > 1 && ids == current.map { it.id }.toSet() && keeperId in ids) {
+            "Grupa uległa zmianie. Otwórz ponownie przegląd duplikatów."
+        }
+        return current.filterNot { it.id == keeperId }.sumOf { setRecipeVariantHidden(it.id, true) }
+    }
 
     // Recipe Ingredients
     @Query("SELECT * FROM recipe_ingredients")

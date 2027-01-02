@@ -56,6 +56,8 @@ class DietaRepository(private val dao: DietaDao) {
 
     suspend fun mergeReviewedGroups(groups: Map<Long, List<Long>>, protectedIds: Set<Long>) =
         dao.mergeReviewedGroups(groups, protectedIds)
+    suspend fun keepReviewedRecipeVersion(keeperId: Long, ids: List<Long>) = dao.keepReviewedRecipeVersion(keeperId, ids)
+    suspend fun restoreHiddenRecipeVersion(id: Long) = dao.setRecipeVariantHidden(id, false)
     suspend fun updateRecipe(recipe: RecipeEntity) = dao.updateRecipe(recipe)
 
     fun getIngredientsForRecipe(recipeId: Long): Flow<List<RecipeIngredientEntity>> = dao.getIngredientsForRecipe(recipeId)

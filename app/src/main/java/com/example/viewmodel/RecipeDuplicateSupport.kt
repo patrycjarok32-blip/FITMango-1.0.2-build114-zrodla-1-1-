@@ -13,7 +13,7 @@ data class RecipeMergeResult(val removed: Int, val retained: Int)
 internal object RecipeDuplicateSupport {
     private val scanSource = Regex("""https://world\.openfoodfacts\.org/product/([0-9]{6,18})""")
     private const val CODE = "Kod produktu OFF: "
-    private fun norm(value: String) = value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    internal fun norm(value: String) = value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
     private fun body(value: String) = norm(value.substringBefore("\n\nZdjęcie: ").replace("\nUzupełniono brakujące wartości odżywcze przy ponownym imporcie (wartości szacunkowe).", ""))
     fun code(recipe: RecipeEntity): String? = scanSource.matchEntire(recipe.source.trim())?.groupValues?.get(1)
         ?: recipe.description.lineSequence().filter { it.startsWith(CODE) }.map { it.removePrefix(CODE).trim() }
@@ -44,10 +44,10 @@ internal object RecipeDuplicateSupport {
 
     /** Compact browsing only: same-name variants stay independently selectable, never deleted. */
     fun libraryGroups(recipes: List<RecipeEntity>): List<List<RecipeEntity>> =
-        recipes.groupBy { if (it.title.isBlank()) "id:${it.id}" else "title:${norm(it.title)}" }.values.toList()
+        recipes.filterNot { it.variantHidden }.groupBy { if (it.title.isBlank()) "id:${it.id}" else "title:${norm(it.title)}" }.values.toList()
 
     fun groups(recipes: List<RecipeEntity>): List<List<RecipeEntity>> =
-        recipes.filter { it.title.isNotBlank() }.groupBy { norm(it.title) }.values.filter { it.size > 1 }
+        recipes.filter { !it.variantHidden && it.title.isNotBlank() }.groupBy { norm(it.title) }.values.filter { it.size > 1 }
             .map { list -> list.sortedWith(compareByDescending<RecipeEntity> { it.source == QuickUseSupport.PRODUCT_SOURCE }
                 .thenByDescending { it.isFavorite }.thenByDescending { it.imageUrl.isNotBlank() }.thenBy { it.id }) }
             .sortedBy { norm(it.first().title) }

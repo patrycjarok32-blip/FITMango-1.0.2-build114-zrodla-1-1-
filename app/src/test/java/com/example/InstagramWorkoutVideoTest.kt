@@ -25,9 +25,18 @@ class InstagramWorkoutVideoTest {
         assertFalse(text.contains("52%"))
         val result = InstagramTreadmillImport.parse(text)
         assertEquals(10, result.durationHint)
-        assertTrue(result.problems(10).isEmpty())
+        assertTrue("OCR: $text; problems: ${result.problems(10)}", result.problems(10).isEmpty())
         assertEquals(2, result.stages.size)
         assertEquals(6.0, result.stages[1].incline.low, 0.0)
+    }
+
+    @Test fun accentsInPolishSpeedLabelAreKeptAndRecognized() {
+        val raw = "MINUTY 1–5\nNACHYLENIE: 2%\nPRĘDKOŚĆ: 3,5 km/h"
+        val text = InstagramWorkoutVideo.assemble(listOf(raw), InstagramWorkoutImport.Kind.TREADMILL)
+        assertTrue(text.contains("PRĘDKOŚĆ: 3,5 km/h"))
+        val parsed = InstagramTreadmillImport.parse(text)
+        assertTrue(parsed.problems(5).toString(), parsed.problems(5).isEmpty())
+        assertEquals(3.5, parsed.stages.single().speed.low, 0.0)
     }
 
     @Test fun conflictingValuesAreNotDiscardedAndMissingStagesAreNotInvented() {

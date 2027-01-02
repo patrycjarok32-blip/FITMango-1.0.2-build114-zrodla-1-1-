@@ -820,8 +820,13 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         TextButton(onClick = { editSessionDetails = !editSessionDetails }) {
                             Text(if (editSessionDetails) "Zamknij edytor sesji" else "✏️ Edytuj rodzaj, opis i cel sesji")
                         }
-                        if (selectedPlan.description.isNotBlank() || selectedPlan.targetMinutes != null ||
-                            selectedPlan.targetDistanceKm != null || selectedPlan.distanceRange.isNotBlank()) {
+                        val isTreadmillScheme = remember(selectedPlan) { InstagramTreadmillImport.fromPlan(selectedPlan) != null }
+                        var showSchemeDescription by rememberSaveable(selectedPlan.sessionId) { mutableStateOf(false) }
+                        if (isTreadmillScheme) TextButton(onClick = { showSchemeDescription = !showSchemeDescription }) {
+                            Text(if (showSchemeDescription) "Zwiń opis schematu" else "Pokaż opis schematu")
+                        }
+                        if ((!isTreadmillScheme || showSchemeDescription) && (selectedPlan.description.isNotBlank() || selectedPlan.targetMinutes != null ||
+                            selectedPlan.targetDistanceKm != null || selectedPlan.distanceRange.isNotBlank())) {
                             Text(buildString {
                                 append(selectedPlan.category)
                                 if (selectedPlan.distanceRange.isNotBlank()) append(" • cel: ${selectedPlan.distanceRange}")
