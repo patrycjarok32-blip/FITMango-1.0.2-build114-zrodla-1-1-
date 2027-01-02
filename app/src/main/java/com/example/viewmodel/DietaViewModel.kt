@@ -470,6 +470,34 @@ class DietaViewModel internal constructor(
     private val _importFallbackPromptMode = MutableStateFlow<String?>(null)
     val importFallbackPromptMode: StateFlow<String?> = _importFallbackPromptMode.asStateFlow()
 
+    internal data class WorkoutShare(val id: String, val link: String?, val video: Uri?)
+    private val _pendingWorkoutShare = MutableStateFlow<WorkoutShare?>(null)
+    internal val pendingWorkoutShare = _pendingWorkoutShare.asStateFlow()
+    private val _incomingInstagramShare = MutableStateFlow<String?>(null)
+    internal val incomingInstagramShare = _incomingInstagramShare.asStateFlow()
+
+    /** Only invoked by an Android share, never by recipe OCR. Keep recipe import available. */
+    internal fun handleIncomingShareText(text: String) {
+        if (InstagramTreadmillImport.sourceLink(text) != null) {
+            _incomingInstagramShare.value = text
+        } else handleIncomingSharedRecipeText(text)
+    }
+    internal fun resolveInstagramShare(asWorkout: Boolean?) {
+        val incoming = _incomingInstagramShare.value ?: return
+        _incomingInstagramShare.value = null
+        if (asWorkout == true) {
+            val source = InstagramTreadmillImport.sourceLink(incoming) ?: return
+            _pendingWorkoutShare.value = WorkoutShare(java.util.UUID.randomUUID().toString(), source, null)
+        } else if (asWorkout == false) handleIncomingSharedRecipeText(incoming)
+    }
+    internal fun handleSharedWorkoutVideo(uri: Uri, text: String?) {
+        if (uri.scheme != "content") return
+        _pendingWorkoutShare.value = WorkoutShare(java.util.UUID.randomUUID().toString(),
+            text?.let(InstagramTreadmillImport::sourceLink), uri)
+    }
+    internal fun consumeWorkoutShare(id: String) {
+        if (_pendingWorkoutShare.value?.id == id) _pendingWorkoutShare.value = null
+    }
     private val _pendingSharedRecipeText = MutableStateFlow<String?>(null)
     val pendingSharedRecipeText: StateFlow<String?> = _pendingSharedRecipeText.asStateFlow()
 

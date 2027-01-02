@@ -164,4 +164,61 @@ class InstagramTreadmillUiTest {
         compose.onNodeWithTag("instagram_treadmill_save").assertDoesNotExist()
         compose.onNodeWithTag("instagram_treadmill_screenshots").assertIsEnabled()
     }
+
+    @Test fun sharedLocalClipReadsExplicitFramesAndSavesOnlyAfterReview() {
+        val uri = android.net.Uri.parse("content://test/video/7")
+        val share = DietaViewModel.WorkoutShare("share-1", "https://www.instagram.com/reel/clip/", uri)
+        var consumed: String? = null
+        var read: android.net.Uri? = null
+        var saved: InstagramWorkoutImport.Draft? = null
+        compose.setContent { MojaDietaAiTheme {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.example.ui.components.InstagramTreadmillImportCard(LocalDate.parse("2027-01-02"), false,
+                    incomingShare = share, onConsumeShare = { consumed = it },
+                    readClip = { _, incoming, kind, progress ->
+                        assertEquals(InstagramWorkoutImport.Kind.TREADMILL, kind)
+                        read = incoming
+                        progress(2, 2)
+                        text
+                    }) { draft, complete -> saved = draft; complete() }
+            }
+        } }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals("share-1", consumed); assertNull(read); assertNull(saved) }
+        compose.onNodeWithTag("instagram_workout_video_read").performScrollTo().assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("instagram_treadmill_stage_26").assertExists()
+        compose.runOnIdle { assertEquals(uri, read); assertNull(saved) }
+        compose.onNodeWithTag("instagram_treadmill_save").assertIsNotEnabled()
+        compose.onNodeWithTag("instagram_workout_one_source").performScrollTo().performClick()
+        compose.onNodeWithTag("instagram_treadmill_save").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(30, saved?.minutes)
+            assertTrue(saved?.description.orEmpty().contains("/clip/"))
+        }
+    }
+
+    @Test fun instagramShareCanRouteToRecipeOrTrainingAndNeverSavesAutomatically() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = ViewModelStore()
+        val vm = ViewModelProvider(store, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[DietaViewModel::class.java]
+        try {
+            val link = "https://www.instagram.com/reel/shared/?test=1"
+            vm.handleIncomingShareText(link)
+            assertEquals(link, vm.incomingInstagramShare.value)
+            assertNull(vm.pendingSharedRecipeText.value)
+            vm.resolveInstagramShare(false)
+            assertEquals(link, vm.pendingSharedRecipeText.value)
+            vm.consumePendingSharedRecipeText()
+            vm.handleIncomingShareText(link)
+            vm.resolveInstagramShare(true)
+            val share = vm.pendingWorkoutShare.value!!
+            assertEquals("https://www.instagram.com/reel/shared/", share.link)
+            assertNull(share.video)
+            vm.consumeWorkoutShare(share.id)
+            assertNull(vm.pendingWorkoutShare.value)
+            vm.handleSharedWorkoutVideo(android.net.Uri.parse("https://example.test/video.mp4"), null)
+            assertNull(vm.pendingWorkoutShare.value)
+        } finally { store.clear() }
+    }
 }

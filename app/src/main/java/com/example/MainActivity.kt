@@ -102,10 +102,24 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
-                viewModel.handleIncomingSharedRecipeText(sharedText)
+                viewModel.handleIncomingShareText(sharedText)
                 // Do not replay the same share after activity recreation.
                 intent.removeExtra(Intent.EXTRA_TEXT)
             }
+        } else if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("video/") == true) {
+            val video = runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 33)
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                }
+            }.getOrNull() ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
+            if (video != null && video.scheme == "content") {
+                viewModel.handleSharedWorkoutVideo(video, intent.getStringExtra(Intent.EXTRA_TEXT))
+            }
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            intent.clipData = null
         }
     }
 }

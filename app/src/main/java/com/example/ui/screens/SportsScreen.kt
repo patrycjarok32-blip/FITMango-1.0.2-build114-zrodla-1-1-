@@ -70,6 +70,15 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         selectedSessionKey = key
     }
     var selectedCalendarDate by rememberSaveable { mutableStateOf(today.toString()) }
+    val incomingWorkout by viewModel.pendingWorkoutShare.collectAsStateWithLifecycle()
+    LaunchedEffect(incomingWorkout?.id) {
+        if (incomingWorkout != null) {
+            focusedWorkoutId = null
+            activitySection = "training"
+            trainingPage = "plan"
+            selectedCalendarDate = today.toString()
+        }
+    }
     var showTrainingProfile by rememberSaveable { mutableStateOf(false) }
     var showProgramLibrary by rememberSaveable { mutableStateOf(false) }
     var showExtendedProgress by rememberSaveable { mutableStateOf(false) }
@@ -214,6 +223,13 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     val duplicates by produceState<List<SportSession>>(emptyList(), data, needsHistory) { if (needsHistory) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { val ids = ActivityRecoverySupport.unique(data.history).map { it.id }.toSet(); data.history.filterNot { it.id in ids } } }
     val sectionListState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(activitySection, trainingPage, showExtras, showReport) { sectionListState.scrollToItem(0) }
+    LaunchedEffect(incomingWorkout?.id, activitySection, trainingPage) {
+        if (incomingWorkout != null && activitySection == "training" && trainingPage == "plan") {
+            // Header, tabs, week panel, then the reel importer.
+            withFrameNanos { }
+            sectionListState.scrollToItem(3)
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().background(DarkBackground).padding(horizontal = 16.dp)
         .testTag("sport_sections_list"),
         state = sectionListState, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -313,7 +329,8 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         }
         if (activitySection == "training" && trainingPage == "plan") item(key = "instagram_treadmill_import") {
             val selectedDay = runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today)
-            InstagramTreadmillImportCard(selectedDay, busy) { draft, onSaved ->
+            InstagramTreadmillImportCard(selectedDay, busy, incomingShare = incomingWorkout,
+                onConsumeShare = viewModel::consumeWorkoutShare) { draft, onSaved ->
                 sports.saveImportedReel(selectedDay.toString(), draft) { saved(); onSaved() }
             }
         }

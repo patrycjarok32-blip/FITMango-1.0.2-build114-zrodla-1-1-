@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import android.os.SystemClock
+import android.net.Uri
+import com.example.viewmodel.DietaViewModel
+import com.example.viewmodel.InstagramWorkoutVideo
+import kotlinx.coroutines.Job
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -24,6 +28,9 @@ import java.time.LocalDate
 @Composable
 internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
     fetchCaption: suspend (String) -> String? = InstagramWorkoutCaption::fetch,
+    incomingShare: DietaViewModel.WorkoutShare? = null,
+    onConsumeShare: (String) -> Unit = {},
+    readClip: suspend (android.content.Context, Uri, InstagramWorkoutImport.Kind, (Int, Int) -> Unit) -> String = InstagramWorkoutVideo::read,
     onSave: (InstagramWorkoutImport.Draft, () -> Unit) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var kindName by rememberSaveable { mutableStateOf(InstagramWorkoutImport.Kind.TREADMILL.name) }
@@ -40,6 +47,24 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
     var readerUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var captionSource by rememberSaveable { mutableStateOf<String?>(null) }
     var captionUnavailable by rememberSaveable { mutableStateOf(false) }
+    var clipUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var clipJob by remember { mutableStateOf<Job?>(null) }
+    var clipProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var consumedShareId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(incomingShare?.id, reading) {
+        val share = incomingShare
+        if (share != null && !reading && share.id != consumedShareId) {
+            consumedShareId = share.id
+            expanded = true
+            link = share.link.orEmpty(); raw = ""; reviewed = false; oneSource = false
+            captionSource = null; captionUnavailable = false; duration = ""; fallbackRest = ""
+            title = kind.defaultTitle
+            clipUri = share.video?.toString()
+            notice = if (clipUri != null) "Film gotowy do odczytu. Wybierz rodzaj treningu."
+                else "Link gotowy. Pobierz opis lub wybierz film, jeśli instrukcje znajdują się na obrazie."
+            onConsumeShare(share.id)
+        }
+    }
     val validLink = remember(link) { InstagramWorkoutImport.source("", link).link }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -61,6 +86,13 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
             if (validLink != null && InstagramWorkoutCaption.samePost(page, validLink))
                 reviewCaption(caption, page)
         }, workout = true)
+    }
+    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && uri.scheme == "content") {
+            clipUri = uri.toString()
+            reviewed = false; oneSource = false
+            notice = "Film gotowy do odczytu. Wybierz rodzaj treningu."
+        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) {
@@ -102,18 +134,54 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                         }
                     }
                 }
-                Text("Wklej link, opis lub wybierz 1–6 zrzutów jednej rolki. Każdą inną rolkę dodaj osobno — możesz mieć wiele treningów tego samego dnia.",
+                Text("Udostępnij rolkę do FITMango lub wklej link, wybierz film/nagranie ekranu, opis albo zrzuty jednej rolki.",
                     style = MaterialTheme.typography.bodySmall)
                 Text(when (kind) {
                     InstagramWorkoutImport.Kind.TREADMILL -> "Format: Minuty 1–5, nachylenie 0–3%, prędkość 3–4 km/h."
                     InstagramWorkoutImport.Kind.STRENGTH -> "Format: Przysiady – 3 × 12, przerwa 60 s. Każde ćwiczenie w osobnym wierszu."
                     else -> "Format: Minuty 1–5 — rozgrzewka albo Pajacyki – 30 s. Każda runda i etap w osobnym wierszu."
                 }, style = MaterialTheme.typography.bodySmall)
-                Text("Z linku pobieramy dostępny opis. Jeśli parametry są wyłącznie na filmie, wybierz zrzuty ekranu. Nie zgadujemy brakujących liczb.",
+                Text("Z linku pobieramy dostępny opis. Film z galerii (do 2 min) odczytujemy lokalnie z obrazu, bez dźwięku. Nie zgadujemy brakujących liczb.",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = !reading && !busy, onClick = { picker.launch("image/*") },
                     modifier = Modifier.testTag("instagram_treadmill_screenshots")) {
                     Text(if (reading) "Odczytuję…" else "Wybierz zrzuty ekranu")
+                }
+                OutlinedButton(enabled = !reading && !busy, onClick = { clipPicker.launch("video/*") },
+                    modifier = Modifier.fillMaxWidth().testTag("instagram_workout_video_picker")) {
+                    Text("Wybierz film / nagranie ekranu")
+                }
+                if (clipUri != null) {
+                    Text("Wybrano film. Odczyt zastąpi tekst w podglądzie.", style = MaterialTheme.typography.bodySmall)
+                    Button(enabled = !reading && !busy, onClick = {
+                        val selected = clipUri?.let(Uri::parse) ?: return@Button
+                        reading = true; reviewed = false; oneSource = false
+                        notice = null; clipProgress = 0 to 1
+                        clipJob = scope.launch {
+                            try {
+                                val text = readClip(context, selected, kind) { done, total -> clipProgress = done to total }
+                                require(text.isNotBlank() && text.length <= InstagramTreadmillImport.maxText)
+                                raw = text; captionSource = validLink; fallbackRest = ""
+                                duration = if (kind == InstagramWorkoutImport.Kind.TREADMILL) {
+                                    val parsed = InstagramTreadmillImport.parse(text)
+                                    (parsed.durationHint ?: parsed.stages.lastOrNull()?.to?.takeIf { parsed.issues.isEmpty() })?.toString().orEmpty()
+                                } else ""
+                                reviewed = true; clipUri = null; captionUnavailable = false
+                                notice = "Odczytano napisy z filmu. Sprawdź, czy wszystkie etapy są kompletne; krótkie lub nieczytelne napisy mogą zostać pominięte."
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { notice = e.message ?: "Nie udało się odczytać filmu." }
+                            finally { reading = false; clipProgress = null; clipJob = null }
+                        }
+                    }, modifier = Modifier.fillMaxWidth().testTag("instagram_workout_video_read")) { Text("Odczytaj napisy z filmu") }
+                    if (!reading) TextButton(onClick = { clipUri = null }, modifier = Modifier.testTag("instagram_workout_video_remove")) { Text("Usuń wybrany film") }
+                }
+                clipProgress?.let { (done, total) ->
+                    LinearProgressIndicator(progress = { done.toFloat() / total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+                    Text("Odczyt klatek: $done/$total", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        clipJob?.cancel()
+                        notice = "Przerwano odczyt filmu."
+                    }) { Text("Anuluj odczyt") }
                 }
                 OutlinedTextField(title, { title = it.take(120) }, label = { Text("Nazwa schematu") },
                     modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_title"))
@@ -136,7 +204,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                     enabled = !reading && !busy, label = { Text("Opis lub odczytany tekst • możesz poprawić") },
                     modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_text"),
                     minLines = 3, maxLines = 8)
-                TextButton(onClick = { raw = ""; link = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; notice = null; captionSource = null; captionUnavailable = false },
+                TextButton(onClick = { raw = ""; link = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; notice = null; captionSource = null; captionUnavailable = false; clipUri = null },
                     enabled = !reading && !busy) { Text("Wyczyść i rozpocznij nowy import") }
                 Button(enabled = (raw.isNotBlank() || validLink != null) && !reading && !busy, onClick = {
                     if (raw.isNotBlank()) {
@@ -152,12 +220,12 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                                 if (caption != null) reviewCaption(caption, requested)
                                 else {
                                     captionUnavailable = true
-                                    notice = "Instagram nie udostępnił opisu z parametrami. Otwórz rolkę i pobierz opis lub użyj zrzutów, jeśli tekst jest tylko na filmie."
+                                    notice = "Instagram nie udostępnił opisu z parametrami. Otwórz rolkę i pobierz opis lub wybierz film/nagranie ekranu."
                                 }
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) {
                                 captionUnavailable = true
-                                notice = "Nie udało się pobrać publicznego opisu. Otwórz rolkę i pobierz opis lub wybierz zrzuty."
+                                notice = "Nie udało się pobrać publicznego opisu. Otwórz rolkę i pobierz opis lub wybierz film."
                             } finally { reading = false }
                         }
                     }
@@ -224,7 +292,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(checked = oneSource, onCheckedChange = { oneSource = it },
                             modifier = Modifier.testTag("instagram_workout_one_source"))
-                        Text("Potwierdzam: opis i zrzuty dotyczą jednej rolki; sprawdziłam schemat.",
+                        Text("Potwierdzam: materiały dotyczą jednej rolki; sprawdziłam wszystkie etapy.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                     val ready = draft
@@ -232,7 +300,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                         if (ready != null) onSave(ready) {
                             notice = "Dodano schemat do planu • $day. Możesz dodać następną rolkę. Nie zapisano wykonanej aktywności."
                             raw = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; link = ""
-                            title = kind.defaultTitle; expanded = false; captionSource = null; captionUnavailable = false
+                            title = kind.defaultTitle; expanded = false; captionSource = null; captionUnavailable = false; clipUri = null
                         }
                     }, modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_save")) { Text("Dodaj do planu • $day") }
                 }

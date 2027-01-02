@@ -185,6 +185,32 @@ fun MainNavigation(viewModel: DietaViewModel) {
     val navController = rememberNavController()
     val keyboard = LocalSoftwareKeyboardController.current
     val pendingSharedText by viewModel.pendingSharedRecipeText.collectAsState()
+    val instagramShare by viewModel.incomingInstagramShare.collectAsState()
+    val workoutShare by viewModel.pendingWorkoutShare.collectAsState()
+
+    if (instagramShare != null) AlertDialog(
+        onDismissRequest = { viewModel.resolveInstagramShare(null) },
+        title = { Text("Importuj z Instagrama") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Co chcesz dodać do FITMango?")
+                Button(onClick = { viewModel.resolveInstagramShare(true) },
+                    modifier = Modifier.fillMaxWidth().testTag("shared_instagram_workout")) { Text("Trening") }
+                OutlinedButton(onClick = { viewModel.resolveInstagramShare(false) },
+                    modifier = Modifier.fillMaxWidth().testTag("shared_instagram_recipe")) { Text("Przepis") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { viewModel.resolveInstagramShare(null) }) { Text("Anuluj") } }
+    )
+    LaunchedEffect(workoutShare?.id) {
+        if (workoutShare != null && navController.currentBackStackEntry?.destination?.route != Screen.Sport.route) {
+            navController.navigate(Screen.Sport.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     LaunchedEffect(pendingSharedText) {
         if (!pendingSharedText.isNullOrBlank()) {
