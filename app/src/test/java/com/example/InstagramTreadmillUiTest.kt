@@ -73,6 +73,7 @@ class InstagramTreadmillUiTest {
             assertEquals(today.toString(), imported.date)
             assertEquals(30, imported.targetMinutes)
             assertEquals(3, InstagramTreadmillImport.fromPlan(imported)?.stages?.size)
+            assertEquals(imported.description, saved.reelLibrary.single().description)
             assertTrue(saved.history.isEmpty())
             assertTrue(saved.sets.isEmpty())
             // A second reel, different format and source, appends a new session
@@ -99,6 +100,20 @@ class InstagramTreadmillUiTest {
             assertTrue(strength.description.contains("/another/"))
             assertTrue(all.history.isEmpty())
             assertTrue(all.sets.isEmpty())
+            assertEquals(2, all.reelLibrary.size)
+            // A third reel can be saved for later without scheduling any calendar activity.
+            compose.onNodeWithTag("sport_sections_list").performScrollToKey("instagram_treadmill_import")
+            compose.onNodeWithTag("instagram_treadmill_expand").performClick()
+            compose.onNodeWithTag("instagram_workout_kind_MOBILITY").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_treadmill_text").performScrollTo().performTextInput("Rozciąganie — 2 min")
+            compose.onNodeWithTag("instagram_treadmill_preview").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_workout_one_source").performScrollTo().performClick()
+            compose.onNodeWithTag("instagram_workout_save_library").performScrollTo().assertIsEnabled().performClick()
+            awaitState { sports.data.value.reelLibrary.size == 3 && !sports.busy.value }
+            assertEquals(all.plans, SportsSupport.read(app).plans)
+            compose.onNodeWithTag("sport_sections_list").performScrollToKey("reel_workout_library")
+            compose.onNodeWithTag("reel_library_open").performClick()
+            compose.onNodeWithText("Moje treningi z rolek").assertExists()
         } finally { compose.runOnIdle { store.clear() } }
     }
 

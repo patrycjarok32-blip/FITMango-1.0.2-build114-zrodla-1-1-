@@ -143,6 +143,28 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
     fun openWorkoutFocus(id: String) {
         focusedWorkoutId = id
     }
+    val reelActions = ReelLibraryActions(
+        use = { id, day, onSelected -> sports.useReelTemplate(id, day) { plan -> saved(); onSelected(plan) } },
+        rename = { id, name, onSaved -> sports.renameReelTemplate(id, name) { saved(); onSaved() } },
+        remove = { id, onSaved -> sports.removeReelTemplate(id) { saved(); onSaved() } },
+        openDay = { plan ->
+            if (focusedWorkoutId != null) closeWorkoutFocus(clearState = true)
+            activitySection = "training"
+            trainingPage = "session"
+            workoutDate = plan.date
+            selectedCalendarDate = plan.date
+            selectSportSession(plan.date, plan.sessionId)
+        }
+    )
+    val postReelLibrary: @Composable (WorkoutSession) -> Unit = { session ->
+        if (data.reelLibrary.isNotEmpty()) {
+            val cap = remember(session, workouts, data) {
+                treadmillGuidedPlan(session, workouts, treadmillRecovery(session, workouts, data)).maximumIncline
+            }
+            ReelWorkoutLibraryCard(data, LocalDate.now(), busy, reelActions,
+                afterStrength = true, recommendedIncline = cap)
+        }
+    }
     if (focusedWorkout != null) {
         androidx.activity.compose.BackHandler { closeWorkoutFocus() }
         focusedWorkoutState.SaveableStateProvider(focusedWorkout.id) {
@@ -178,7 +200,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                     onAdjustSession = { id, exercise, edit, onCommitted ->
                         sports.adjustWorkout(id, exercise, edit) { onCommitted(); saved() }
                     },
-                    videoActions = videoActions,
+                    videoActions = videoActions, postReelLibrary = postReelLibrary,
                 )
             }
         }
@@ -330,9 +352,14 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
         if (activitySection == "training" && trainingPage == "plan") item(key = "instagram_treadmill_import") {
             val selectedDay = runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today)
             InstagramTreadmillImportCard(selectedDay, busy, incomingShare = incomingWorkout,
-                onConsumeShare = viewModel::consumeWorkoutShare) { draft, onSaved ->
+                onConsumeShare = viewModel::consumeWorkoutShare,
+                onSaveToLibrary = { draft, onSaved -> sports.saveReelToLibrary(draft) { saved(); onSaved() } }) { draft, onSaved ->
                 sports.saveImportedReel(selectedDay.toString(), draft) { saved(); onSaved() }
             }
+        }
+        if (activitySection == "training" && trainingPage == "plan") item(key = "reel_workout_library") {
+            ReelWorkoutLibraryCard(data, runCatching { LocalDate.parse(selectedCalendarDate) }.getOrDefault(today),
+                busy, reelActions)
         }
         if (activitySection == "achievements") item(key = "mango_rewards") {
             val finished = remember(workouts) { workouts.filter { it.ended > 0L } }
@@ -738,10 +765,14 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             onUnlink = { key -> sports.unlinkRecordedActivity(key) { saved() } },
                             compact = true) { planId, recordId -> sports.linkRecordedActivity(planId, recordId) { saved() } }
                     }
+                    SportCalendarDateButton(LocalDate.parse(workoutDate), "Dzień treningu", "sport_session_calendar", enabled = !busy) { day ->
+                        workoutDate = day.toString(); selectedCalendarDate = day.toString(); selectSportSession(workoutDate, "")
+                    }
                     Text("Zaplanowane sesje (${dayPlans.size})", style = MaterialTheme.typography.titleMedium)
                     var transferKey by rememberSaveable(workoutDate) { mutableStateOf("") }
                     var transferDate by rememberSaveable(workoutDate) { mutableStateOf(workoutDate) }
                     var transferCopy by rememberSaveable(workoutDate) { mutableStateOf(true) }
+                    var deleteSessionId by rememberSaveable(workoutDate) { mutableStateOf<String?>(null) }
                     dayPlans.forEachIndexed { index, plan ->
                         val key = SportTodaySupport.sessionKey(plan, index)
                         val chosen = chosenSessionKey == key || (chosenSessionKey.isBlank() && index == 0)
@@ -755,9 +786,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                                     transferKey = key; transferDate = workoutDate
                                 }) { Text("Kopiuj / przenieś") }
                                 if (plan.sessionId.isNotBlank()) {
-                                    TextButton(enabled = !busy, onClick = {
-                                        sports.removePlannedActivity(plan.sessionId) { saved(); selectSportSession(workoutDate, "") }
-                                    }) { Text("Usuń") }
+                                    TextButton(enabled = !busy, onClick = { deleteSessionId = plan.sessionId }) { Text("Usuń") }
                                 }
                             }
                         }
@@ -794,8 +823,10 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             FilterChip(selected = transferCopy, onClick = { transferCopy = true }, label = { Text("Kopiuj") })
                             FilterChip(selected = !transferCopy, onClick = { transferCopy = false }, label = { Text("Przenieś") })
                         }
-                        OutlinedTextField(value = transferDate, onValueChange = { transferDate = it.take(10) },
-                            label = { Text("Data docelowa (RRRR-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                        SportCalendarDateButton(runCatching { LocalDate.parse(transferDate) }.getOrDefault(LocalDate.parse(workoutDate)),
+                            "Data docelowa", "sport_transfer_calendar", enabled = !busy, excluded = LocalDate.parse(workoutDate)) {
+                            transferDate = it.toString()
+                        }
                         val targetValid = runCatching { LocalDate.parse(transferDate) }.isSuccess && transferDate != workoutDate
                         Button(enabled = targetValid && !busy, onClick = {
                             val original = dayPlans.firstOrNull { plan ->
@@ -808,6 +839,18 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                             }
                         }) { Text(if (transferCopy) "Skopiuj sesję" else "Przenieś sesję") }
                     }
+                    val deleteTarget = dayPlans.firstOrNull { it.sessionId == deleteSessionId }
+                    if (deleteTarget != null) AlertDialog(
+                        onDismissRequest = { deleteSessionId = null },
+                        title = { Text("Usunąć sesję z planu?") },
+                        text = { Text("${deleteTarget.title} · ${deleteTarget.date}. Historia treningów i biblioteka schematów pozostaną bez zmian.") },
+                        confirmButton = { TextButton(enabled = !busy, onClick = {
+                            sports.removePlannedActivity(deleteTarget.sessionId) {
+                                saved(); selectSportSession(workoutDate, ""); deleteSessionId = null
+                            }
+                        }, modifier = Modifier.testTag("sport_remove_session_confirm")) { Text("Usuń sesję") } },
+                        dismissButton = { TextButton(onClick = { deleteSessionId = null }) { Text("Anuluj") } }
+                    )
                     val chosenIndex = dayPlans.indexOfFirst { plan ->
                         chosenSessionKey.isNotBlank() && plan.sessionId == chosenSessionKey
                     }.takeIf { it >= 0 } ?: chosenSessionKey.takeIf { it.startsWith("legacy:") }
@@ -980,7 +1023,7 @@ fun SportsScreen(viewModel: DietaViewModel, onBack: () -> Unit, sports: SportsVi
                         onSaveExerciseLoads = { exercise, loads, onSaved -> sports.saveExerciseLoads(exercise, loads) { onSaved(); saved() } },
                         onAdjustSession = { id, exercise, edit, onCommitted ->
                             sports.adjustWorkout(id, exercise, edit) { onCommitted(); saved() }
-                        }, videoActions = videoActions)
+                        }, videoActions = videoActions, postReelLibrary = postReelLibrary)
                 }
             }
         }

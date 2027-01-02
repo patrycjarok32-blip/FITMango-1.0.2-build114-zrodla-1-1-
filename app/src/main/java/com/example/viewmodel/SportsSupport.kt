@@ -26,7 +26,8 @@ data class SportsData(val sets: List<SportSet> = emptyList(), val plans: List<Sp
     val declinedAutoLinks: Set<String> = emptySet(),
     val automaticWorkoutLinks: Set<String> = emptySet(),
     val declinedWatchRecords: Set<String> = emptySet(),
-    val postStrengthVideos: List<PostStrengthVideoAttendance> = emptyList())
+    val postStrengthVideos: List<PostStrengthVideoAttendance> = emptyList(),
+    val reelLibrary: List<ReelWorkoutTemplate> = emptyList())
 
 /** Read-only completion projection: only unique, same-day, same-sport records qualify. */
 object PlannedActivityMatching {
@@ -389,6 +390,13 @@ object SportsSupport {
             .put("energy", d.energy).put("fatigue", d.fatigue)) } })
         .put("sets", JSONArray().also { array -> data.sets.forEach { s -> array.put(JSONObject().put("id", s.id).put("date", s.date)
             .put("exercise", s.exercise).put("reps", s.reps).put("kg", s.kg).put("time", s.time)) } })
+        .put("reelLibrary", JSONArray().also { array -> data.reelLibrary.forEach { t ->
+            array.put(JSONObject().put("id", t.id).put("title", t.title).put("category", t.category)
+                .put("minutes", t.minutes ?: JSONObject.NULL).put("description", t.description)
+                .put("exercises", JSONArray().also { b -> t.exercises.forEach { e ->
+                    b.put(JSONObject().put("name", e.name).put("sets", e.sets).put("reps", e.reps).put("restSeconds", e.restSeconds))
+                } }))
+        } })
         .put("plans", JSONArray().also { array -> data.plans.forEach { p -> array.put(JSONObject().put("date", p.date).put("title", p.title).put("rest", p.rest).put("category", p.category).put("description", p.description).put("targetDistanceKm", p.targetDistanceKm ?: JSONObject.NULL).put("targetMinutes", p.targetMinutes ?: JSONObject.NULL).put("distanceRange", p.distanceRange).put("sessionId", p.sessionId).put("exercises", JSONArray().also { a -> p.exercises.forEach { e -> a.put(JSONObject().put("name", e.name).put("sets", e.sets).put("reps", e.reps).put("restSeconds", e.restSeconds)) } })) } })
         .put("history", JSONArray().also { array -> data.history.forEach { h -> array.put(JSONObject().put("id", h.id).put("title", h.title)
             .put("start", h.start).put("end", h.end).put("source", h.source).put("kcal", h.activeKcal ?: JSONObject.NULL)
@@ -400,7 +408,7 @@ object SportsSupport {
             val a = json.optJSONArray(key) ?: JSONArray(); require(a.length() <= 50_000)
             return (0 until a.length()).map { a.getJSONObject(it) }
         }
-        val data = SportsData(rows("sets").map { SportSet(it.getString("id"), it.getString("date"), it.getString("exercise"),
+        val decoded = SportsData(rows("sets").map { SportSet(it.getString("id"), it.getString("date"), it.getString("exercise"),
             it.getInt("reps"), it.getDouble("kg"), it.getLong("time")) },
             rows("plans").map { SportPlan(it.getString("date"), it.getString("title"), it.getBoolean("rest"),
                 (it.optJSONArray("exercises") ?: JSONArray()).let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { e -> PlannedExercise(e.getString("name"), e.getInt("sets"), e.getInt("reps"), e.optInt("restSeconds", 90)) } } },
@@ -439,7 +447,17 @@ object SportsSupport {
                 require(a.length() <= 50_000); (0 until a.length()).map { a.getString(it) }.toSet()
             } ?: emptySet(), rows("postStrengthVideos").map { row -> PostStrengthVideoAttendance(
                 row.getString("id"), row.getString("workoutId"), row.getString("videoId"), row.getString("title"),
-                row.getString("date"), row.getLong("openedAt"), row.optLong("confirmedAt", 0L)) })
+                row.getString("date"), row.getLong("openedAt"), row.optLong("confirmedAt", 0L)) },
+            rows("reelLibrary").map { t -> ReelWorkoutTemplate(t.getString("id"), t.getString("title"),
+                t.getString("category"), if (t.isNull("minutes")) null else t.getInt("minutes"),
+                t.getString("description"), t.getJSONArray("exercises").let { a ->
+                    require(a.length() <= 30)
+                    (0 until a.length()).map { i -> a.getJSONObject(i).let { e ->
+                        PlannedExercise(e.getString("name"), e.getInt("sets"), e.getInt("reps"), e.getInt("restSeconds"))
+                    } }
+                }) })
+        val data = if (!json.has("reelLibrary")) decoded.copy(reelLibrary = ReelWorkoutLibrary.fromOldPlans(decoded.plans)) else decoded
+        ReelWorkoutLibrary.validate(data.reelLibrary)
         PostStrengthVideoAttendanceSupport.validate(data.postStrengthVideos)
         require(data.linkedActivities.keys.filter { it.startsWith(PostStrengthVideoAttendanceSupport.PREFIX) }
             .all { key -> data.postStrengthVideos.any { it.key == key && it.completed } })

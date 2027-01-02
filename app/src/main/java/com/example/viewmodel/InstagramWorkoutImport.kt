@@ -229,6 +229,6 @@ internal object InstagramWorkoutImport {
         val session = SportPlan(date.toString(), draft.title, false, exercises = draft.exercises,
             category = draft.category, description = draft.description, targetMinutes = draft.minutes,
             sessionId = UUID.randomUUID().toString())
-        return data.copy(plans = data.plans + session)
+        return ReelWorkoutLibrary.save(data, draft).copy(plans = data.plans + session)
     }
 }

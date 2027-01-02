@@ -49,6 +49,7 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
     var showGenerator by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteDay by rememberSaveable { mutableStateOf<String?>(null) }
     var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    var editorDate by rememberSaveable { mutableStateOf(today.toString()) }
     var calendarMode by rememberSaveable { mutableStateOf("week") }
     var expandedCalendar by rememberSaveable { mutableStateOf(false) }
     var copyCount by rememberSaveable { mutableIntStateOf(1) }
@@ -153,6 +154,11 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
                     weekStart.plusDays(6).format(DateTimeFormatter.ofPattern("dd.MM")),
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { weekOffset = (weekOffset + 1).coerceAtMost(52) }) { Text("Tydzień →") }
+            }
+            SportCalendarDateButton(LocalDate.parse(editorDate), "Wybierz dzień planu", "sport_profile_calendar") { day ->
+                editorDate = day.toString()
+                weekOffset = java.time.temporal.ChronoUnit.WEEKS.between(SportsSupport.week(today), SportsSupport.week(day)).toInt()
+                expandedCalendar = true
             }
             if (weekOffset != 0) TextButton(onClick = { weekOffset = 0 }) { Text("Wróć do bieżącego tygodnia") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -358,17 +364,17 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
                         val destination = runCatching { LocalDate.parse(destinationDay) }.getOrNull()
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = {
-                                destination?.let { destinationDay = it.minusDays(1).toString() }
+                                destination?.let { destinationDay = it.minusDays(1).toString(); confirmSwap = false }
                             }) { Text("← Dzień") }
                             Text(destinationDay.orEmpty(), modifier = Modifier.weight(1f))
                             TextButton(onClick = {
-                                destination?.let { destinationDay = it.plusDays(1).toString() }
+                                destination?.let { destinationDay = it.plusDays(1).toString(); confirmSwap = false }
                             }) { Text("Dzień →") }
                         }
-                        OutlinedTextField(value = destinationDay.orEmpty(),
-                            onValueChange = { destinationDay = it.take(10) },
-                            label = { Text("Data docelowa RRRR-MM-DD") },
-                            modifier = Modifier.fillMaxWidth())
+                        SportCalendarDateButton(destination ?: movingDay?.let(LocalDate::parse) ?: today, "Data docelowa", "sport_profile_move_calendar",
+                            enabled = !busy, excluded = movingDay?.let(LocalDate::parse)) { picked ->
+                            destinationDay = picked.toString(); confirmSwap = false
+                        }
                         val occupied = data.plans.firstOrNull { it.date == destinationDay }
                         if (occupied != null) {
                             Text("W tym dniu jest już: " + occupied.title)
@@ -400,14 +406,13 @@ fun SportProfileCards(data: SportsData, today: LocalDate, busy: Boolean,
             if (pendingDeleteDay != null) AlertDialog(
                 onDismissRequest = { pendingDeleteDay = null },
                 title = { Text("Usunąć plan z tego dnia?") },
-                text = { Text("Wykonane serie i historia pozostaną bez zmian.") },
+                text = { Text("Dzień: ${pendingDeleteDay.orEmpty()}. Wykonane serie i historia pozostaną bez zmian.") },
                 confirmButton = { TextButton(enabled = !busy, onClick = {
                     pendingDeleteDay?.let(onRemovePlan)
                     pendingDeleteDay = null
                 }) { Text("Usuń plan") } },
                 dismissButton = { TextButton(onClick = { pendingDeleteDay = null }) { Text("Anuluj") } })
             HorizontalDivider()
-            var editorDate by rememberSaveable { mutableStateOf(today.toString()) }
             Text("🏋️ Trening i serie na wybrany dzień", style = MaterialTheme.typography.titleMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(7) { day ->

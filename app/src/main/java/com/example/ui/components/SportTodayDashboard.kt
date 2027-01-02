@@ -254,6 +254,7 @@ internal fun SportWeekPanel(today: LocalDate, selectedDay: LocalDate, data: Spor
                     Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "Następny tydzień")
                 }
             }
+            SportCalendarDateButton(selectedDay, "Wybierz datę", "sport_week_calendar", onDate = onSelectDay)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 (0..6).forEach { offset ->
                     val day = weekStart.plusDays(offset.toLong())

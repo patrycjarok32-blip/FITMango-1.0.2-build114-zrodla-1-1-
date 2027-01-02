@@ -31,6 +31,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
     incomingShare: DietaViewModel.WorkoutShare? = null,
     onConsumeShare: (String) -> Unit = {},
     readClip: suspend (android.content.Context, Uri, InstagramWorkoutImport.Kind, (Int, Int) -> Unit) -> String = InstagramWorkoutVideo::read,
+    onSaveToLibrary: ((InstagramWorkoutImport.Draft, () -> Unit) -> Unit)? = null,
     onSave: (InstagramWorkoutImport.Draft, () -> Unit) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var kindName by rememberSaveable { mutableStateOf(InstagramWorkoutImport.Kind.TREADMILL.name) }
@@ -296,13 +297,22 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
                             style = MaterialTheme.typography.bodySmall)
                     }
                     val ready = draft
+                    fun resetAfterSave(message: String) {
+                        notice = message
+                        raw = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; link = ""
+                        title = kind.defaultTitle; expanded = false; captionSource = null; captionUnavailable = false; clipUri = null
+                    }
                     Button(enabled = ready != null && oneSource && !reading && !busy, onClick = {
                         if (ready != null) onSave(ready) {
-                            notice = "Dodano schemat do planu • $day. Możesz dodać następną rolkę. Nie zapisano wykonanej aktywności."
-                            raw = ""; reviewed = false; oneSource = false; duration = ""; fallbackRest = ""; link = ""
-                            title = kind.defaultTitle; expanded = false; captionSource = null; captionUnavailable = false; clipUri = null
+                            resetAfterSave("Dodano schemat do planu • $day i biblioteki. Nie zapisano wykonanej aktywności.")
                         }
                     }, modifier = Modifier.fillMaxWidth().testTag("instagram_treadmill_save")) { Text("Dodaj do planu • $day") }
+                    if (onSaveToLibrary != null) OutlinedButton(enabled = ready != null && oneSource && !reading && !busy,
+                        onClick = { if (ready != null) onSaveToLibrary(ready) {
+                            resetAfterSave("Zapisano tylko w bibliotece. Wybierz schemat później z „Moje treningi z rolek”.")
+                        } }, modifier = Modifier.fillMaxWidth().testTag("instagram_workout_save_library")) {
+                        Text("Zapisz tylko w bibliotece")
+                    }
                 }
             }
         }
@@ -310,7 +320,7 @@ internal fun InstagramTreadmillImportCard(day: LocalDate, busy: Boolean,
 }
 
 @Composable
-internal fun ImportedTreadmillTimer(plan: SportPlan) {
+internal fun ImportedTreadmillTimer(plan: SportPlan, initiallyExpanded: Boolean = false, initialIncline: Int = 3) {
     val scheme = remember(plan.description, plan.targetMinutes, plan.category, plan.rest) {
         InstagramTreadmillImport.fromPlan(plan)
     } ?: return
@@ -319,8 +329,8 @@ internal fun ImportedTreadmillTimer(plan: SportPlan) {
     val current = TreadmillTimer.session
     val own = current?.takeIf { it.workoutId == id }
     val other = current?.takeIf { it.workoutId != id && it.elapsed(SystemClock.elapsedRealtime()) < it.plan.durationMillis }
-    var expanded by rememberSaveable(id) { mutableStateOf(false) }
-    var incline by rememberSaveable(id) { mutableIntStateOf(3) }
+    var expanded by rememberSaveable(id) { mutableStateOf(initiallyExpanded) }
+    var incline by rememberSaveable(id) { mutableIntStateOf(initialIncline.coerceIn(0, 12)) }
     var speed by rememberSaveable(id) { mutableStateOf("4,5") }
     val speedValue = speed.replace(',', '.').toDoubleOrNull()
     val valid = speedValue != null && speedValue.isFinite() && speedValue in 0.5..12.0

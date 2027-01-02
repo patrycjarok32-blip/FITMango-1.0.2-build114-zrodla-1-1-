@@ -342,6 +342,21 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     /** Append a separately reviewed reel; never replace the day's existing sessions. */
     internal fun saveImportedReel(date: String, draft: InstagramWorkoutImport.Draft, onSaved: () -> Unit) =
         edit({ current -> InstagramWorkoutImport.append(current, java.time.LocalDate.parse(date), draft) }, onSaved)
+    internal fun saveReelToLibrary(draft: InstagramWorkoutImport.Draft, onSaved: () -> Unit) =
+        edit({ ReelWorkoutLibrary.save(it, draft) }, onSaved)
+    internal fun renameReelTemplate(id: String, title: String, onSaved: () -> Unit) =
+        edit({ ReelWorkoutLibrary.rename(it, id, title) }, onSaved)
+    internal fun removeReelTemplate(id: String, onSaved: () -> Unit) =
+        edit({ ReelWorkoutLibrary.remove(it, id) }, onSaved)
+    internal fun useReelTemplate(id: String, date: String, onSaved: (SportPlan) -> Unit) {
+        var selected: SportPlan? = null
+        edit({ current ->
+            val (next, plan) = ReelWorkoutLibrary.use(current, java.time.LocalDate.parse(date),
+                WorkoutSessionStore.read(getApplication<Application>()))
+            selected = plan
+            next
+        }, { selected?.let(onSaved) })
+    }
     fun removePlannedActivity(sessionId: String, onSaved: () -> Unit) = edit({ current ->
         require(sessionId.isNotBlank())
         current.copy(plans = current.plans.filterNot { it.sessionId == sessionId })
