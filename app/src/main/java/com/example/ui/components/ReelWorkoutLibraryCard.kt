@@ -1,8 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +26,7 @@ internal fun ReelWorkoutLibraryCard(data: SportsData, day: LocalDate, busy: Bool
     var picked by rememberSaveable(day.toString(), afterStrength) { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var kindFilter by rememberSaveable { mutableStateOf("Wszystkie") }
-    var limit by rememberSaveable(search, kindFilter) { mutableIntStateOf(30) }
+    var limit by rememberSaveable(search, kindFilter) { mutableIntStateOf(10) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var removeConfirm by rememberSaveable { mutableStateOf(false) }
@@ -56,10 +54,10 @@ internal fun ReelWorkoutLibraryCard(data: SportsData, day: LocalDate, busy: Bool
         (kindFilter == "Wszystkie" || ReelWorkoutLibrary.kind(item)?.label == kindFilter) &&
             (search.isBlank() || item.title.contains(search.trim(), ignoreCase = true))
     }
-    AlertDialog(onDismissRequest = { if (!busy) open = false },
-        title = { Text(if (selected == null) "Moje treningi z rolek" else selected.title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (selected == null) "Moje treningi z rolek" else selected.title, style = MaterialTheme.typography.titleMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (selected == null) {
                     Text(if (afterStrength) "Wybierz zapisany schemat. Dodatkowy wysiłek jest opcjonalny."
                         else "Schematy pozostają w bibliotece niezależnie od kalendarza.",
@@ -88,7 +86,7 @@ internal fun ReelWorkoutLibraryCard(data: SportsData, day: LocalDate, busy: Bool
                             }
                         }
                     }
-                    if (visible.size > limit) TextButton(onClick = { limit += 30 }) { Text("Pokaż więcej (${visible.size - limit})") }
+                    if (visible.size > limit) TextButton(onClick = { limit += 10 }) { Text("Pokaż więcej (${visible.size - limit})") }
                 } else {
                     Text(ReelWorkoutLibrary.kind(selected)?.label ?: selected.category, style = MaterialTheme.typography.labelLarge)
                     if (!afterStrength) SportCalendarDateButton(LocalDate.parse(targetDay), "Dodaj na dzień", "reel_library_calendar", enabled = !busy) {
@@ -114,10 +112,8 @@ internal fun ReelWorkoutLibraryCard(data: SportsData, day: LocalDate, busy: Bool
                     } else TextButton(enabled = !busy, onClick = { removeConfirm = true }) { Text("Usuń schemat") }
                 }
             }
-        },
-        confirmButton = {
             if (selected != null) Button(enabled = !busy && !editing && !removeConfirm,
-                modifier = Modifier.testTag("reel_library_use"), onClick = {
+                modifier = Modifier.fillMaxWidth().testTag("reel_library_use"), onClick = {
                     actions.use(selected.id, if (afterStrength) day.toString() else targetDay) { plan ->
                         open = false
                         if (afterStrength && ReelWorkoutLibrary.kind(selected) == InstagramWorkoutImport.Kind.TREADMILL)
@@ -125,9 +121,8 @@ internal fun ReelWorkoutLibraryCard(data: SportsData, day: LocalDate, busy: Bool
                         else actions.openDay(plan)
                     }
                 }) { Text(if (afterStrength) "Wybierz na dziś" else "Dodaj i otwórz dzień") }
-            else TextButton(onClick = { open = false }, enabled = !busy) { Text("Zamknij") }
-        },
-        dismissButton = {
             if (selected != null) TextButton(onClick = { backToList() }, enabled = !busy) { Text("Wróć") }
-        })
+            TextButton(onClick = { open = false }, enabled = !busy, modifier = Modifier.testTag("reel_library_close")) { Text("Zamknij") }
+        }
+    }
 }

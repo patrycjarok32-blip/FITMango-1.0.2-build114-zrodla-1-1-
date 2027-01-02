@@ -45,9 +45,9 @@ class ReelWorkoutLibraryUiTest {
             }
         } }
         compose.onNodeWithTag("reel_library_open").performClick()
-        compose.onNodeWithTag("reel_library_search").performTextInput("Marsz")
+        compose.onNodeWithTag("reel_library_search").performScrollTo().performTextInput("Marsz")
         compose.onNodeWithTag("reel_library_item_$id").performScrollTo().performClick()
-        compose.onNodeWithTag("reel_library_use").assertIsEnabled().performClick()
+        compose.onNodeWithTag("reel_library_use").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("imported_treadmill_timer").assertExists()
         compose.onNodeWithText("Maksymalne nachylenie: 2%").assertExists()
         compose.onNodeWithTag("post_strength_treadmill_control").performScrollTo().assertIsEnabled()
@@ -68,7 +68,7 @@ class ReelWorkoutLibraryUiTest {
         compose.onNodeWithTag("test_sport_calendar").performClick()
         compose.onNodeWithTag("test_sport_calendar_picker").assertExists()
         compose.onNodeWithTag("test_sport_calendar_confirm").assertIsNotEnabled()
-        compose.onNodeWithText("19").performClick()
+        compose.onNodeWithTag("test_sport_calendar_day_2027-03-19").performClick()
         compose.onNodeWithTag("test_sport_calendar_confirm").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(LocalDate.parse("2027-03-19"), selected.value) }
         assertEquals(LocalDate.parse("2027-10-31"), SportCalendarDates.date(SportCalendarDates.millis(LocalDate.parse("2027-10-31"))))

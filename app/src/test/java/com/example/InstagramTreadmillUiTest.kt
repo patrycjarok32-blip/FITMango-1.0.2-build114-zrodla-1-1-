@@ -114,6 +114,8 @@ class InstagramTreadmillUiTest {
             compose.onNodeWithTag("sport_sections_list").performScrollToKey("reel_workout_library")
             compose.onNodeWithTag("reel_library_open").performClick()
             compose.onNodeWithText("Moje treningi z rolek").assertExists()
+            compose.onNodeWithTag("reel_library_close").performScrollTo().performClick()
+            compose.onNodeWithText("Moje treningi z rolek").assertDoesNotExist()
         } finally { compose.runOnIdle { store.clear() } }
     }
 
