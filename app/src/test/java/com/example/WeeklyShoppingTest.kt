@@ -93,9 +93,15 @@ class WeeklyShoppingTest {
                 it.execSQL("INSERT INTO meal_plans_v8 ($mealCols) SELECT $mealCols FROM meal_plans")
                 it.execSQL("DROP TABLE meal_plans")
                 it.execSQL("ALTER TABLE meal_plans_v8 RENAME TO meal_plans")
+                // Recreate the recipe schema before the new visibility flag (SDK 33 has no DROP COLUMN).
+                it.execSQL("CREATE TABLE recipes_v8 (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, ingredients TEXT NOT NULL, instructions TEXT NOT NULL, calories INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, category TEXT NOT NULL, isFavorite INTEGER NOT NULL, source TEXT NOT NULL, imageUrl TEXT NOT NULL)")
+                val recipeCols = "id, title, description, ingredients, instructions, calories, protein, carbs, fat, category, isFavorite, source, imageUrl"
+                it.execSQL("INSERT INTO recipes_v8 ($recipeCols) SELECT $recipeCols FROM recipes")
+                it.execSQL("DROP TABLE recipes")
+                it.execSQL("ALTER TABLE recipes_v8 RENAME TO recipes")
                 it.version = 8
             }
-            db = Room.databaseBuilder(app, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+            db = Room.databaseBuilder(app, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             val row = db.dietaDao().getAllShoppingItems().first().single()
             assertEquals("", row.weekStart); assertFalse(row.isManual)
             assertTrue(row.isChecked); assertEquals("200 g", row.amount)

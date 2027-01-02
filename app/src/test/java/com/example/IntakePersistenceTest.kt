@@ -72,6 +72,7 @@ class IntakePersistenceTest {
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN weekStart")
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN isManual")
+                it.execSQL("ALTER TABLE recipes DROP COLUMN variantHidden")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedDate")
                 it.execSQL("DROP TABLE beverage_logs")
@@ -79,9 +80,10 @@ class IntakePersistenceTest {
                 it.version = 6
             }
             db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+                .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             val migrated = db.dietaDao()
             assertEquals(id, migrated.getAllRecipes().first().single().id)
+            assertFalse(migrated.getAllRecipes().first().single().variantHidden)
             assertEquals("/saved/photo.jpg", migrated.getAllRecipes().first().single().imageUrl)
             assertEquals(1900, migrated.getUserProfile().first()!!.targetCalories)
             assertEquals(1, migrated.getAllMealPlans().first().size)
@@ -106,10 +108,11 @@ class IntakePersistenceTest {
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN weekStart")
                 it.execSQL("ALTER TABLE shopping_items DROP COLUMN isManual")
+                it.execSQL("ALTER TABLE recipes DROP COLUMN variantHidden")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedDate"); it.version = 7
             }
-            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             val migrated = db.dietaDao()
             val meal = migrated.getAllMealPlans().first().single()
             assertTrue(meal.isCompleted); assertNull(meal.completedDate); assertNull(meal.completedAtMillis)
@@ -129,10 +132,11 @@ class IntakePersistenceTest {
                 recipeTitle = "Zupa", calories = 240, isCompleted = true, completedDate = date))
             db.close()
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("ALTER TABLE recipes DROP COLUMN variantHidden")
                 it.execSQL("ALTER TABLE meal_plans DROP COLUMN completedAtMillis")
                 it.version = 9
             }
-            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_9_10).build()
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
             val migrated = db.dietaDao().getAllMealPlans().first().single()
             assertTrue(migrated.isCompleted)
             assertEquals(date, migrated.completedDate)
@@ -143,6 +147,38 @@ class IntakePersistenceTest {
             db.close()
             db = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
             assertEquals(finish, db.dietaDao().getAllMealPlans().first().single().completedAtMillis)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun migrationTenToElevenPreservesExistingRecipesAndMealReferences(): Unit = runBlocking {
+        val name = "recipe-variant-migration-10-11.db"
+        context.deleteDatabase(name)
+        var db = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        try {
+            val dao = db.dietaDao()
+            val first = dao.insertRecipe(RecipeEntity(title = "Whey", description = "", ingredients = "", instructions = "",
+                calories = 380, protein = 79, carbs = 16, fat = 1, category = "Przekąski", isFavorite = true))
+            val duplicate = dao.insertRecipe(RecipeEntity(title = "Whey", description = "", ingredients = "", instructions = "",
+                calories = 95, protein = 20, carbs = 4, fat = 0, category = "Przekąski"))
+            dao.insertMealPlan(MealPlanEntity(dayOfWeek = "2027-01-01", mealType = "Przekąska", recipeId = duplicate,
+                recipeTitle = "Whey", calories = 95, isCompleted = true, completedDate = "2027-01-01"))
+            db.close()
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("ALTER TABLE recipes DROP COLUMN variantHidden")
+                it.version = 10
+            }
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_10_11).build()
+            val migrated = db.dietaDao()
+            val before = migrated.getAllRecipes().first()
+            assertEquals(setOf(first, duplicate), before.map { it.id }.toSet())
+            assertTrue(before.none { it.variantHidden })
+            assertTrue(before.single { it.id == first }.isFavorite)
+            assertEquals(1, migrated.keepReviewedRecipeVersion(first, listOf(first, duplicate)))
+            assertTrue(migrated.getAllRecipes().first().single { it.id == duplicate }.variantHidden)
+            val meal = migrated.getAllMealPlans().first().single()
+            assertEquals(duplicate, meal.recipeId)
+            assertEquals(95, meal.calories)
+            assertTrue(meal.isCompleted)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
