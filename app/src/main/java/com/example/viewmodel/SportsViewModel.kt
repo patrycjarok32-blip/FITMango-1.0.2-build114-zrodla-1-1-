@@ -351,7 +351,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     internal fun useReelTemplate(id: String, date: String, onSaved: (SportPlan) -> Unit) {
         var selected: SportPlan? = null
         edit({ current ->
-            val (next, plan) = ReelWorkoutLibrary.use(current, java.time.LocalDate.parse(date),
+            val (next, plan) = ReelWorkoutLibrary.use(current, id, java.time.LocalDate.parse(date),
                 WorkoutSessionStore.read(getApplication<Application>()))
             selected = plan
             next
